@@ -684,6 +684,17 @@ def engine_key(stage) -> str:
     return f"{stage.name}[{os.path.basename(str(model).rstrip('/'))}]" if model else stage.name
 
 
+def train_subset(spec: dict, names: list[str]) -> list[str]:
+    """The spec's train_songs: a fixed random subset (same for every group, so caches are reused), the
+    prefix of one fixed shuffle: a larger subset contains the smaller one. "all" = every song."""
+    if spec.get("train_songs", "all") == "all":
+        return names
+    k = int(spec["train_songs"])
+    if not 0 < k <= len(names):
+        raise SystemExit(f"train_songs {k}: need 1..{len(names)}")
+    return sorted(np.random.default_rng(int(spec.get("train_songs_seed", 0))).permutation(sorted(names))[:k].tolist())
+
+
 def load_noise(song_set: str) -> dict:
     """Saved noise levels {engine key: {sd, n, how}} for a song set (tune/noise.yaml)."""
     import yaml
@@ -713,15 +724,19 @@ def group_noise(pipeline, dims: list[Dim], table: dict, objective: dict,
             if use != key:
                 warn(f"FALLBACK: no noise measured for {key}; borrowing {use} (measure it)")
                 src = f"{use}, borrowed for {key}"
-            if table[use].get("objective") not in (None, objective):
-                warn(f"FALLBACK: noise of {use} was measured for objective {table[use]['objective']}, not "
-                     f"{objective} (measure it)")
+            # an engine holds one measurement or a list (one per objective): the objective's own, else the latest
+            entries = table[use] if isinstance(table[use], list) else [table[use]]
+            own = [e for e in entries if e.get("objective") in (None, objective)]
+            entry = own[-1] if own else entries[-1]
+            if not own:
+                warn(f"FALLBACK: noise of {use} was measured for objective {entry.get('objective')}, not "
+                     f"{objective} (eval/experiments/measure_noise.py)")
                 src += ", other objective"
-            sd = float(table[use]["sd"])
+            sd = float(entry["sd"])
             if n_songs is not None:
-                if "songs" not in table[use]:
+                if "songs" not in entry:
                     raise ValueError(f"tune/noise.yaml: {use} has no 'songs' (count the SD is for)")
-                ref = int(table[use]["songs"])
+                ref = int(entry["songs"])
                 if ref != n_songs:
                     sd *= (ref / n_songs) ** 0.5
                     src += f", scaled from {ref} to {n_songs} songs"
@@ -1000,13 +1015,9 @@ def main():
     names = [n for n, _ in train]
     if args.train_songs:
         spec["train_songs"] = args.train_songs
-    if spec.get("train_songs", "all") != "all":   # a fixed random subset (same for every group: caches reused)
-        k = int(spec["train_songs"])   # noqa: the subset is a prefix, so 50 -> 80 keeps the first 50
-        if not 0 < k <= len(names):
-            raise SystemExit(f"train_songs {k}: need 1..{len(names)}")
-        # prefix of one fixed shuffle: a larger subset contains the smaller one (its caches are reused)
-        names = sorted(np.random.default_rng(int(spec.get("train_songs_seed", 0))).permutation(sorted(names))[:k].tolist())
-        print(f"train_songs: {k} of {len(train)} songs")
+    names = train_subset(spec, names)
+    if len(names) < len(train):
+        print(f"train_songs: {len(names)} of {len(train)} songs")
     groups = spec.get("stages") or [{"name": "all", "search": spec["search"]}]
     warm_up(ev, names)
     global POOL

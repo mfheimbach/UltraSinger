@@ -104,6 +104,19 @@ def main():
                     bad.append(f"{d.key}={v}: {str(e)[:120]}")
     check(f"every search value builds a valid pipeline ({len(groups)} groups)", not bad, "; ".join(bad[:3]))
 
+    # noise levels for this objective (the adoption threshold of every group rests on them)
+    table = tune.load_noise(spec["data"]["train"])
+    base_p = load_preset(preset_path(spec["base"]), list(spec.get("overrides") or []))
+    missing = []
+    for st in base_p.stages:
+        entry = table.get(tune.engine_key(st))
+        if entry is not None:
+            entries = entry if isinstance(entry, list) else [entry]
+            if not any(e.get("objective") in (None, spec["objective"]) for e in entries):
+                missing.append(tune.engine_key(st))
+    check("noise measured for this objective (tune/noise.yaml)", not missing,
+          f"none for {missing}: .venv/bin/python eval/experiments/measure_noise.py {args.spec}" if missing else "")
+
     # data
     from run_eval import discover
     for role in ("train", "holdout"):

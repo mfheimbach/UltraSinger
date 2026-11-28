@@ -7,6 +7,7 @@ adoption and fold rules use the noise threshold, and that a resumed run appends.
 
 import csv
 import logging
+from pathlib import Path
 import os
 import sys
 
@@ -294,3 +295,34 @@ def test_gpu_model_steps_never_cheap(monkeypatch):
     exp, cheap, tail = tune.split_dims(S(stages=stages), dims, 3.0, 1.0)
     assert [d.key for d in exp] == ["syllables.hyphenate.enabled"]
     assert [d.key for d in cheap] == ["notes.merge.gap"] and tail == 2
+
+def test_group_noise_picks_the_measurement_for_the_objective(caplog):
+    from types import SimpleNamespace
+    st = SimpleNamespace(id="separate", name="separate", params=SimpleNamespace(model="m"))
+    pipe = SimpleNamespace(stages=[st])
+    v1, v2 = {"sum": {"a": 1.0}}, {"sum": {"b": 1.0}}
+    table = {tune.engine_key(st): [{"sd": 0.01, "objective": v1}, {"sd": 0.03, "objective": v2}]}
+    dims = tune.parse_search({"separate.model": ["m", "n"]})
+    with caplog.at_level(logging.WARNING):
+        assert tune.group_noise(pipe, dims, table, v1)[0] == 0.01
+        assert tune.group_noise(pipe, dims, table, v2)[0] == 0.03
+    assert not any("FALLBACK" in r.getMessage() for r in caplog.records)
+    with caplog.at_level(logging.WARNING):
+        sd, src = tune.group_noise(pipe, dims, table, {"sum": {"c": 1.0}})
+    assert sd == 0.03 and "other objective" in src      # latest measurement, logged
+
+
+def test_measure_noise_writes_per_objective_and_keeps_header(tmp_path):
+    import sys
+    import yaml
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "eval" / "experiments"))
+    from measure_noise import write_noise
+    path = tmp_path / "noise.yaml"
+    v1, v2 = {"sum": {"a": 1.0}}, {"sum": {"b": 1.0}}
+    path.write_text("# header\n# more\nset:\n  e[m]:\n    sd: 0.01\n    objective: {sum: {a: 1.0}}\n", encoding="utf-8")
+    write_noise("set", {"e[m]": {"sd": 0.02, "objective": v2}}, str(path))
+    write_noise("set", {"e[m]": {"sd": 0.03, "objective": v2}}, str(path))   # replaces the v2 entry
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("# header\n# more\n")
+    entries = yaml.safe_load(text)["set"]["e[m]"]
+    assert [e["sd"] for e in entries] == [0.01, 0.03] and entries[0]["objective"] == v1

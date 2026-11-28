@@ -43,6 +43,18 @@ uv run python eval/preflight.py tune/staged_singstar_full.yaml
 - It then runs one song through the whole pipeline. The first time, this downloads the models (~5 GB).
 - Every line should say OK/INFO and it ends with "all checks passed".
 
+## 2b. Noise levels (once per objective and engine)
+
+```bash
+.venv/bin/python eval/experiments/measure_noise.py tune/staged_singstar_v2.yaml     # ~1.5-2 h on the RTX 2070
+```
+
+- Re-rolls the GAME and Demucs seeds (0, 1, 2) on the spec's train songs and writes the SD of the mean objective to
+  `tune/noise.yaml`. Seed 0 is the tuner's base config, so its cache is reused by the run.
+- Per-song replicate metrics are kept in `tune/out/noise/`: a new objective is re-graded without rerunning, and an
+  interrupted measurement continues.
+- The preflight FAILs while the spec's objective has no measurement.
+
 ## 3. Run
 
 ```bash
@@ -68,7 +80,7 @@ nohup uv run python eval/tune.py tune/staged_singstar_full.yaml --from-group N >
 `tune/out/staged_singstar_full/report.md`, `trials.csv`, `preset.yaml` and `tune_run.log`.
 
 Notes:
-- The noise thresholds in `tune/noise.yaml` were measured on CPU. On GPU (Whisper in float16) the chaos is
-  similar but not identical; the GPU noise run (10+ seeds) will replace them.
+- The v1 noise entries in `tune/noise.yaml` were measured on CPU (bench) or scaled estimates (tune_train); the v2
+  ones come from `measure_noise.py` on the machine that tunes.
 - Lines starting `NO EFFECT` (a parameter changes no chart, e.g. punctuation windows on 30 s windows) and `FALLBACK`
   are information, not errors.
