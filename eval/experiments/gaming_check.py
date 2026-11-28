@@ -1,7 +1,8 @@
 """Is the tuned gain real or metric gaming? Score songs under the tuned config (current best), the
 start config (values before the 2026-11-28 tuning) and single reversions, with ALL metrics.
 
-    .venv/bin/python eval/experiments/gaming_check.py tune/staged_singstar_full.yaml [--set holdout]
+    .venv/bin/python eval/experiments/gaming_check.py tune/staged_singstar_v2.yaml [--set holdout]
+(the spec decides the `objective` column: v2 = COnPOff-based)
 
 Reading the holdout here is diagnosis, not selection: nothing is tuned on it.
 Outputs tune/out/gaming_check/per_song.csv (song x config x metric) and summary.md: per config the
@@ -57,10 +58,10 @@ CONFIGS = {
     "minlen_old": ["notes.calibrate.min_len=0.01"],
     "lines_old": OLD["lines"],
     # end extension curve (tuned: 0.093; old: 0.06)
-    **{f"end_ext_{v:.2f}": [f"notes.calibrate.end_extension={v}"] for v in (0.0, 0.03, 0.06, 0.15, 0.25)},
+    **{f"end_ext_{v:.2f}": [f"notes.calibrate.end_extension={v}"] for v in (-0.06, -0.03, 0.0, 0.03, 0.06, 0.15, 0.25)},
 }
 
-METRICS = ["objective", "usdx_medium", "usdx_medium_precision", "usdx_medium_f1", "usdx_hard", "voicing_recall",
+METRICS = ["objective", "conpoff_f1", "conp_f1", "con_f1", "off_f1", "usdx_medium", "usdx_medium_precision", "usdx_medium_f1", "usdx_hard", "voicing_recall",
            "voicing_precision", "time_ratio", "start_score", "end_score", "line_f1", "lyrics_acc",
            "note_count_ratio", "onset_f1_50ms", "best_offset_ms"]
 BOOT = 2000

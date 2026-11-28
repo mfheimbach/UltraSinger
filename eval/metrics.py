@@ -6,7 +6,10 @@ Three families of metrics:
   segmentation. Pitch metrics are chroma based (octave ignored), as in
   USDX scoring and because charts often move the singer's octave.
 * note-level: onset matching with a tolerance; start and end scores (starts matched to starts,
-  ends to ends, truncated quadratic loss, see boundary_score).
+  ends to ends, truncated quadratic loss, see boundary_score); the field's standard note F1s
+  COn / COnP / COnPOff (Molina et al. 2014, MIR-ST500; mir_eval.transcription): onset +-50 ms,
+  pitch +-50 cents (octave-folded, as USDX), offset within max(50 ms, 20% of the chart note).
+  Symmetric: extra or overstretched notes cost as much as missing ones.
 * lyrics: word and character error rate.
 
 `usdx_medium` approximates what a singer would score on the real chart
@@ -143,6 +146,43 @@ def best_offset(gt: Song, pred: Song, max_shift: float = 1.0, step: float = 0.02
     return best_s
 
 
+CON_ONSET_TOL = 0.05         # s (COn/COnP/COnPOff, the field's standard)
+CON_PITCH_TOL_CENTS = 50.0
+CON_OFFSET_RATIO = 0.2       # offset tolerance: max(CON_OFFSET_MIN, ratio x chart note duration)
+CON_OFFSET_MIN = 0.05
+
+
+def con_metrics(gt: Song, pred: Song) -> dict:
+    """COn / COnP / COnPOff (+ COnOff: onset and offset, any pitch) note F1, precision, recall.
+    Pitch is folded to its pitch class (charts move octaves; USDX ignores them): with integer
+    MIDI pitches the fold is exact."""
+    import mir_eval
+
+    def arrs(s: Song):
+        iv = np.array([[n.start, max(n.end, n.start + 1e-3)] for n in s.notes]) if s.notes else np.zeros((0, 2))
+        hz = np.array([440.0 * 2 ** ((60 + (round(n.pitch) % 12) - 69) / 12) for n in s.notes]) if s.notes \
+            else np.zeros(0)
+        return iv, hz
+
+    (g_iv, g_hz), (p_iv, p_hz) = arrs(gt), arrs(pred)
+    if len(g_iv) == 0 or len(p_iv) == 0:
+        return {}
+    out = {}
+    t = mir_eval.transcription
+    kw = dict(onset_tolerance=CON_ONSET_TOL, pitch_tolerance=CON_PITCH_TOL_CENTS)
+    p, r, f, _ = t.precision_recall_f1_overlap(g_iv, g_hz, p_iv, p_hz, offset_ratio=None, **kw)
+    out.update(conp_precision=p, conp_recall=r, conp_f1=f)
+    p, r, f, _ = t.precision_recall_f1_overlap(g_iv, g_hz, p_iv, p_hz, offset_ratio=CON_OFFSET_RATIO,
+                                               offset_min_tolerance=CON_OFFSET_MIN, **kw)
+    out.update(conpoff_precision=p, conpoff_recall=r, conpoff_f1=f)
+    p, r, f = t.onset_precision_recall_f1(g_iv, p_iv, onset_tolerance=CON_ONSET_TOL)
+    out.update(con_precision=p, con_recall=r, con_f1=f)
+    p, r, f = t.offset_precision_recall_f1(g_iv, p_iv, offset_ratio=CON_OFFSET_RATIO,
+                                           offset_min_tolerance=CON_OFFSET_MIN)
+    out.update(off_precision=p, off_recall=r, off_f1=f)
+    return out
+
+
 def note_metrics(gt: Song, pred: Song) -> dict:
     import mir_eval
 
@@ -257,6 +297,7 @@ def evaluate(gt: Song, pred: Song) -> dict:
     res.update(frame_metrics(gt, pred))
     res["best_offset_ms"] = best_offset(gt, pred) * 1000
     res.update(note_metrics(gt, pred))
+    res.update(con_metrics(gt, pred))
     res.update(timing_metrics(gt, pred))
     res.update(line_metrics(gt, pred))
     res.update(lyric_metrics(gt, pred))

@@ -223,3 +223,17 @@ def test_gpu_model_stage_runs_in_subprocess_with_same_result(monkeypatch, tmp_pa
     out = core._run_stage(st, ctx, {"words": words})
     assert calls == [("pipeline.core", "run_stage_here")]
     assert [w.word for w in out["words"]] == [w.word for w in core.run_stage_here(st, ctx, {"words": words})["words"]]
+
+
+def test_con_metrics_octave_folded_and_offset_strict():
+    import sys, os
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "eval"))
+    import metrics
+    from types import SimpleNamespace as N
+
+    def song(notes):
+        return N(notes=[N(start=a, end=b, pitch=p, pitched=True, golden=False) for a, b, p in notes])
+    gt = song([(0, 1, 60), (1.2, 2, 62), (2.5, 3, 64)])
+    assert metrics.con_metrics(gt, song([(0, 1, 72), (1.2, 2, 62), (2.5, 3, 64)]))["conpoff_f1"] == 1.0  # octave
+    m = metrics.con_metrics(gt, song([(0, 1.4, 60), (1.2, 2.5, 62), (2.5, 3.6, 64)]))                    # overstretched
+    assert m["conp_f1"] == 1.0 and m["conpoff_f1"] == 0.0
