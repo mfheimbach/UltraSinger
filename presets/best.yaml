@@ -1,12 +1,14 @@
 # The single place for every value of every stage, and the best known step order.
 # Other presets inherit from it (base: best) and only state their differences.
 # Stage classes (src/pipeline/stages.py) declare names, types and meaning; no values.
+# 2026-11-28: notes, line-break and prep values from tune/staged_singstar_full (full SingStar songs);
+# holdout 51 songs: 1.0086 -> 1.0454, gain +0.037 (95% CI +0.018 .. +0.059).
 name: best
 
 params:
   separate: {model: htdemucs_ft, separator_model: null, seed: 0, separator_segment_size: 256, separator_overlap: 2}
-  prepare: {denoise: true, denoise_reduction_db: 70, denoise_floor_db: -80,
-            mute_silence: true, silence_threshold_db: -50, min_silence_ms: 50}
+  prepare: {denoise: false, denoise_reduction_db: 70, denoise_floor_db: -80,
+            mute_silence: false, silence_threshold_db: -50, min_silence_ms: 50}
   tempo: {scale: 1.0}
   key: {analysis_seconds: 60.0}
   transcribe.whisper: {model: large-v3-turbo, batch_size: 4, compute_type: null, align_model: null,
@@ -30,18 +32,18 @@ params:
   segment.contour: {min_duration: 0.08, smooth_frames: 5, conf_threshold: 0.4, tuning_correction: true,
                     tuning_min_frames: 10, min_voiced_frames: 3}
   segment.grid: {}
-  notes.from_pitch: {method: chroma_mode, conf_threshold: 0.4, edge_trim: 0.0, tuning_correction: true,
-                     tuning_min_frames: 10, fmin: 0.0, fmax: 20000.0}
+  notes.from_pitch: {method: median, conf_threshold: 0.6479942232652517, edge_trim: 0.19760577094535128, tuning_correction: true,
+                     tuning_min_frames: 10, fmin: 0.0, fmax: 4306.564201468162}
   notes.game_pitch: {}
   notes.quantize_key: {min_offset: 0.1}
-  notes.merge: {slides: false, slide_max_semitones: 2, slide_max_sixteenths: 2.0, breath_pause_sixteenths: 1.0,
+  notes.merge: {slides: false, slide_max_semitones: 2, slide_max_sixteenths: 2.0, breath_pause_sixteenths: 2.8235433863526467,
                 same_pitch_syllables: true}
-  notes.snap_edges: {max_shift: 0.5, conf: 0.1, min_gap: 0.03, min_len: 0.05}
-  notes.calibrate: {offset: -0.07, end_extension: 0.06, min_len: 0.01}
+  notes.snap_edges: {max_shift: 0.6039917712925597, conf: 0.05666796358745092, min_gap: 0.06350577581579599, min_len: 0.09254031498883766}
+  notes.calibrate: {offset: -0.03756821581478462, end_extension: 0.09303379726537148, min_len: 0.04764776103724863}
   notes.line_breaks: {model: oliverguhr/fullstop-punctuation-multilingual-base,
-                      intercept: 1.355, w_pause: 0.688, w_punct: 0.248,
-                      chars_mean: 23.0, chars_sd: 9.0, chars_max: 45, dur_median: 1.9, dur_log_sd: 0.57,
-                      prior_weight: 1.0, max_words: 16, pause_floor: 0.02, prob_floor: 0.001, dur_floor: 0.05,
+                      intercept: 2.2017376097609413, w_pause: 0.3679051058863263, w_punct: 0.16259206374861523,
+                      chars_mean: 23.576466893840127, chars_sd: 12.083732367090093, chars_max: 45, dur_median: 1.5338323534048046, dur_log_sd: 0.5536928047402316,
+                      prior_weight: 0.33562647578584276, max_words: 24, pause_floor: 0.012392990435321556, prob_floor: 0.0003037373957187662, dur_floor: 0.05,
                       punct_chunk: 150, punct_context: 30}
   notes.pause_breaks: {min_gaps: 5}
   write.ultrastar: {format_version: "1.2.0", stems: true, max_bpm: 400.0}
@@ -65,7 +67,7 @@ steps:
   - use: segment.game
   - use: notes.from_pitch
   - use: notes.game_pitch
-  - use: notes.quantize_key
+  - {use: notes.quantize_key, enabled: false}   # tuned 2026-11-28: off (holdout +0.037 with the rest)
   - use: notes.merge
   - use: notes.snap_edges
   - use: notes.calibrate
