@@ -171,6 +171,19 @@ class Context:
     extra: dict = field(default_factory=dict)
 
 
+def _run_stage(st: "Stage", ctx: Context, args: dict) -> dict:
+    """A stage flagged gpu_model runs on CUDA in a short-lived subprocess (modules.gpu_subprocess):
+    by design, no GPU library can accumulate memory over a long run of songs and configs."""
+    if ctx.device == "cuda" and getattr(st, "gpu_model", False):
+        from modules import gpu_subprocess
+        return gpu_subprocess.call("pipeline.core", "run_stage_here", st, ctx, args, verbose=ctx.verbose)
+    return run_stage_here(st, ctx, args)
+
+
+def run_stage_here(st: "Stage", ctx: Context, args: dict) -> dict:
+    return st.run(ctx, **copy.deepcopy(args)) or {}
+
+
 class Stage:
     """Base class. Subclasses set ``name``, ``version``, ``inputs``/``outputs`` (slot -> default
     artifact name), ``Params`` (a dataclass) and implement ``run(ctx, **inputs) -> dict``.
@@ -433,7 +446,7 @@ class Pipeline:
                 from pipeline.log import peak_rss_mb
                 t0 = time.time()
                 with stage_scope(st.id, key, ctx.verbose):
-                    result = st.run(ctx, **copy.deepcopy(args)) or {}
+                    result = _run_stage(st, ctx, args)
                 meta = {"created": time.strftime("%Y-%m-%d %H:%M:%S"), "seconds": round(time.time() - t0, 2),
                         "peak_rss_mb": peak_rss_mb(), "device": ctx.device, "cpus": os.cpu_count(),
                         "audio_seconds": ctx.extra.get("audio_seconds")}

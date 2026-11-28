@@ -204,3 +204,22 @@ def test_gpu_onnx_session_refused_in_long_lived_process(monkeypatch):
 def test_gpu_subprocess_marks_child_and_returns_result():
     from modules import gpu_subprocess
     assert gpu_subprocess.call("os", "getenv", "ULTRASINGER_GPU_SUBPROCESS") == "1"
+
+
+def test_gpu_model_stage_runs_in_subprocess_with_same_result(monkeypatch, tmp_path):
+    """Stages flagged gpu_model run on CUDA in a short-lived process; the result comes back intact."""
+    import pipeline.stages  # noqa: F401  (registers stages)
+    from pipeline import core
+    cls = core.REGISTRY["words.strip_punctuation"]
+    monkeypatch.setattr(cls, "gpu_model", True)                     # a CPU stage stands in for a GPU one
+    calls = []
+    from modules import gpu_subprocess
+    real = gpu_subprocess.call
+    monkeypatch.setattr(gpu_subprocess, "call", lambda *a, **k: calls.append(a[:2]) or real(*a, **k))
+    st = cls()
+    ctx = core.Context(cache_dir=str(tmp_path), output_dir=str(tmp_path), device="cuda", verbose=False)
+    from types import SimpleNamespace
+    words = [SimpleNamespace(word="Hello,"), SimpleNamespace(word="world!")]
+    out = core._run_stage(st, ctx, {"words": words})
+    assert calls == [("pipeline.core", "run_stage_here")]
+    assert [w.word for w in out["words"]] == [w.word for w in core.run_stage_here(st, ctx, {"words": words})["words"]]
