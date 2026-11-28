@@ -654,7 +654,10 @@ class LineBreaks(Stage):
         from modules.Ultrastar.line_breaks import LineBreakModel, plan_line_breaks
         p = self.params
         model = LineBreakModel(**{k: v for k, v in vars(p).items() if k != "model"})
-        plan_line_breaks(notes, p.model, ctx.device, model)
+        # the punctuation model always runs on CPU: it is small (~1.6 s/song), tuning workers run it on CPU
+        # anyway (same numbers everywhere), and in the main process it held ~1 GB of GPU memory that GAME's
+        # subprocess needed (out of memory on 38 s chunks in the holdout)
+        plan_line_breaks(notes, p.model, "cpu", model)
         return {"notes": notes}
 
 
