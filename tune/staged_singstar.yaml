@@ -22,6 +22,10 @@ step_sigma: 0.25    # search steps (patience, coordinate moves): a quarter SD
 min_gain: 0.001     # absolute floor (scale of the objective)
 fold_gate: true     # inside CV folds, leave the base only for gains beyond the threshold too
 effect_probe: true  # drop dimensions that change no chart (masked by a later step)
+preflight:          # eval/preflight.py soak: songs computed fresh in one process; growth after song 1
+  soak_songs: 3
+  max_gpu_growth_mb: 300
+  max_ram_growth_mb: 1000
 workers: auto       # parallel song tails for cheap groups (CPU cores - 2, at most 8); 1 = off
 sampler: auto       # grid when everything is discrete and fits the budget, else TPE
 trials: 50          # per group unless the group sets its own

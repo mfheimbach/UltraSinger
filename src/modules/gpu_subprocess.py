@@ -22,7 +22,9 @@ def call(module: str, func: str, *args):
         inp, out = os.path.join(tmp, "in.pkl"), os.path.join(tmp, "out.pkl")
         with open(inp, "wb") as f:
             pickle.dump((module, func, args), f)
-        env = {**os.environ, "PYTHONPATH": src + os.pathsep + os.environ.get("PYTHONPATH", "")}
+        from modules.onnx_session import SUBPROCESS_ENV
+        env = {**os.environ, "PYTHONPATH": src + os.pathsep + os.environ.get("PYTHONPATH", ""),
+               SUBPROCESS_ENV: "1"}
         proc = subprocess.run([sys.executable, "-m", "modules.gpu_subprocess", inp, out], env=env,
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         if proc.returncode != 0 or not os.path.exists(out):

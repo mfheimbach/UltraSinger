@@ -7,14 +7,24 @@ slower without any error from onnxruntime, hence the warning.
 """
 
 import logging
+import os
 
 log = logging.getLogger("ultrasinger.onnx")
 _PRELOADED = False
+SUBPROCESS_ENV = "ULTRASINGER_GPU_SUBPROCESS"   # set in short-lived processes (modules.gpu_subprocess)
 
 
 def session(model, device: str, options=None):
-    """model: path or serialized bytes."""
+    """model: path or serialized bytes.
+
+    GPU sessions only open in a short-lived process: onnxruntime's GPU memory pool only grows and
+    sessions created song after song in one long process leak memory until the card is full (seen
+    with GAME and RMVPE, hours into a run). Run the step via modules.gpu_subprocess.call(...), or set
+    ULTRASINGER_GPU_SUBPROCESS=1 in a process that is short-lived by nature (a probe, a one-song CLI)."""
     global _PRELOADED
+    if device == "cuda" and os.environ.get(SUBPROCESS_ENV) != "1":
+        raise RuntimeError("onnxruntime GPU session requested in a long-lived process: run this step through "
+                           "modules.gpu_subprocess.call(...) (see modules/onnx_session.py)")
     import onnxruntime as ort
     ort.set_default_logger_severity(3)   # onnxruntime's own C++ warnings (Memcpy nodes): errors only
     providers = ["CPUExecutionProvider"]

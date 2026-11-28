@@ -189,3 +189,18 @@ def test_hyphenate_pyphen_backend_offline():
     import pytest
     with pytest.raises(ValueError):
         hyphenate_each_word("fr", words, "nope")
+
+
+def test_gpu_onnx_session_refused_in_long_lived_process(monkeypatch):
+    """By design: onnxruntime GPU sessions leak in long processes, so they only open in a short-lived
+    one (modules.gpu_subprocess sets the marker). A new module that forgets fails at once."""
+    import pytest
+    from modules import onnx_session
+    monkeypatch.delenv(onnx_session.SUBPROCESS_ENV, raising=False)
+    with pytest.raises(RuntimeError, match="gpu_subprocess"):
+        onnx_session.session(b"not a model", "cuda")
+
+
+def test_gpu_subprocess_marks_child_and_returns_result():
+    from modules import gpu_subprocess
+    assert gpu_subprocess.call("os", "getenv", "ULTRASINGER_GPU_SUBPROCESS") == "1"

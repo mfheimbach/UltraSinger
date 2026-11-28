@@ -93,6 +93,7 @@ def probe_punct(a):
 
 
 def main():
+    os.environ["ULTRASINGER_GPU_SUBPROCESS"] = "1"   # a probe is short-lived: GPU sessions may open here
     ap = argparse.ArgumentParser()
     ap.add_argument("what", choices=["game", "whisper", "punct"])
     ap.add_argument("audio", nargs="?")

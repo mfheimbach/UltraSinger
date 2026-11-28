@@ -10,6 +10,7 @@ import argparse
 import importlib
 import os
 import shutil
+import time
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -63,7 +64,11 @@ def main():
                                   [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1])])
             m = helper.make_model(g, opset_imports=[helper.make_opsetid("", 13)])
             m.ir_version = 8
-            active = session(m.SerializeToString(), "cuda").get_providers()
+            os.environ["ULTRASINGER_GPU_SUBPROCESS"] = "1"     # this one probe session, then back
+            try:
+                active = session(m.SerializeToString(), "cuda").get_providers()
+            finally:
+                os.environ.pop("ULTRASINGER_GPU_SUBPROCESS", None)
             check("onnxruntime runs on CUDA (GAME, RMVPE)", "CUDAExecutionProvider" in active,
                   f"onnxruntime {ort.__version__} active: {active}" if "CUDAExecutionProvider" in active else
                   f"onnxruntime {ort.__version__} fell back to CPU (GAME ~5x slower). onnxruntime-gpu <= 1.26 "
@@ -135,22 +140,59 @@ def main():
     check("models downloaded on first use", None, "Whisper large-v3-turbo, wav2vec2 aligners, demucs, RMVPE, "
           "punctuation model (~5 GB total, Hugging Face / torch hub)")
 
-    # smoke: one song through the base pipeline
+    # soak: a few songs computed fresh, one after another in this process, as the tuner does. GPU or
+    # RAM that keeps growing from song to song means a leak that would stop a long run hours in.
     if not args.no_smoke and all(RESULTS):
+        soak = spec.get("preflight")
+        if not soak or not {"soak_songs", "max_gpu_growth_mb", "max_ram_growth_mb"} <= set(soak):
+            check("spec preflight: {soak_songs, max_gpu_growth_mb, max_ram_growth_mb}", False, "missing")
+            return finish()
         tune.DEVICE = device
+        import tempfile
+        work = tempfile.mkdtemp(prefix="preflight_soak_", dir=args.work)   # empty cache: real compute
         try:
-            songs = discover(spec["data"]["train"], None)
-            ev = tune.Evaluator(spec, args.work, songs[:1])
+            songs = discover(spec["data"]["train"], None)[: int(soak["soak_songs"])]
+            ev = tune.Evaluator(spec, work, songs)
             ev.base_overrides = list(spec.get("overrides") or [])
-            name = songs[0][0]
-            res = ev.score(name, (), [], tune._write_index(ev, name))
-            check(f"smoke: base pipeline on '{name}'", True, ", ".join(f"{k} {v:.3f}" for k, v in res.items()
-                                                                       if isinstance(v, float)))
+            gpu, ram = [], []
+            for name, _ in songs:
+                t = time.time()
+                res = ev.score(name, (), [], tune._write_index(ev, name))
+                gpu.append(_gpu_used_mb(device))
+                ram.append(_rss_mb())
+                check(f"soak: '{name}' ({time.time() - t:.0f} s)", True,
+                      f"GPU used {gpu[-1]:.0f} MB, RAM {ram[-1]:.0f} MB, objective terms " +
+                      ", ".join(f"{k} {v:.3f}" for k, v in res.items() if isinstance(v, float)))
+            if len(songs) > 1:   # growth after the first song (models loading once is fine)
+                g, r = gpu[-1] - gpu[0], ram[-1] - ram[0]
+                check("soak: GPU memory stable across songs", g <= float(soak["max_gpu_growth_mb"]),
+                      f"+{g:.0f} MB over {len(songs) - 1} songs (limit {soak['max_gpu_growth_mb']})")
+                check("soak: RAM stable across songs", r <= float(soak["max_ram_growth_mb"]),
+                      f"+{r:.0f} MB over {len(songs) - 1} songs (limit {soak['max_ram_growth_mb']})")
         except Exception as e:  # noqa: BLE001
             import traceback
             traceback.print_exc()
-            check("smoke: base pipeline", False, f"{type(e).__name__}: {e}")
+            check("soak: base pipeline", False, f"{type(e).__name__}: {e}")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
     return finish()
+
+
+def _gpu_used_mb(device: str) -> float:
+    """GPU memory in use on the card (all processes), MB; 0 without CUDA."""
+    if device != "cuda":
+        return 0.0
+    import torch
+    free, total = torch.cuda.mem_get_info()
+    return (total - free) / 2**20
+
+
+def _rss_mb() -> float:
+    with open("/proc/self/status") as f:
+        for line in f:
+            if line.startswith("VmRSS:"):
+                return int(line.split()[1]) / 1024
+    return 0.0
 
 
 def finish():
