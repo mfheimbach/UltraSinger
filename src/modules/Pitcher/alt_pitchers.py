@@ -60,11 +60,19 @@ def _rmvpe_decode(hidden: np.ndarray, threshold: float) -> tuple[np.ndarray, np.
 
 def get_pitch_with_rmvpe(audio_path: str, device: str, threshold: float) -> PitchedData:
     """RMVPE pitch (10 ms frames). Pitch-shifted extra passes with median voting were tested and
-    rejected (worse in the pipeline), so there is one pass."""
+    rejected (worse in the pipeline), so there is one pass. On CUDA it runs in a short-lived
+    subprocess (modules.gpu_subprocess): sessions created song after song leak GPU memory."""
+    log.info(f"Pitching with {blue_highlighted('RMVPE')}")
+    if device == "cuda":
+        from modules import gpu_subprocess
+        return gpu_subprocess.call("modules.Pitcher.alt_pitchers", "rmvpe_local", audio_path, device, threshold)
+    return rmvpe_local(audio_path, device, threshold)
+
+
+def rmvpe_local(audio_path: str, device: str, threshold: float) -> PitchedData:
     from huggingface_hub import hf_hub_download
     from modules.onnx_session import session as onnx_session
 
-    log.info(f"Pitching with {blue_highlighted('RMVPE')}")
     model_path = hf_hub_download(RMVPE_REPO, RMVPE_FILE)
     session = onnx_session(model_path, device)
 

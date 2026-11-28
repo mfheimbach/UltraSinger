@@ -92,7 +92,7 @@ def game_notes_per_syllable(audio_path: str, transcribed_data, language: str, mo
                             seed: int, radius: int, presence_threshold: float, gpu_max_chunk_seconds: float):
     """For each syllable: list of (start, end, midi_float) voiced notes predicted by GAME.
 
-    On CUDA, GAME runs in a short-lived subprocess per song: onnxruntime's GPU memory pool only grows
+    On CUDA, GAME runs in a short-lived subprocess per song (modules.gpu_subprocess): onnxruntime's GPU memory pool only grows
     and memory of earlier sessions was not fully returned, so a long run ran out of memory; a process
     that exits frees everything. (A fresh model per song is needed anyway: the seeded Random ops keep
     their state inside a session, so reusing one would make a song's notes depend on earlier songs.)"""
@@ -104,11 +104,8 @@ def game_notes_per_syllable(audio_path: str, transcribed_data, language: str, mo
     args = (audio_path, timings, language, model_dir, device, boundary_threshold, steps, chunk_seconds,
             seed, radius, presence_threshold, gpu_max_chunk_seconds)
     if device == "cuda":
-        # GPU memory for the subprocess: release models other modules keep loaded (Whisper); in a
-        # song's pipeline GAME runs after Whisper anyway, so keeping it loaded would save nothing
-        from modules import gpu_memory
-        gpu_memory.release_all()
-        per_syllable, warnings = _in_subprocess(args)
+        from modules import gpu_subprocess
+        per_syllable, warnings = gpu_subprocess.call("modules.Midi.game_segmenter", "notes_for_timings", *args)
     else:
         per_syllable, warnings = notes_for_timings(*args)
     for w in warnings:
@@ -117,25 +114,6 @@ def game_notes_per_syllable(audio_path: str, transcribed_data, language: str, mo
     for s, notes in zip(kept, per_syllable):
         result[id(s)] = [tuple(n) for n in notes]
     return result
-
-
-def _in_subprocess(args):
-    import pickle
-    import subprocess
-    import sys
-    import tempfile
-    src = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    with tempfile.TemporaryDirectory() as tmp:
-        inp, out = os.path.join(tmp, "in.pkl"), os.path.join(tmp, "out.pkl")
-        with open(inp, "wb") as f:
-            pickle.dump(args, f)
-        env = {**os.environ, "PYTHONPATH": src + os.pathsep + os.environ.get("PYTHONPATH", "")}
-        proc = subprocess.run([sys.executable, "-m", "modules.Midi.game_segmenter", inp, out], env=env,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        if proc.returncode != 0 or not os.path.exists(out):
-            raise RuntimeError(f"GAME subprocess failed (exit {proc.returncode}):\n{proc.stderr[-3000:]}")
-        with open(out, "rb") as f:
-            return pickle.load(f)
 
 
 def notes_for_timings(audio_path, timings, language, model_dir, device, boundary_threshold, steps,
@@ -238,12 +216,3 @@ def split_syllables_by_game(transcribed_data, notes_per_syllable):
             new_data[-1].is_word_end = True
     return new_data, pitches
 
-
-if __name__ == "__main__":   # subprocess entry (see _in_subprocess)
-    import pickle
-    import sys
-    with open(sys.argv[1], "rb") as f:
-        _args = pickle.load(f)
-    _res = notes_for_timings(*_args)
-    with open(sys.argv[2], "wb") as f:
-        pickle.dump(_res, f)
