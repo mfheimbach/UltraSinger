@@ -116,6 +116,19 @@ def game_notes_per_syllable(audio_path: str, transcribed_data, language: str, mo
     return result
 
 
+def _gpu_processes() -> str:
+    """Who holds GPU memory (nvidia-smi), for out-of-memory messages."""
+    import subprocess
+    try:
+        used = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader"],
+                              capture_output=True, text=True, timeout=10).stdout.strip()
+        procs = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory",
+                                "--format=csv,noheader"], capture_output=True, text=True, timeout=10).stdout.strip()
+        return f"{used}; compute processes: {procs.replace(chr(10), ' | ') or 'none listed'}"
+    except (OSError, subprocess.SubprocessError):
+        return "nvidia-smi not available"
+
+
 def notes_for_timings(audio_path, timings, language, model_dir, device, boundary_threshold, steps,
                       chunk_seconds, seed, radius, presence_threshold, gpu_max_chunk_seconds):
     """GAME over the audio with known syllable timings [(start, end)]. Returns (notes per timing as
@@ -171,7 +184,8 @@ def notes_for_timings(audio_path, timings, language, model_dir, device, boundary
         except Exception as e:  # noqa: BLE001  (onnxruntime raises a generic RuntimeException)
             if "Failed to allocate memory" in str(e):
                 raise RuntimeError(f"GAME: a {c1 - c0:.0f} s chunk does not fit in GPU memory; lower "
-                                   f"segment.game.gpu_max_chunk_seconds ({gpu_max_chunk_seconds:g})") from e
+                                   f"segment.game.gpu_max_chunk_seconds ({gpu_max_chunk_seconds:g}). "
+                                   f"GPU at the failure: {_gpu_processes()}") from e
             raise
         t = c0
         notes = []
