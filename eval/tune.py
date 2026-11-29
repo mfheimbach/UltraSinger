@@ -317,7 +317,7 @@ def print_eta(ev: "Evaluator", names: list[str], groups: list[dict], spec: dict,
     for g in groups:
         before = total
         dims = parse_search(g["search"])
-        exp, cheap, tail = split_dims(p, dims, float(spec["cost"]["cheap_seconds"]),
+        exp, cheap, tail = split_dims(layout_pipeline(ev, names[0], dims), dims, float(spec["cost"]["cheap_seconds"]),
                                       float(spec["cost"]["unknown_seconds"]))
         trials = int(g.get("trials") or spec["trials"])
         if exp:
@@ -344,6 +344,14 @@ def warm_up(ev: "Evaluator", names: list[str]) -> None:
     for n in names:
         ev.score(n, (), [], _write_index(ev, n))
     _RECORDS = None
+
+
+def layout_pipeline(ev: "Evaluator", name: str, dims: list[Dim]) -> Pipeline:
+    """The base pipeline with every step a dimension switches on/off present (a step disabled in the base
+    is left out of its pipeline, but its dims need a position). Same stages before it, so prefixes
+    and tail starts agree with the trial pipelines."""
+    on = sorted({f"{d.step}.enabled=true" for d in dims if d.attr == "enabled"})
+    return ev.pipeline(on, name)
 
 
 def split_dims(base_pipeline: Pipeline, dims: list[Dim], cheap_seconds: float,
@@ -823,7 +831,7 @@ def run_group(ev: Evaluator, names: list[str], search: dict, trials: int, folds:
     # stable identity of this group's searches (resume): group, songs, start point, search space
     gkey = hashlib.sha1(json.dumps([title, sorted(names), ev.base_overrides, repr(search), sampler, trials, seed],
                                    default=str).encode()).hexdigest()[:12]
-    base_p = ev.pipeline([], names[0])
+    base_p = layout_pipeline(ev, names[0], dims)
     expensive, cheap, tail_start = split_dims(base_p, dims, float(spec["cost"]["cheap_seconds"]),
                                               float(spec["cost"]["unknown_seconds"]))
     table = load_noise(spec["data"]["train"])
@@ -1060,7 +1068,8 @@ def main():
         all_rows += [{"group": group["name"], **r} for r in res["rows"]]
         gain = res["cv_gain"] if res["cv_gain"] is not None else res["tuned"] - res["base"]
         # before adopting: an adopted `step.enabled=false` removes the step the group's dims refer to
-        exp_g, _, _ = split_dims(ev.pipeline([], names[0]), parse_search(group["search"]),
+        g_dims = parse_search(group["search"])
+        exp_g, _, _ = split_dims(layout_pipeline(ev, names[0], g_dims), g_dims,
                                  float(spec["cost"]["cheap_seconds"]), float(spec["cost"]["unknown_seconds"]))
         if gain > res["min_gain"]:
             changed = [o for o in res["overrides"] if o not in _current_values(ev, names[0])]

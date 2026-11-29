@@ -326,3 +326,19 @@ def test_measure_noise_writes_per_objective_and_keeps_header(tmp_path):
     assert text.startswith("# header\n# more\n")
     entries = yaml.safe_load(text)["set"]["e[m]"]
     assert [e["sd"] for e in entries] == [0.01, 0.03] and entries[0]["objective"] == v1
+
+
+def test_dims_of_a_step_disabled_in_the_base_get_a_position(monkeypatch):
+    # best.yaml disables notes.quantize_key: its pipeline has no such step, yet a group may switch it on
+    from types import SimpleNamespace
+    monkeypatch.setattr(tune, "step_cost", lambda name: 0.01)
+    ev = SimpleNamespace(pipeline=lambda ov, name: load_preset(preset_path("best"), list(ov)))
+    dims = tune.parse_search({"notes.quantize_key.enabled": {True: {"notes.quantize_key.min_offset":
+                                                                     {"low": 0.0, "high": 0.5}}, False: {}}})
+    base = load_preset(preset_path("best"))
+    assert "notes.quantize_key" not in [st.id for st in base.stages]
+    lay = tune.layout_pipeline(ev, "song", dims)
+    exp, cheap, tail = tune.split_dims(lay, dims, 3.0, 1.0)
+    assert not exp and len(cheap) == 2
+    assert [st.id for st in lay.stages][tail] == "notes.quantize_key"
+    assert [st.id for st in base.stages][tail] == "notes.merge"      # same head: prefixes agree
