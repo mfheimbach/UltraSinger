@@ -88,3 +88,13 @@ def test_override_values_read_back_with_their_type():
         assert yaml.safe_load(config._fmt(v)) == v, v
     p = load_preset(config.ROOT, [f"notes.line_breaks.prob_floor={config._fmt(1e-05)}"])
     assert next(st for st in p.stages if st.id == "notes.line_breaks").params.prob_floor == 1e-05
+
+
+def test_every_experiment_configuration_builds_a_valid_pipeline():
+    from evaluation import plan as plan_mod
+    from evaluation.experiments import configs
+    plan = plan_mod.load()
+    for name, spec in plan["experiments"].items():
+        for label, ov in configs(plan, spec).items():
+            problems = load_preset(plan["config"], list(plan["evaluation"]["overrides"]) + ov).validate(INITIAL)
+            assert not problems, (name, label, problems)

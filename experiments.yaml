@@ -23,6 +23,19 @@ experiments:              # us exp <name>
     songs: {split: train, n: 50}
     replicates: {engines: [segment.game, separate], seeds: [0, 1, 2, 3, 4]}
     report: [noise]
+  engines:                # candidate engines and steps against the current configuration (extras: pitch, separator; ROSVOT: local clone)
+    songs: {split: train, n: 20}
+    configs:
+      current: []
+      key_krumhansl: [key.method=krumhansl, key.silence_db=40.0]
+      lead_vocal: [separate.lead.enabled=true]
+      crepe: [pitch.rmvpe.use=pitch.crepe]
+      fcpe: [pitch.rmvpe.use=pitch.fcpe]
+      rosvot: [segment.game.use=segment.rosvot]
+      freestyle: [notes.freestyle.enabled=true]
+      snap_onsets: [notes.snap_onsets.enabled=true]
+    reference: current
+    report: [paired]
 tuning:                   # us tune --groups "a,b" | --changed   (nothing by default)
   songs: {split: train, n: 50}   # one fixed, stratified subset: every group is searched on it
   holdout: {split: holdout, burned: exclude}   # scores the final combination once; adopt burns these songs
@@ -60,7 +73,7 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     trials: 20
     params: [notes.quantize_key.enabled, notes.quantize_key.min_offset]
   - name: key analysis
-    params: [key.analysis_seconds]
+    params: [key.analysis_seconds, key.method, key.silence_db]
   - name: edge snapping
     trials: 60
     params: [notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len]

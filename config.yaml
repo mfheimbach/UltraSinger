@@ -115,6 +115,14 @@ stages:
         value: 600.0
         doc: audio from the start used for the key
         space: [20.0, 60.0, 120.0, 600.0]
+      method:
+        value: templates
+        doc: templates (binary scale patterns) | krumhansl (Krumhansl-Kessler profiles; tell relative keys apart)
+        space: [templates, krumhansl]
+      silence_db:
+        value: null
+        doc: frames this many dB below the loudest are left out (null = every frame)
+        space: [null, 40.0]
   transcribe.whisper:
     cache: true
     cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
@@ -216,6 +224,40 @@ stages:
       language:
         value: null
         doc: 'default: from the chart''s #LANGUAGE'
+  separate.lead:
+    cache: true
+    resources: {device: gpu}
+    params:
+      model:
+        value: mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt
+        doc: audio-separator karaoke model (lead / backing vocals; extra `separator`)
+      lead_stem:
+        value: vocals
+        doc: output stem holding the lead voice (part of its name; models name stems differently)
+      segment_size: 256
+      overlap: 2
+  pitch.crepe:
+    cache: true
+    resources: {device: gpu}
+    params:
+      model:
+        value: full
+        doc: full | tiny (extra `pitch`)
+      threshold:
+        value: 0.3
+        doc: frames with periodicity below this are unvoiced
+      fmin: 50.0
+      fmax: 1100.0
+      batch_size: 512
+  pitch.fcpe:
+    cache: true
+    resources: {device: gpu}
+    params:
+      threshold:
+        value: 0.006
+        doc: FCPE's voiced/unvoiced threshold (extra `pitch`)
+      fmin: 50.0
+      fmax: 1100.0
   pitch.rmvpe:
     cache: true
     cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
@@ -252,6 +294,22 @@ stages:
       gpu_max_chunk_seconds:
         value: 45.0
         doc: longer chunks always run on CPU (GPU memory grows with length^2;
+  segment.rosvot:
+    cache: true
+    resources: {device: gpu}
+    params:
+      repo_dir:
+        value: ""
+        doc: local ROSVOT clone with its checkpoints (modules/Midi/rosvot.py); empty = not set up
+      python:
+        value: python
+        doc: interpreter of ROSVOT's own environment
+      threshold:
+        value: 0.85
+        doc: ROSVOT note boundary threshold
+      word_bounds:
+        value: true
+        doc: pass our syllable timings as word boundaries (false = ROSVOT predicts its own)
   segment.contour:
     cache: true
     resources: {device: cpu}
@@ -350,6 +408,35 @@ stages:
         value: 0.028189719278098803
         doc: shortest note after snapping
         space: {low: 0.02, high: 0.15}
+  notes.freestyle:
+    cache: true
+    resources: {device: cpu}
+    params:
+      max_voiced_share:
+        value: 0.25
+        doc: a note voiced on less than this share of its pitch frames becomes freestyle
+      min_seconds:
+        value: 0.15
+        doc: shorter notes are never marked
+  notes.snap_onsets:
+    cache: true
+    resources: {device: cpu}
+    params:
+      max_shift:
+        value: 0.06
+        doc: s; a note start moves to an onset at most this far away
+      min_len:
+        value: 0.05
+        doc: s; a moved note keeps at least this length
+      lag:
+        value: 2
+        doc: SuperFlux frame lag
+      max_size:
+        value: 3
+        doc: SuperFlux maximum filter across frequency (bins)
+      delta:
+        value: 0.07
+        doc: peak picking threshold on the onset strength
   notes.calibrate:
     cache: false
     resources: {device: cpu}
@@ -468,6 +555,8 @@ pipeline:
   steps:
     - separate
     - prepare
+    - use: separate.lead
+      enabled: false
     - tempo
     - key
     - transcribe.whisper
@@ -490,9 +579,13 @@ pipeline:
       space:
         enabled: [true, false]
     - notes.merge
+    - use: notes.freestyle
+      enabled: false
     - use: notes.snap_edges
       space:
         enabled: [true, false]
+    - use: notes.snap_onsets
+      enabled: false
     - notes.calibrate
     - notes.line_breaks
     - write.ultrastar

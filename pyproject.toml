@@ -55,7 +55,8 @@ us = "src.cli:main"
 
 [project.optional-dependencies]
 qwen = ["qwen-asr"]                  # stage transcribe.qwen3
-separator = ["audio-separator"]      # separate.separator_model (audio-separator models)
+separator = ["audio-separator"]      # separate.separator_model, separate.lead (audio-separator models)
+pitch = ["torchcrepe", "torchfcpe"]  # pitch.crepe, pitch.fcpe
 
 [dependency-groups]
 dev = ["pytest", "pyflakes"]

@@ -10,7 +10,7 @@ from pipeline.core import Stage, stage
 @stage
 class PitchRMVPE(Stage):
     name = "pitch.rmvpe"
-    inputs = {"audio": "audio.vocals"}
+    inputs = {"audio": "audio.lead|audio.vocals"}
     outputs = {"pitch": "pitch"}
 
     @dataclass

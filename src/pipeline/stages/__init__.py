@@ -38,3 +38,9 @@ from pipeline.stages.notes_pause_breaks import PauseBreaks  # noqa: F401
 from pipeline.stages.write_ultrastar import WriteUltraStar  # noqa: F401
 from pipeline.stages.write_midi import WriteMidi  # noqa: F401
 from pipeline.stages.write_conventions import WriteConventions  # noqa: F401
+from pipeline.stages.separate_lead import SeparateLead  # noqa: F401
+from pipeline.stages.pitch_crepe import PitchCrepe  # noqa: F401
+from pipeline.stages.pitch_fcpe import PitchFCPE  # noqa: F401
+from pipeline.stages.segment_rosvot import SegmentROSVOT  # noqa: F401
+from pipeline.stages.notes_freestyle import Freestyle  # noqa: F401
+from pipeline.stages.notes_snap_onsets import SnapOnsets  # noqa: F401

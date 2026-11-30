@@ -13,7 +13,7 @@ class SegmentGAME(Stage):
     """syllables -> syllables split at GAME note boundaries (+ GAME's note pitches in aux.game)."""
     name = "segment.game"
     version = "1"
-    inputs = {"syllables": "syllables|words", "audio": "audio.vocals", "language": "language"}
+    inputs = {"syllables": "syllables|words", "audio": "audio.lead|audio.vocals", "language": "language"}
     outputs = {"syllables": "@syllables", "game": "aux.game"}
 
     @dataclass

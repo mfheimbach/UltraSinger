@@ -189,6 +189,8 @@ def space_values(data: dict) -> list[tuple[str, object, list[str]]]:
 
 def _fmt(v) -> str:
     """A value as an override reads it back (YAML): str(1e-05) is '1e-05', which YAML reads as text."""
+    if v is None:
+        return "null"
     if isinstance(v, bool):
         return str(v).lower()
     if isinstance(v, float):

@@ -104,7 +104,8 @@ def create_ultrastar_txt(midi_segments: list[MidiSegment], ultrastar_file_output
             duration = max(1, end_beat - start_beat)
             previous_end_beat = start_beat + duration
             pitch = librosa.note_to_midi(seg.note) - ULTRASTAR_C4_MIDI
-            file.write(f"{UltrastarTxtNoteTypeTag.NORMAL.value} {start_beat} {duration} {pitch} {seg.word}\n")
+            kind = getattr(seg, "kind", None) or UltrastarTxtNoteTypeTag.NORMAL.value
+            file.write(f"{kind} {start_beat} {duration} {pitch} {seg.word}\n")
             # a break after a word end where the next note starts a line
             if seg.word.endswith(" ") and i + 1 < len(midi_segments) and midi_segments[i + 1].line_start:
                 show_next = second_to_beat(seg.end - gap, real_bpm) * multiplication

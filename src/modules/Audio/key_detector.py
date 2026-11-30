@@ -1,4 +1,4 @@
-"""Key detection from audio (chroma correlation with major/minor templates)."""
+"""Key detection from audio: mean chroma correlated with rotated major/minor profiles."""
 
 
 import logging
@@ -15,49 +15,34 @@ MINOR_SCALE = [0, 2, 3, 5, 7, 8, 10]
 NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 
 
-def detect_key_from_audio(audio_path: str, analysis_seconds: float) -> tuple[str, str]:
-    """
-    Detect the key and mode (major/minor) of a song from audio file.
+# Krumhansl-Kessler key profiles (probe-tone ratings), index 0 = tonic
+KK_MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
+KK_MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
+TEMPLATE_MAJOR = np.array([1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1], float)
+TEMPLATE_MINOR = np.array([1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0], float)
 
-    Args:
-        audio_path: Path to audio file
 
-    Returns:
-        Tuple of (key_note, mode) e.g., ('C', 'major') or ('A', 'minor')
-    """
-    log.info("Detecting musical key")
-
+def detect_key_from_audio(audio_path: str, analysis_seconds: float, method: str = "templates",
+                          silence_db: float | None = None) -> tuple[str, str]:
+    """(key note, mode), e.g. ('A', 'minor'): mean chroma of the first analysis_seconds correlated with
+    the 24 rotated profiles. method: templates (binary scale patterns) | krumhansl (Krumhansl-Kessler
+    profiles, which separate relative major/minor keys). silence_db: frames this far below the
+    loudest are left out of the mean (None: every frame)."""
+    profiles = {"templates": (TEMPLATE_MAJOR, TEMPLATE_MINOR), "krumhansl": (KK_MAJOR, KK_MINOR)}
+    if method not in profiles:
+        raise ValueError(f"key method {method!r} ({sorted(profiles)})")
     y, sr = librosa.load(audio_path, sr=None, duration=analysis_seconds)
     chroma = librosa.feature.chroma_cqt(y=y, sr=sr)
-    chroma_avg = np.mean(chroma, axis=1)
-    chroma_avg = chroma_avg / np.sum(chroma_avg)
-
-    major_template = np.array([1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1])  # Major scale pattern
-    minor_template = np.array([1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0])  # Minor scale pattern
-    major_template = major_template / np.sum(major_template)
-    minor_template = minor_template / np.sum(minor_template)
-
-    best_correlation = -1
-    best_key = None
-    best_mode = None
-
-    # Try all 12 keys
-    for shift in range(12):
-        shifted_major = np.roll(major_template, shift)
-        shifted_minor = np.roll(minor_template, shift)
-
-        major_corr = np.corrcoef(chroma_avg, shifted_major)[0, 1]
-        minor_corr = np.corrcoef(chroma_avg, shifted_minor)[0, 1]
-
-        if major_corr > best_correlation:
-            best_correlation = major_corr
-            best_key = NOTE_NAMES[shift]
-            best_mode = 'major'
-
-        if minor_corr > best_correlation:
-            best_correlation = minor_corr
-            best_key = NOTE_NAMES[shift]
-            best_mode = 'minor'
-
-    log.info(f"Detected key: {blue_highlighted(best_key)} {blue_highlighted(best_mode)}")
-    return best_key, best_mode
+    if silence_db is not None:
+        rms = librosa.feature.rms(y=y, hop_length=512)[0]
+        n = min(len(rms), chroma.shape[1])
+        loud = librosa.amplitude_to_db(rms[:n], ref=np.max) > -abs(silence_db)
+        if loud.any():
+            chroma = chroma[:, :n][:, loud]
+    profile = chroma.mean(axis=1)
+    major, minor = profiles[method]
+    best = max(((np.corrcoef(profile, np.roll(tmpl, shift))[0, 1], NOTE_NAMES[shift], mode)
+                for shift in range(12) for tmpl, mode in ((major, "major"), (minor, "minor"))),
+               key=lambda x: x[0])
+    log.info(f"Detected key ({method}): {blue_highlighted(best[1])} {blue_highlighted(best[2])}")
+    return best[1], best[2]

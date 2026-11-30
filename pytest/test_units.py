@@ -264,3 +264,21 @@ def test_trim_overlaps_merges_items_left_without_length():
                          T(word="you", start=1.4, end=1.8), T(word="!", start=1.8, end=1.8)])
     assert [(t.word, t.start, t.end) for t in out] == [("I love ", 1.0, 1.4), ("you!", 1.4, 1.8)]
     assert all(t.end - t.start >= 0.01 for t in out)
+
+
+def test_snap_starts_moves_to_the_nearest_onset_within_reach_only():
+    import numpy as np
+    from modules.Midi.MidiSegment import MidiSegment as M
+    from modules.Midi.onsets import snap_starts
+    notes = [M("C4", 1.00, 1.50, "a"), M("D4", 1.50, 2.00, "b"), M("E4", 3.00, 3.50, "c")]
+    moved = snap_starts(notes, np.array([0.97, 1.46, 3.40]), max_shift=0.06, min_len=0.05)
+    assert moved == 2
+    assert [(n.start, n.end) for n in notes] == [(0.97, 1.46), (1.46, 2.00), (3.00, 3.50)]   # 3.40: too far
+
+
+def test_rosvot_word_durations_and_notes_in_syllables():
+    from modules.Midi import rosvot
+    assert rosvot.word_durations([(1.0, 1.5), (1.5, 2.0), (3.0, 3.2)], 4.0) == pytest.approx([1.0, 0.5, 0.5, 1.0, 0.2, 0.8])
+    # contiguous notes from 0: rest 1.0, C4 0.7, D4 0.3, rest ...
+    notes = rosvot.notes_in_syllables([(1.0, 1.5), (1.5, 2.0)], [0, 60, 62, 0], [1.0, 0.7, 0.3, 2.0])
+    assert notes == [[(1.0, 1.5, 60.0)], [(1.5, 1.7, 60.0), (1.7, 2.0, 62.0)]]

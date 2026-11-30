@@ -16,7 +16,10 @@ class Key(Stage):
     @dataclass
     class Params:
         analysis_seconds: float
+        method: str
+        silence_db: float | None
 
     def run(self, ctx, audio):
         from modules.Audio.key_detector import detect_key_from_audio
-        return {"key": tuple(detect_key_from_audio(audio, self.params.analysis_seconds))}
+        p = self.params
+        return {"key": tuple(detect_key_from_audio(audio, p.analysis_seconds, p.method, p.silence_db))}
