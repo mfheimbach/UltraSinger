@@ -9,6 +9,8 @@
 output/
 results/
 eval_work*/
-
-# private song data (folder or symlink): never commit
 eval_singstar
+
+# local song data: the catalog (see data/catalog.example.yaml) and the songs themselves
+data/*
+!data/catalog.example.yaml

@@ -36,8 +36,8 @@ the code version that made it) and `run_log.jsonl`.
 - `experiments.yaml`: how we measure. Songs are chosen automatically (seeded split by artist group,
   stratified by edition; songs tuned on before never go to test; the test split is protected), the
   objective (note score: notes paired one-to-one, start/end/pitch/syllable costs linear up to a cap; tests prove it cannot be gamed), declared experiments and tuning groups.
-- `data/singstar.yaml`: the song catalog (pool, exclusions, hard and burned songs; names only; the
-  audio and charts are private and never in git).
+- `data/catalog.yaml`: your song catalog (pool, exclusions, hard and burned songs). Local and
+  git-ignored: the repository ships no song data (template: `data/catalog.example.yaml`).
 - `presets/`: small overlays of the configuration (`base: config`).
 - Results: every chart and every metric in a Parquet store (`results/`, readable from R via arrow);
   nothing is computed twice, changed metrics re-score stored charts, a new objective is a query.

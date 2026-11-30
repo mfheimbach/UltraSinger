@@ -13,9 +13,8 @@ class WriteConventions(Stage):
     YASS line-break timing, typographic apostrophes, capitalised line starts, and optionally one
     free beat between touching notes (modules/Ultrastar/conventions.py).
 
-    touching_notes is off by default: our note boundaries don't sit exactly on the charts', so
-    cutting a beat off every touching note loses sung frames (SingStar bench usdx_medium
-    0.609 -> 0.559, voicing recall 0.87 -> 0.79). The other rules don't change any score."""
+    touching_notes is off by default: our note boundaries don't sit exactly on the reference charts',
+    so cutting a beat off every touching note loses sung frames."""
     name = "write.conventions"
     inputs = {"txt": "file.txt"}
     outputs = {"txt": "file.txt"}

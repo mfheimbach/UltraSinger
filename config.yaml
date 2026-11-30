@@ -47,7 +47,7 @@ history:                  # what changed in the effective configuration, and the
       write.midi: b00c59013b3dcb47
       write.ultrastar: 5949564e7ccb1626
   - date: 2026-11-28
-    change: notes, line breaks and vocal preparation tuned on full SingStar songs; key quantization off
+    change: notes, line breaks and vocal preparation tuned on full songs; key quantization off
     evidence: holdout gain +0.037 (95% CI +0.018 .. +0.059)
   - date: 2026-11-27
     change: syllables.hyphenate.backend pyphen added (pyhyphen's French dictionary is broken)

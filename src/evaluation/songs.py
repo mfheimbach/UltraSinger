@@ -1,7 +1,7 @@
 """Evaluation songs: a catalog (pool of editions + what we know about songs), a seeded split by artist
 group stratified by edition, and stratified subsets. Nothing is picked by hand.
 
-    experiments.yaml  songs: {catalog: data/singstar.yaml, seed, split: {train, holdout, test}, protected}
+    experiments.yaml  songs: {catalog: data/catalog.yaml, seed, split: {train, holdout, test}, protected}
     songs(plan, {split: train, n: 50})  ->  [Song(name, txt), ...]
 """
 
@@ -84,6 +84,8 @@ class Catalog:
 def catalog(path: str) -> Catalog:
     """The song pool (one folder per edition) with the catalog's exclusions, hard songs, burned songs."""
     import yaml
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"no song catalog at {path}: copy data/catalog.example.yaml there and fill it in")
     with open(path, encoding="utf-8") as f:
         c = yaml.safe_load(f)
     pool = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(path))), c["pool"])) \

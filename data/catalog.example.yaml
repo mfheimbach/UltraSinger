@@ -1,0 +1,16 @@
+# Song catalog for evaluation: copy to data/catalog.yaml (local, git-ignored) and fill in.
+# The repository ships no song data; reference charts and audio stay on your machine.
+#
+# pool:     folder with one subfolder per collection, one folder per song (Artist - Title) holding
+#           an UltraStar .txt and its audio; relative paths are relative to the repository root
+# exclude:  songs never evaluated (reason as the value)
+# hard:     songs kept apart as the 'hard' set (live, crowd, rap, ...), never in train/holdout/test
+# burned:   songs a decision was made on (tuning fitted on them, or an adoption was scored on them):
+#           never put in the test split, left out of holdout scores with `burned: exclude`;
+#           `us adopt` adds the holdout songs it was decided on
+pool: /path/to/songs
+exclude:
+  Example Artist - Duplicate Cut: duplicate
+hard:
+  Example Artist - Live Version: live recording
+burned: []
