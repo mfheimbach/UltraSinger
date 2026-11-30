@@ -284,7 +284,7 @@ stages:
       breath_pause_sixteenths:
         value: 2.8235433863526467
         doc: a gap longer than this keeps same-pitch syllables apart
-        space: {low: 0.5, high: 4.0}
+        space: {low: 0.5, high: 8.0}
       same_pitch_syllables:
         value: true
         space: [true, false]
@@ -299,7 +299,7 @@ stages:
       conf:
         value: 0.05666796358745092
         doc: pitch confidence that counts as voiced
-        space: {low: 0.0, high: 0.4}
+        space: {low: 0.0, high: 0.8}
       min_gap:
         value: 0.06350577581579599
         doc: seconds kept free between notes

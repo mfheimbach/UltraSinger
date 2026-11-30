@@ -39,6 +39,14 @@ experiments:              # python src/cli.py exp <name>
       notes.calibrate.end_extension: [-0.06, -0.03, 0.0, 0.03, 0.06, 0.15, 0.25]
     reference: current
     report: [paired]
+  v2_candidate:           # one-off: the 2026-11-30 v2 tuning (old tuner, old split) against the current config
+    songs: {split: holdout, burned: exclude}   # only songs no tuning was fitted on
+    configs:
+      current: []
+      v2: [notes.merge.breath_pause_sixteenths=3.8967570415327373, notes.merge.same_pitch_syllables=false, notes.quantize_key.enabled=true, notes.quantize_key.min_offset=0.2153780049860512, key.analysis_seconds=600.0, notes.snap_edges.max_shift=0.6960839240032941, notes.snap_edges.conf=0.38404780910406944, notes.snap_edges.min_gap=0.010299789202997381, notes.snap_edges.min_len=0.028189719278098803]
+      v2_steps4: [notes.merge.breath_pause_sixteenths=3.8967570415327373, notes.merge.same_pitch_syllables=false, notes.quantize_key.enabled=true, notes.quantize_key.min_offset=0.2153780049860512, key.analysis_seconds=600.0, notes.snap_edges.max_shift=0.6960839240032941, notes.snap_edges.conf=0.38404780910406944, notes.snap_edges.min_gap=0.010299789202997381, notes.snap_edges.min_len=0.028189719278098803, segment.game.steps=4]   # GAME 4 steps tied (+0.0006): faster wins ties
+    reference: current
+    report: [paired]
 tuning:                   # python src/cli.py tune --groups "a,b" | --changed   (nothing by default)
   songs: {split: train, n: 50}   # one fixed, stratified subset: every group is searched on it
   holdout: {split: holdout}      # scores the final combination once

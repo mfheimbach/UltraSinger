@@ -1,0 +1,25 @@
+# Fill holdout_gain / holdout_ci from `us exp v2_candidate` before `us adopt`.
+name: candidate_v2_steps4
+base: ../config.yaml
+overrides:
+- notes.merge.breath_pause_sixteenths=3.8967570415327373
+- notes.merge.same_pitch_syllables=false
+- notes.quantize_key.enabled=true
+- notes.quantize_key.min_offset=0.2153780049860512
+- key.analysis_seconds=600.0
+- notes.snap_edges.max_shift=0.6960839240032941
+- notes.snap_edges.conf=0.38404780910406944
+- notes.snap_edges.min_gap=0.010299789202997381
+- notes.snap_edges.min_len=0.028189719278098803
+- segment.game.steps=4
+evidence:
+  source: staged_singstar_v2 (old tuner, CV on 50 train songs of the old split)
+  groups:
+    note merging: 0.0027
+    key quantization: 0.0047
+    key analysis: 0.0042
+    edge snapping: 0.0096
+  holdout_gain: .nan
+  holdout_ci:
+  - .nan
+  - .nan
