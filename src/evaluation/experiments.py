@@ -83,7 +83,7 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
                                                          int(ev["report_seed"])), ""]
             elif kind == "noise":
                 groups = {e: [lb for lb in labels if lb.startswith(f"{e} seed ")] for e in spec["replicates"]["engines"]}
-                table, measured = report.noise(wtab, groups)
+                table, _ = report.noise(wtab, groups)
                 lines += ["## Noise", "", table, ""]
             else:
                 raise ValueError(f"unknown report {kind!r} (summary | paired | noise)")

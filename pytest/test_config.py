@@ -74,7 +74,7 @@ def test_every_tuning_group_resolves_to_valid_values(group):
 
 def test_overlay_deep_merges(tmp_path):
     over = tmp_path / "o.yaml"
-    over.write_text("base: best\nname: o\nstages: {notes.calibrate: {params: {offset: 0.01}}}\n"
+    over.write_text("base: config\nname: o\nstages: {notes.calibrate: {params: {offset: 0.01}}}\n"
                     "pipeline: {steps: [separate]}\n", encoding="utf-8")
     d = config.load(str(over))
     assert d["stages"]["notes.calibrate"]["params"]["offset"] == 0.01

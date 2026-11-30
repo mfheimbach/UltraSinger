@@ -13,7 +13,7 @@ import numpy as np
 from modules.console_colors import blue_highlighted
 from modules.Pitcher.pitched_data import PitchedData
 
-log = logging.getLogger("ultrasinger.alt_pitchers")
+log = logging.getLogger("ultrasinger.rmvpe")
 
 RMVPE_REPO = "lj1995/VoiceConversionWebUI"
 RMVPE_FILE = "rmvpe.onnx"
@@ -59,13 +59,8 @@ def _rmvpe_decode(hidden: np.ndarray, threshold: float) -> tuple[np.ndarray, np.
 
 
 def get_pitch_with_rmvpe(audio_path: str, device: str, threshold: float) -> PitchedData:
-    """RMVPE pitch (10 ms frames). Pitch-shifted extra passes with median voting were tested and
-    rejected (worse in the pipeline), so there is one pass."""
+    """RMVPE pitch on a 10 ms grid."""
     log.info(f"Pitching with {blue_highlighted('RMVPE')}")
-    return rmvpe_local(audio_path, device, threshold)
-
-
-def rmvpe_local(audio_path: str, device: str, threshold: float) -> PitchedData:
     from huggingface_hub import hf_hub_download
     from modules.onnx_session import session as onnx_session
 

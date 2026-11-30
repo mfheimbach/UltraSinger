@@ -163,7 +163,7 @@ def pause_threshold(gaps: list[float], min_gaps: int) -> float:
 
 
 def plan_pause_breaks(midi_segments: list[MidiSegment], min_gaps: int) -> None:
-    """The original pause rule: a line starts after a word whose following gap (or a gap inside the
+    """Pause rule: a line starts after a word whose following gap (or a gap inside the
     word) is longer than the mean gap without the longest one(s). With fewer than min_gaps gaps the
     threshold is 0 and every gap breaks."""
     gaps = [b.start - a.end for a, b in zip(midi_segments, midi_segments[1:])]

@@ -27,7 +27,6 @@ class TestGetMusicInfos(unittest.TestCase):
             ]
         }
 
-        # image_data = musicbrainzngs.get_image_front(release['id'])
         mock_get_image_front.return_value = b'fake image data'
 
 

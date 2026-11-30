@@ -11,7 +11,7 @@ dependencies = [
     # pipeline
     "torch==2.8.0",
     "torchaudio==2.8.0",
-    "torchvision==0.23.0",
+    "torchvision==0.23.0",  # pinned to match torch (pulled in by whisperx)
     "demucs",
     "whisperx",
     "transformers",
@@ -39,7 +39,6 @@ dependencies = [
     "yt-dlp[default]",
     "deno",              # JavaScript runtime yt-dlp needs for YouTube
     "packaging",
-    "tqdm",
     "pyyaml",
     "ruamel-yaml>=0.19.1",
     "psutil",

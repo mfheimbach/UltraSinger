@@ -64,3 +64,16 @@ def test_runner_settings_are_required_for_gpu_stages_on_cuda():
         workers.isolated(St, ctx, None)
     with pytest.raises(ValueError, match="missing"):
         workers.check_settings({"isolate": "gpu"})
+
+
+def test_cpu_pool_is_capped_by_measured_worker_memory(monkeypatch):
+    import psutil
+    from types import SimpleNamespace
+    r = object.__new__(workers.Runner)
+    r.s = {"cpu_workers": 64, "ram_share": 0.5}
+    r.cpu_busy = set()
+    r.cpu_idle = []
+    assert r.cpu_cap() == 1                      # nothing measured yet: one worker
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(total=8 * 2**30))
+    r.cpu_idle = [SimpleNamespace(base_rss=1024.0)]   # 1 GB per worker, 4 GB allowed
+    assert r.cpu_cap() == 4

@@ -1,7 +1,7 @@
 # The effective configuration: every value of every stage, the step order and how stages run, plus the
 # history of what changed. Best knowledge to date; experiments (how we measure, what we ask) live in
 # experiments.yaml. Shims (src/pipeline/stages) hold code only.
-name: best
+name: config
 history:                  # what changed in the effective configuration, and the evidence
   - date: 2026-11-28
     change: notes, line breaks and vocal preparation tuned on full SingStar songs; key quantization off
@@ -21,7 +21,7 @@ stages:
         space: [htdemucs_ft, htdemucs]
       separator_model:
         value: null
-        doc: audio-separator model file instead of demucs (e.g. new models)
+        doc: audio-separator model file (RoFormer/MDX/UVR); replaces demucs when set
       seed:
         value: 0
         doc: demucs' random time shift; other seeds = alternative candidates

@@ -24,7 +24,7 @@ INITIAL = {"audio.mix", "media", "chart", "lyrics.text"}
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURE = os.path.join(HERE, "fixtures", "golden_tail.pkl")
 GOLDEN = os.path.join(HERE, "fixtures", "golden_tail.txt")
-PRESETS = ["best", "cpu_fullsong", "repitch"]
+PRESETS = ["config", "cpu_fullsong", "repitch"]
 
 
 # ----------------------------------------------------------------------------- toy stages
@@ -68,14 +68,14 @@ def test_presets_validate():
 
 
 def test_validation_reports_missing_inputs():
-    p = Pipeline([StepSpec(use="notes.calibrate")], params=resolve_preset(preset_path("best"))["params"])
+    p = Pipeline([StepSpec(use="notes.calibrate")], params=resolve_preset(preset_path("config"))["params"])
     assert p.validate({"audio.mix"})
 
 
 def test_every_stage_value_lives_in_best():
     import dataclasses
     from pipeline.core import REGISTRY
-    table = resolve_preset(preset_path("best"))["params"]
+    table = resolve_preset(preset_path("config"))["params"]
     for name, cls in REGISTRY.items():
         if name.startswith("test."):
             continue
@@ -90,7 +90,7 @@ def test_inheritance_and_sources():
     p = load_preset(preset_path("cpu_fullsong"), ["notes.calibrate.offset=-0.05"])
     cfg = {row["step"]: row for row in p.effective_config()}
     assert cfg["separate"]["params"]["model"] == "htdemucs" and cfg["separate"]["sources"]["model"] == "cpu_fullsong"
-    assert cfg["separate"]["sources"]["seed"] == "best"
+    assert cfg["separate"]["sources"]["seed"] == "config"
     assert cfg["notes.calibrate"]["params"]["offset"] == -0.05
     assert cfg["notes.calibrate"]["sources"]["offset"] == "override"
 
@@ -128,14 +128,14 @@ def test_params_change_cache_key():
 
 
 def test_overrides():
-    p = load_preset(preset_path("best"), ["notes.calibrate.offset=-0.05", "-notes.snap_edges"])
+    p = load_preset(preset_path("config"), ["notes.calibrate.offset=-0.05", "-notes.snap_edges"])
     ids = [s.id for s in p.stages]
     assert "notes.snap_edges" not in ids
     assert next(s for s in p.stages if s.id == "notes.calibrate").params.offset == -0.05
     with pytest.raises(ValueError):
-        load_preset(preset_path("best"), ["-no.such.step"])
+        load_preset(preset_path("config"), ["-no.such.step"])
     with pytest.raises(ValueError):
-        load_preset(preset_path("best"), ["notes.calibrate.nonsense=1"])
+        load_preset(preset_path("config"), ["notes.calibrate.nonsense=1"])
 
 
 # ----------------------------------------------------------------------------- contracts
@@ -176,7 +176,7 @@ def test_golden_tail(monkeypatch, isolate):
         ctx = Context(cache_dir=tmp, output_dir=tmp, basename="Golden - Fixture", verbose=False)
         runner = {**config.load(config.ROOT)["runner"], "isolate": isolate}
         try:
-            out = Pipeline(steps, params=resolve_preset(preset_path("best"))["params"], runner=runner).run(ctx, store)
+            out = Pipeline(steps, params=resolve_preset(preset_path("config"))["params"], runner=runner).run(ctx, store)
         finally:
             workers.shutdown()
         with open(out["file.txt"], encoding="utf-8") as f:
@@ -194,19 +194,19 @@ INIT = {"audio.mix", "media"}
 
 
 def test_move_and_insert_overrides():
-    p = load_preset(preset_path("best"), ["words.strip_punctuation.after=syllables.silence_split",
+    p = load_preset(preset_path("config"), ["words.strip_punctuation.after=syllables.silence_split",
                                            "+write.midi@after=write.ultrastar"])
     ids = [s.id for s in p.stages]
     assert ids.index("words.strip_punctuation") == ids.index("syllables.silence_split") + 1
     assert ids.index("write.midi") == ids.index("write.ultrastar") + 1
     assert p.validate(INIT) == []
     with pytest.raises(ValueError):
-        load_preset(preset_path("best"), ["+write.midi@after=no.such.step"])
+        load_preset(preset_path("config"), ["+write.midi@after=no.such.step"])
 
 
 def test_text_stage_binds_to_current_text_level():
-    before = load_preset(preset_path("best"))
-    after = load_preset(preset_path("best"), ["words.strip_punctuation.after=syllables.hyphenate"])
+    before = load_preset(preset_path("config"))
+    after = load_preset(preset_path("config"), ["words.strip_punctuation.after=syllables.hyphenate"])
     before.validate(INIT)
     after.validate(INIT)
     get = lambda p: next(s for s in p.stages if s.id == "words.strip_punctuation")
@@ -215,7 +215,7 @@ def test_text_stage_binds_to_current_text_level():
 
 
 def test_where_lists_valid_positions():
-    p = load_preset(preset_path("best"))
+    p = load_preset(preset_path("config"))
     positions = p.where("notes.calibrate", INIT)
     ids = [s.id for s in p.stages if s.id != "notes.calibrate"]
     valid_after = {ids[i - 1] for i in positions if i}
@@ -232,6 +232,6 @@ def test_cache_keys_ignore_comments_and_docstrings():
 
 def test_wrong_value_types_stop_at_construction():
     with pytest.raises(TypeError, match="prob_floor"):
-        load_preset(preset_path("best"), ["notes.line_breaks.prob_floor=abc"])
-    p = load_preset(preset_path("best"), ["notes.calibrate.offset=0"])      # int for float: fine
+        load_preset(preset_path("config"), ["notes.line_breaks.prob_floor=abc"])
+    p = load_preset(preset_path("config"), ["notes.calibrate.offset=0"])      # int for float: fine
     assert isinstance(next(s for s in p.stages if s.id == "notes.calibrate").params.offset, float)

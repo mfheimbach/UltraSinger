@@ -10,7 +10,7 @@ from pipeline.core import Stage, stage
 
 @stage
 class SeparateVocals(Stage):
-    """mix -> vocals + instrumental (Demucs, or python-audio-separator models; optional 2nd pass)."""
+    """mix -> vocals + instrumental (Demucs, or a python-audio-separator model)."""
     name = "separate"
     version = "1"
     inputs = {"audio": "audio.mix"}
@@ -25,13 +25,15 @@ class SeparateVocals(Stage):
         separator_overlap: int
 
     def run(self, ctx, audio):
-        from modules.Audio.separation import DemucsModel, separate_vocal_from_audio
+        from modules.Audio.separation import separate_audio_separator, separate_demucs
         from pipeline.core import fingerprint
         p = self.params
-        # the separation module caches by file name; a folder per input content (and seed) keeps it honest
-        work = os.path.join(ctx.cache_dir, f"separation_{fingerprint(audio)[:8]}" + (f"_seed{p.seed}" if p.seed else ""))
-        folder = separate_vocal_from_audio(work, audio, True, True, ctx.device, DemucsModel(p.model), False,
-                                           p.separator_model, None, p.seed, p.separator_segment_size,
-                                           p.separator_overlap)
-        return {"vocals": os.path.join(folder, "vocals.wav"),
-                "instrumental": os.path.join(folder, "no_vocals.wav")}
+        engine = os.path.splitext(p.separator_model)[0] if p.separator_model else p.model
+        work = os.path.join(ctx.cache_dir, f"separation_{fingerprint(audio)[:8]}_{engine}_seed{p.seed}")
+        os.makedirs(work, exist_ok=True)
+        if p.separator_model:
+            vocals, instrumental = separate_audio_separator(audio, work, p.separator_model,
+                                                            p.separator_segment_size, p.separator_overlap)
+        else:
+            vocals, instrumental = separate_demucs(audio, work, p.model, ctx.device, p.seed)
+        return {"vocals": vocals, "instrumental": instrumental}

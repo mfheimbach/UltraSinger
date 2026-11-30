@@ -1,11 +1,9 @@
-"""Hyphenation module"""
-
+"""Hyphenation (pyhyphen or pyphen)."""
 
 import logging
 import string
 
 from hyphen import Hyphenator, dictools
-from tqdm import tqdm
 
 from modules.Speech_Recognition.TranscribedData import TranscribedData
 from modules.console_colors import blue_highlighted, red_highlighted
@@ -92,12 +90,6 @@ def __insert_removed_symbols(separated_array, removed_indices, symbols):
     return result
 
 
-def __create_hyphenator(lang_region: str) -> Hyphenator:
-    """Create hyphenator"""
-    hyphenator = Hyphenator(lang_region)
-    return hyphenator
-
-
 def hyphenation(word: str, hyphenator: Hyphenator) -> list[str] | None:
     """Hyphenate word"""
 
@@ -138,33 +130,19 @@ class _PyphenHyphenator:
 
 def hyphenate_each_word(
         language: str, transcribed_data: list[TranscribedData], backend: str = "pyhyphen"
-) -> list[list[str]] | None:
-    """Hyphenate each word in the transcribed data."""
-    if backend == "pyphen":
-        return _hyphenate_all(_PyphenHyphenator(language), transcribed_data)
-    if backend != "pyhyphen":
+) -> list[list[str] | None] | None:
+    """Syllables per word (None for a word that is not split); None if the language is unsupported."""
+    if backend not in ("pyphen", "pyhyphen"):
         raise ValueError(f"unknown hyphenation backend {backend!r}")
-    lang_region = language_check(language)
-    if lang_region is None:
-        log.warning(f"{red_highlighted('Error in hyphenation for language ')} {blue_highlighted(language)}{red_highlighted(', maybe you want to disable it?')}"
-        )
-        return None
-
-    hyphenated_word = []
     try:
-        hyphenator = __create_hyphenator(lang_region)
-        for i in tqdm(enumerate(transcribed_data)):
-            pos = i[0]
-            hyphenated_word.append(
-                hyphenation(transcribed_data[pos].word, hyphenator)
-            )
+        if backend == "pyphen":
+            hyphenator = _PyphenHyphenator(language)
+        elif backend == "pyhyphen":
+            lang_region = language_check(language)
+            if lang_region is None:
+                raise ValueError("no dictionary")
+            hyphenator = Hyphenator(lang_region)
+        return [hyphenation(t.word, hyphenator) for t in transcribed_data]
     except Exception as e:
-        log.warning(f"{red_highlighted('Error in hyphenation for language ')} {blue_highlighted(language)}{red_highlighted(', maybe you want to disable it?')}")
-        log.warning(f"  -> {e}")
+        log.warning(f"{red_highlighted('No hyphenation for language')} {blue_highlighted(language)}: {e}")
         return None
-
-    return hyphenated_word
-
-
-def _hyphenate_all(hyphenator, transcribed_data: list[TranscribedData]) -> list[list[str]]:
-    return [hyphenation(t.word, hyphenator) for t in transcribed_data]

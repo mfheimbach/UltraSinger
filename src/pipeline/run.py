@@ -19,7 +19,7 @@ PRESETS = os.path.join(os.path.dirname(SRC), "presets")
 
 
 def preset_path(name_or_path: str) -> str:
-    """'best' / 'config' -> config.yaml; other names -> presets/<name>.yaml; paths unchanged."""
+    """'config' -> config.yaml; other names -> presets/<name>.yaml; paths unchanged."""
     from pipeline import config
     if name_or_path in config.NAMES:
         return config.ROOT

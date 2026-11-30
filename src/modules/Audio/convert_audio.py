@@ -1,4 +1,4 @@
-"""Convert audio to other formats"""
+"""Audio format conversion (mono wav for the models, stems in the song's format)."""
 
 import logging
 
@@ -23,19 +23,12 @@ def convert_audio_format(input_file_path: str, output_file_path: str) -> None:
     output_format = os.path.splitext(output_file_path)[1].lstrip('.')
 
     log.info(f"Converting audio to {output_format}. -> {output_file_path}")
-    # todo: makes it sense to reencode here? Its only used for Instrumental and Vocal
-    # Use ffmpeg for audio conversion
-    # -i: input file
-    # -y: overwrite output file without asking
-    # -loglevel error: only show errors
-    # -q:a 0: best quality for VBR formats (mp3, ogg)
-    # -codec:a copy would be fastest but only works if formats match
     cmd = [
         "ffmpeg",
         "-i", input_file_path,
         "-y",
         "-loglevel", "error",
-        "-q:a", "0",
+        "-q:a", "0",               # best quality for VBR formats
         output_file_path
     ]
 

@@ -43,7 +43,7 @@ def device(choice: str) -> str:
 
 
 def _pipeline_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--preset", default="best", help="preset name or path (default: best = config.yaml)")
+    p.add_argument("--preset", default="config", help="preset name or path (default: config = config.yaml)")
     p.add_argument("--set", action="append", default=[], metavar="OVERRIDE", help="override (repeatable, in order)")
 
 
@@ -131,7 +131,7 @@ def cmd_run(a) -> int:
     from pipeline.run import preset_path, run_pipeline
     from version import APP_VERSION
     chart = a.input.lower().endswith(".txt")
-    preset = "repitch" if chart and a.preset == "best" else a.preset
+    preset = "repitch" if chart and a.preset == "config" else a.preset
     ids = {st.id for st in load_preset(preset_path(preset)).stages}
     overrides = _run_overrides(a, ids)
     pipeline = load_preset(preset_path(preset), overrides)
@@ -166,7 +166,7 @@ def main(argv=None) -> int:
     if a.cmd == "run":
         return cmd_run(a)
     if a.cmd == "stages":
-        print(describe(resolve_preset(preset_path("best"))["params"]))
+        print(describe(resolve_preset(preset_path("config"))["params"]))
         return 0
     if a.cmd == "show":
         p = load_preset(preset_path(a.preset), a.set)

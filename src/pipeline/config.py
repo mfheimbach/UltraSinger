@@ -1,6 +1,6 @@
 """The effective configuration (config.yaml): every value, the step order, how stages run, history.
 
-    name: best
+    name: config
     base: other.yaml            # optional: deep-merged under this file (mappings merge, lists replace)
     stages:
       <stage>:
@@ -25,7 +25,7 @@
 Spaces sit at the parameter; tuning groups (experiments.yaml) only name parameters. Inside a group, the parameters of a
 step whose `enabled` is in the group are searched only with the step on, and a parameter with
 `when: {p: v}` only when its stage's `p` (also in the group) is v.
-Pipelines are built from it through pipeline.core.resolve_preset (presets may name it as `base: best`).
+Pipelines are built from it through pipeline.core.resolve_preset (presets name it as `base: config`).
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ import os
 import yaml
 
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "config.yaml")
-NAMES = ("best", "config")      # preset names that mean the root config
+NAMES = ("config",)      # preset name that means the root config
 
 
 def is_config(data) -> bool:

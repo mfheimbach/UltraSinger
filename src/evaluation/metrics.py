@@ -302,25 +302,3 @@ def evaluate(gt: Song, pred: Song) -> dict:
     res.update(line_metrics(gt, pred))
     res.update(lyric_metrics(gt, pred))
     return res
-
-
-def evaluate_repitch(gt: Song, pred: Song) -> dict:
-    """Re-pitch mode: timings are identical, so compare note by note."""
-    if len(gt.notes) != len(pred.notes):
-        return {"error": f"note count mismatch {len(gt.notes)} vs {len(pred.notes)}"}
-    g = np.array([n.pitch for n in gt.notes])
-    p = np.array([n.pitch for n in pred.notes])
-    dur = np.array([n.end - n.start for n in gt.notes])
-    m = np.array([n.pitched for n in gt.notes])
-    d = _chroma_dist(g[m], p[m])
-    w = dur[m]
-    return {
-        "transpose": _mode_shift(g[m], p[m]),
-        "notes": int(m.sum()),
-        "note_chroma_acc": float((d == 0).mean()),
-        "note_chroma_acc_pm1": float((d <= 1).mean()),
-        "note_chroma_acc_dur": float((w * (d == 0)).sum() / w.sum()),
-        "note_exact": float((g[m] == p[m]).mean()),
-        "note_pitch_mae": float(d.mean()),
-        "octave_errors": float(((d == 0) & (g[m] != p[m])).mean()),
-    }

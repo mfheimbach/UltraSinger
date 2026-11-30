@@ -38,7 +38,7 @@ the code version that made it) and `run_log.jsonl`.
   objective (symmetric note F1s, COnPOff), declared experiments and tuning groups.
 - `data/singstar.yaml`: the song catalog (pool, exclusions, hard and burned songs; names only; the
   audio and charts are private and never in git).
-- `presets/`: small overlays of the configuration (`base: best`).
+- `presets/`: small overlays of the configuration (`base: config`).
 - Results: every chart and every metric in a Parquet store (`results/`, readable from R via arrow);
   nothing is computed twice, changed metrics re-score stored charts, a new objective is a query.
 

@@ -52,7 +52,6 @@ def search_musicbrainz(title: str, artist) -> SongInfo:
     musicbrainzngs.set_useragent("UltraSinger", APP_VERSION, "https://github.com/rakuri255/UltraSinger")
 
     # remove from search_string "official video"
-    # todo: do we need filter?
     origin_title = title
     for filter in title_filter:
         title = title.lower().replace(filter.lower(), "").strip()
@@ -100,7 +99,6 @@ def __single_line_search(search_string):
                 break
             if isinstance(artist_credit, str):
                 continue
-            # todo: there is also an "alias-list". Maybe search also there?
 
             for artist in artists['artist-list']:
                 if artist_credit['artist'] and artist_credit['artist']['id'] == artist['id']:
@@ -227,7 +225,6 @@ def __get_year(recording):
 
 
 def __get_genres(recording) -> str:
-    # todo secondary-type-list ??
     genres = None
     if 'tag-list' in recording:
         genres = ""

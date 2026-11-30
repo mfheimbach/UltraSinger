@@ -11,7 +11,7 @@ from pipeline.core import Stage, stage
 
 @stage
 class PrepareVocals(Stage):
-    """vocals -> denoised, mono, silent parts muted (the original 'processing audio')."""
+    """vocals -> denoised, mono, silent parts muted."""
     name = "prepare"
     inputs = {"audio": "audio.vocals"}
     outputs = {"audio": "audio.processed"}
@@ -30,8 +30,7 @@ class PrepareVocals(Stage):
         from modules.Audio.denoise import denoise_vocal_audio
         from modules.Audio.silence_processing import mute_no_singing_parts
         from pipeline.core import fingerprint
-        # file names carry the hash of input and settings: runs with different separations or
-        # settings share a cache folder, and the denoise module reuses files by name
+        # file names carry the hash of input and settings: runs with other inputs or settings share the folder
         base = os.path.join(ctx.cache_dir, f"{ctx.basename}_{fingerprint([fingerprint(audio), dataclasses.asdict(self.params)])[:8]}")
         src = audio
         if self.params.denoise:

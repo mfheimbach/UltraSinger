@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import re
 from dataclasses import dataclass
 
@@ -23,7 +24,7 @@ class SongInput:
     song_dir: str           # output folder of this song
     audio: str              # audio file the pipeline starts from
     media: MediaInfo
-    chart: str | None = None  # UltraStar txt given as input (re-pitch / oracle runs)
+    chart: str | None = None  # UltraStar txt given as input (re-pitch)
 
 
 def _artist_title(stem: str) -> tuple[str | None, str]:
@@ -64,12 +65,12 @@ def from_file(path: str, output_root: str, lookup: bool = True, reuse_dir: bool 
     if is_video_file(path):
         log.info("video file: separating audio and video")
         copy = os.path.join(song_dir, basename + ext)
-        os_helper.copy(path, copy)
+        shutil.copy(path, copy)
         audio, _video, audio_ext, video_ext = separate_audio_video(copy, basename, song_dir)
     else:
         audio = os.path.join(song_dir, basename + ext)
         if os.path.abspath(audio) != os.path.abspath(path):
-            os_helper.copy(path, audio)
+            shutil.copy(path, audio)
         audio_ext = ext.lstrip(".")
     if getattr(info, "cover_image_data", None) is not None:
         from modules.Image.image_helper import save_image

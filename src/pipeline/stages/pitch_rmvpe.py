@@ -18,5 +18,5 @@ class PitchRMVPE(Stage):
         decode_threshold: float
 
     def run(self, ctx, audio):
-        from modules.Pitcher.alt_pitchers import get_pitch_with_rmvpe
+        from modules.Pitcher.rmvpe import get_pitch_with_rmvpe
         return {"pitch": get_pitch_with_rmvpe(audio, ctx.device, self.params.decode_threshold)}

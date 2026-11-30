@@ -1,6 +1,6 @@
 # Lighter models for CPU-only machines.
 name: cpu_fullsong
-base: best
+base: config
 stages:
   separate: {params: {model: htdemucs}}
   transcribe.whisper: {params: {model: medium}}

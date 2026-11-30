@@ -1,6 +1,6 @@
 # Keep a chart's syllables and timing, detect only the pitches.
 name: repitch
-base: best
+base: config
 pipeline:
   steps:
     - separate

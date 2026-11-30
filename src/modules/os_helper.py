@@ -1,75 +1,23 @@
-"""OS helper functions."""
-
-import logging
+"""File names and song folders."""
 
 import os
-import shutil
-
-from modules.console_colors import red_highlighted
-
-log = logging.getLogger("ultrasinger.os_helper")
-
-
-def create_folder(folder_name: str) -> None:
-    """Creates a folder if it doesn't exist."""
-    log.info(f"Creating output folder. -> {folder_name}")
-    is_exist = os.path.exists(folder_name)
-    if not is_exist:
-        os.makedirs(folder_name)
-
-
-def move(original: str, target: str) -> None:
-    """Moves a file from one location to another."""
-    shutil.move(original, target)
-
-
-def copy(original: str, target: str) -> None:
-    """Copies a file from one location to another."""
-    shutil.copy(original, target)
-
-
-def rename(original: str, target: str) -> None:
-    """Renames a file."""
-    os.rename(original, target)
-
-
-def check_file_exists(file_path: str) -> bool:
-    """Checks if a file exists."""
-    return os.path.isfile(file_path)
-
-
-def check_if_folder_exists(song_output: str) -> bool:
-    """Checks if a folder exists."""
-    return os.path.isdir(song_output)
-
 
 FILENAME_REPLACEMENTS = (('?:"', ""), ("<", "("), (">", ")"), ("/\\|*", "-"))
 
 
 def sanitize_filename(fname: str) -> str:
-    """Sanitize filename"""
     for old, new in FILENAME_REPLACEMENTS:
         for char in old:
             fname = fname.replace(char, new)
-    if fname.endswith("."):
-        fname = fname.rstrip(" .")  # Windows does not like trailing periods
-    return fname
+    return fname.rstrip(" .") if fname.endswith(".") else fname   # Windows: no trailing periods
 
 
 def get_unused_song_output_dir(path: str) -> str:
-    """Get an unused song output dir"""
-    # check if dir exists and add (i) if it does
-    i = 1
-    if check_if_folder_exists(path):
-        path = f"{path} ({i})"
-    else:
+    """path, or "path (i)" with the first free i."""
+    if not os.path.isdir(path):
         return path
-
-    while check_if_folder_exists(path):
-        path = path.replace(f"({i - 1})", f"({i})")
-        i += 1
-        if i > 999:
-            log.warning(f"{red_highlighted('Error: Could not create output folder! (999) is the maximum number of tries.')}"
-            )
-            raise ValueError("Could not create output folder! (999) is the maximum number of tries.")
-    return path
+    for i in range(1, 1000):
+        candidate = f"{path} ({i})"
+        if not os.path.isdir(candidate):
+            return candidate
+    raise ValueError(f"no free output folder name for {path} (tried 999)")

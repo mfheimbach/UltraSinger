@@ -36,7 +36,6 @@ class WriteUltraStar(Stage):
             ext = media.audio_extension
             convert_audio_format(instrumental, os.path.join(ctx.output_dir, f"{ctx.basename} [Instrumental].{ext}"))
             convert_audio_format(vocals, os.path.join(ctx.output_dir, f"{ctx.basename} [Vocals].{ext}"))
-        txt = write_chart(ctx.basename, ctx.output_dir, notes, media,
-                                                   FormatVersion(self.params.format_version), True,
-                                                   APP_VERSION, self.params.max_bpm)
+        txt = write_chart(ctx.basename, ctx.output_dir, notes, media, FormatVersion(self.params.format_version),
+                          APP_VERSION, self.params.max_bpm)
         return {"txt": txt}

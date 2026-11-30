@@ -184,8 +184,8 @@ class Runner:
         rss = [w.base_rss for w in self.cpu_idle + list(self.cpu_busy) if w.base_rss]
         if not rss:
             return 1        # no footprint measured yet: one worker first, then as many as fit
-            import psutil
-            cap = min(cap, max(1, int(float(self.s["ram_share"]) * psutil.virtual_memory().total / 2**20 / max(rss))))
+        import psutil
+        cap = min(cap, max(1, int(float(self.s["ram_share"]) * psutil.virtual_memory().total / 2**20 / max(rss))))
         return cap
 
     def shutdown(self) -> None:

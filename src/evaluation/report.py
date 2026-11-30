@@ -12,14 +12,6 @@ import numpy as np
 import pandas as pd
 
 
-def engine_key(stage) -> str:
-    """Stage name plus its model, e.g. separate[htdemucs_ft]: noise is a property of the engine."""
-    import os
-    prm = vars(getattr(stage, "params", None) or object())
-    model = next((prm[k] for k in ("separator_model", "model", "model_dir") if prm.get(k)), None)
-    return f"{stage.name}[{os.path.basename(str(model).rstrip('/'))}]" if model else stage.name
-
-
 def wide(df: pd.DataFrame) -> pd.DataFrame:
     return df.pivot_table(index=["song", "label"], columns="metric", values="value", aggfunc="first").reset_index()
 

@@ -15,7 +15,7 @@ def _best_rules() -> dict:
     """The line-break rules as the preset sets them (values live in config.yaml)."""
     from pipeline.core import resolve_preset
     from pipeline.run import preset_path
-    p = resolve_preset(preset_path("best"))["params"]["write.conventions"]
+    p = resolve_preset(preset_path("config"))["params"]["write.conventions"]
     return {k[len("break_"):]: v for k, v in p.items() if k.startswith("break_")}
 
 
