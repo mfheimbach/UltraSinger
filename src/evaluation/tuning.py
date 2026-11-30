@@ -1,0 +1,362 @@
+"""Tuning on the engine: search declared groups of parameters on the train songs, keep what beats the
+noise, confirm the combination once on the holdout. Writes a candidate overlay; adopting it into
+config.yaml (with a history entry) is a separate, deliberate step.
+
+    python src/cli.py tune --groups "note timing,beat grid"     # named groups
+    python src/cli.py tune --changed                             # groups whose stage code changed since
+                                                                 # the last tuning recorded in config history
+Nothing is tuned by default: a run names what to tune.
+
+Method (experiments.yaml tuning):
+  - no cross-validation: each group is searched on all tuning songs (one fixed, stratified subset);
+    the holdout scores the final combination once
+  - noise: SD of the mean objective when the first random stage at or after the group's earliest step
+    is re-rolled (seed replicates in the store, computed once per base configuration)
+  - adoption: gain > max(min_gain, noise SD x sqrt(2 ln k)), k = candidates the group evaluated (the
+    best of k noisy candidates beats the base by that much from noise alone)
+  - ties: among candidates within the threshold of the best, the one with the most `prefer`red values
+    (config: faster settings), else the base
+  - effect probe on a few songs first: a dimension that changes no chart is dropped
+  - TPE groups: the optimum of a quadratic response surface over the trials is evaluated too and
+    taken when it is within noise of the best trial (less winner's curse than the best single trial)
+"""
+
+from __future__ import annotations
+
+import datetime
+import itertools
+import math
+import os
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+import yaml
+
+from evaluation import report
+from evaluation.engine import Engine, Job
+from evaluation.songs import songs as select
+from pipeline import config
+
+
+@dataclass
+class Dim:
+    key: str
+    kind: str                      # choice | float | int
+    choices: list | None = None
+    low: float | None = None
+    high: float | None = None
+    log: bool = False
+    parent: tuple | None = None    # (key, value): active only when that dimension has that value
+    prefer: object = None
+
+
+def dims_of(cfg: dict, params: list[str]) -> list[Dim]:
+    """The group's parameters as dimensions (conditionals from config.search: enabled / when / use)."""
+    out: list[Dim] = []
+
+    def add(tree, parent):
+        for key, sp in tree.items():
+            prefer = _prefer(cfg, key)
+            if isinstance(sp, dict) and {"low", "high"} & set(sp):
+                kind = "int" if isinstance(sp["low"], int) and isinstance(sp["high"], int) else "float"
+                out.append(Dim(key, kind, None, sp["low"], sp["high"], bool(sp.get("log")), parent, prefer))
+            elif isinstance(sp, dict):
+                out.append(Dim(key, "choice", list(sp), parent=parent, prefer=prefer))
+                for v, sub in sp.items():
+                    if isinstance(sub, dict) and sub:
+                        if key.endswith(".use"):     # a swapped stage's companion settings: fixed lists
+                            for k2, v2 in sub.items():
+                                out.append(Dim(k2, "choice", list(v2), parent=(key, v)))
+                        else:
+                            add(sub, (key, v))
+            else:
+                out.append(Dim(key, "choice", list(sp), parent=parent, prefer=prefer))
+    add(config.search(cfg, params), None)
+    return out
+
+
+def _prefer(cfg: dict, key: str):
+    step, attr = key.rsplit(".", 1)
+    try:
+        e = (cfg["stages"].get(config._step(cfg, step)["use"], {}).get("params") or {}).get(attr)
+    except KeyError:
+        return None
+    return e.get("prefer") if isinstance(e, dict) else None
+
+
+def overrides(point: dict, dims: list[Dim]) -> list[str]:
+    """step.param=value for the active dimensions of a point, parents first."""
+    out = []
+    for d in dims:
+        if d.key in point and (d.parent is None or point.get(d.parent[0]) == d.parent[1]):
+            out.append(f"{d.key}={config._fmt(point[d.key])}")
+    return out
+
+
+def grid(dims: list[Dim]) -> list[dict]:
+    if any(d.kind != "choice" for d in dims):
+        return []
+    points = []
+    for combo in itertools.product(*[d.choices for d in dims]):
+        p = {d.key: v for d, v in zip(dims, combo)}
+        active = {d.key: p[d.key] for d in dims if d.parent is None or p.get(d.parent[0]) == d.parent[1]}
+        if active not in points:
+            points.append(active)
+    return points
+
+
+class Tuner:
+    def __init__(self, plan: dict, device: str, progress=None):
+        from pipeline.log import console
+        self.plan, self.device = plan, device
+        self.t = plan["tuning"]
+        self.progress = progress or console
+        self.eng = Engine(plan, device, progress=lambda m: None)
+        self.songs = select(plan, self.t["songs"])
+        self.base: list[str] = []          # overrides adopted so far in this run
+        self.lines: list[str] = []
+
+    # --- scoring
+    def score(self, ov: list[str], songs=None, label="trial") -> tuple[float, np.ndarray, list]:
+        songs = songs or self.songs
+        res = self.eng.evaluate([Job(s, label, self.base + ov) for s in songs])
+        failed = [r for r in res if r.status == "failed"]
+        if failed:
+            raise RuntimeError(f"{len(failed)} jobs failed, e.g. {failed[0].job.song.name}:\n{failed[0].error}")
+        w = pd.DataFrame([r.values for r in res])
+        y = report.objective(w, self.plan["objective"]).to_numpy()
+        return float(y.mean()), y, res
+
+    def noise_sd(self, dims: list[Dim]) -> tuple[float, str]:
+        """SD of the mean objective for the first random stage at or after the group's earliest step."""
+        p = self.eng.pipeline(self.songs[0], self.base)
+        ids = [st.id for st in p.stages]
+        steps = [d.key.rsplit(".", 1)[0] for d in dims]
+        first = min((ids.index(s) for s in steps if s in ids), default=0)
+        for st in p.stages[first:]:
+            seed = config.chaos_param(self.plan["config"], st.name)
+            if seed is None:
+                continue
+            seeds = self.t["noise_seeds"]
+            ys = [self.score([f"{st.id}.{seed}={s}"], label=f"noise {st.name} {s}")[1] for s in seeds]
+            y = np.vstack(ys).T                       # songs x seeds
+            return float(np.sqrt(y.var(axis=1, ddof=1).mean() / len(y))), st.name
+        return 0.0, "deterministic downstream"
+
+    def probe(self, dims: list[Dim]) -> list[Dim]:
+        """Drop dimensions whose extreme values change no chart on the first probe songs."""
+        n = int(self.t["probe_songs"])
+        songs = self.songs[:n]
+        keep = []
+        for d in dims:
+            vals = d.choices if d.kind == "choice" else [d.low, d.high]
+            pre = [f"{d.parent[0]}={config._fmt(d.parent[1])}"] if d.parent else []
+            keys = set()
+            for v in vals:
+                res = self.eng.evaluate([Job(s, "probe", self.base + pre + [f"{d.key}={config._fmt(v)}"]) for s in songs])
+                keys.add(tuple(self.eng.store.chart(r.job.song.name, r.job.song.gt_sha(), r.key) for r in res))
+            if len(keys) > 1:
+                keep.append(d)
+            else:
+                self.lines.append(f"- no effect on {n} songs (dropped): `{d.key}`")
+        return keep
+
+    # --- one group
+    def group(self, g: dict) -> dict:
+        cfg = self.plan["config"]
+        dims = dims_of(cfg, g["params"])
+        self.progress(f"\n=== {g['name']}: {[d.key for d in dims]}")
+        self.lines += [f"## {g['name']}", ""]
+        if self.t["effect_probe"]:
+            dims = self.probe(dims)
+            if not dims:
+                self.lines += ["no dimension changes a chart", ""]
+                return {"name": g["name"], "adopted": []}
+        sd, src = self.noise_sd(dims)
+        base_mean, base_y, _ = self.score([], label="base")
+        sampler = g.get("sampler", self.t["sampler"])
+        pts = grid(dims)
+        trials = int(g.get("trials", self.t["trials"]))
+        if sampler == "grid" or (sampler == "auto" and pts and len(pts) <= trials):
+            cand = [(p, *self.score(overrides(p, dims))[:2]) for p in pts]
+        else:
+            cand = self.tpe(dims, trials, base_mean)
+        k = max(2, len(cand))
+        thr = max(float(self.t["min_gain"]), sd * math.sqrt(2 * math.log(k)))
+        best = max(cand, key=lambda c: c[1])
+        near = [c for c in cand if c[1] >= best[1] - thr]
+        pick = max(near, key=lambda c: (sum(1 for d in dims if d.prefer is not None and c[0].get(d.key) == d.prefer), c[1]))
+        gain = pick[1] - base_mean
+        diff = pick[2] - base_y
+        half = len(diff) // 2
+        halves = (diff[:half].mean(), diff[half:].mean()) if half else (gain, gain)
+        adopted = overrides(pick[0], dims) if gain > thr else []
+        self.lines += [f"noise SD {sd:.4f} ({src}); {len(cand)} candidates -> threshold {thr:.4f}",
+                       f"base {base_mean:.4f}; best {best[1]:.4f} {overrides(best[0], dims)}; "
+                       f"pick {pick[1]:.4f} {overrides(pick[0], dims)}",
+                       f"gain {gain:+.4f} (song halves {halves[0]:+.4f} / {halves[1]:+.4f}) -> "
+                       + (f"**adopted** {adopted}" if adopted else "not adopted"), ""]
+        self.progress("\n".join(self.lines[-4:]))
+        self.base += adopted
+        return {"name": g["name"], "adopted": adopted, "gain": gain, "threshold": thr}
+
+    def tpe(self, dims: list[Dim], trials: int, base_mean: float) -> list:
+        import optuna
+        optuna.logging.set_verbosity(optuna.logging.WARNING)
+        study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=int(self.t["seed"])))
+        cand, best, since = [], -1e9, 0
+        for _ in range(trials):
+            tr = study.ask()
+            point = {}
+            for d in dims:
+                if d.parent and point.get(d.parent[0]) != d.parent[1]:
+                    continue
+                if d.kind == "choice":
+                    point[d.key] = tr.suggest_categorical(d.key, d.choices)
+                elif d.kind == "int":
+                    point[d.key] = tr.suggest_int(d.key, int(d.low), int(d.high), log=d.log)
+                else:
+                    point[d.key] = tr.suggest_float(d.key, float(d.low), float(d.high), log=d.log)
+            m, y, _ = self.score(overrides(point, dims))
+            study.tell(tr, m)
+            cand.append((point, m, y))
+            since = 0 if m > best + float(self.t["min_gain"]) else since + 1
+            best = max(best, m)
+            if since >= int(self.t["patience"]):
+                break
+        surf = _surface_optimum(cand, dims)
+        if surf is not None:
+            m, y, _ = self.score(overrides(surf, dims))
+            cand.append((surf, m, y))
+        return cand
+
+    # --- run
+    def run(self, names: list[str]) -> str:
+        groups = {g["name"]: g for g in self.t["groups"]}
+        unknown = [n for n in names if n not in groups]
+        if unknown:
+            raise SystemExit(f"unknown tuning groups {unknown} (experiments.yaml tuning.groups: {list(groups)})")
+        if not names:
+            raise SystemExit("nothing to tune: name groups (--groups) or use --changed")
+        self.lines = [f"# Tuning {datetime.date.today()}", "", f"{len(self.songs)} songs ({self.t['songs']}), "
+                      f"device {self.device}, objective {self.plan['objective']}", ""]
+        results = [self.group(groups[n]) for n in names]
+        hold = select(self.plan, self.t["holdout"])
+        saved, self.base = self.base, []
+        cur_m, cur_y, _ = self.score([], hold, "holdout current")
+        self.base = saved
+        new_m, new_y, _ = self.score([], hold, "holdout candidate")
+        d = new_y - cur_y
+        rng = np.random.default_rng(int(self.t["seed"]))
+        lo, hi = np.percentile(rng.choice(d, (int(self.plan["evaluation"]["bootstrap"]), d.size)).mean(axis=1), [2.5, 97.5])
+        self.lines += ["## Holdout", "", f"{len(hold)} songs: current {cur_m:.4f} -> candidate {new_m:.4f}, "
+                       f"gain {d.mean():+.4f} (95% CI {lo:+.4f} .. {hi:+.4f})", "",
+                       f"candidate overrides: {self.base}"]
+        out = os.path.join(self.plan["evaluation"]["results"], "tuning", datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
+        os.makedirs(out, exist_ok=True)
+        with open(os.path.join(out, "report.md"), "w", encoding="utf-8") as f:
+            f.write("\n".join(self.lines) + "\n")
+        with open(os.path.join(out, "candidate.yaml"), "w", encoding="utf-8") as f:
+            yaml.safe_dump({"name": "candidate", "base": self.plan["config_path"], "overrides": self.base,
+                            "evidence": {"groups": results, "holdout_gain": float(d.mean()),
+                                         "holdout_ci": [float(lo), float(hi)]}}, f, sort_keys=False, allow_unicode=True)
+        self.progress("\n".join(self.lines[-4:]) + f"\nwritten: {out}/report.md, candidate.yaml")
+        return out
+
+
+def _surface_optimum(cand: list, dims: list[Dim]) -> dict | None:
+    """Optimum of a quadratic fit over the continuous dimensions (choices fixed at the best trial's),
+    inside the ranges; None when there is nothing continuous or too few trials."""
+    cont = [d for d in dims if d.kind != "choice" and d.parent is None]
+    if not cont or len(cand) < 3 * (len(cont) + 1) ** 2 // 2:
+        return None
+    best = max(cand, key=lambda c: c[1])[0]
+
+    def norm(d, v):
+        lo, hi = (math.log(d.low), math.log(d.high)) if d.log else (d.low, d.high)
+        return ((math.log(v) if d.log else v) - lo) / (hi - lo)
+    X = np.array([[norm(d, c[0][d.key]) for d in cont] for c in cand if all(d.key in c[0] for d in cont)])
+    y = np.array([c[1] for c in cand if all(d.key in c[0] for d in cont)])
+
+    def feats(x):
+        x = np.atleast_2d(x)
+        cols = [np.ones(len(x))] + [x[:, i] for i in range(x.shape[1])]
+        cols += [x[:, i] * x[:, j] for i in range(x.shape[1]) for j in range(i, x.shape[1])]
+        return np.column_stack(cols)
+    coef, *_ = np.linalg.lstsq(feats(X), y, rcond=None)
+    g = np.linspace(0, 1, 21)
+    mesh = np.array(list(itertools.product(*[g] * len(cont)))) if len(cont) <= 3 else X
+    xo = mesh[np.argmax(feats(mesh) @ coef)]
+    point = dict(best)
+    for d, u in zip(cont, xo):
+        lo, hi = (math.log(d.low), math.log(d.high)) if d.log else (d.low, d.high)
+        v = lo + u * (hi - lo)
+        v = math.exp(v) if d.log else v
+        point[d.key] = int(round(v)) if d.kind == "int" else float(v)
+    return point
+
+
+def changed_groups(plan: dict) -> list[str]:
+    """Groups with a parameter of a stage whose code changed since the last tuning in config history
+    (entries carry `code`: stage -> fingerprint), or of a stage new since then."""
+    import pipeline.stages  # noqa: F401
+    from pipeline.core import REGISTRY, code_fingerprint
+    cfg = plan["config"]
+    last = next((h for h in reversed(cfg.get("history") or []) if h.get("code")), None)
+    if last is None:
+        return [g["name"] for g in plan["tuning"]["groups"]]
+    out = []
+    for g in plan["tuning"]["groups"]:
+        stages = {config._step(cfg, k.rsplit(".", 1)[0])["use"] for k in g["params"]}
+        if any(last["code"].get(s) != code_fingerprint(REGISTRY[s], True) for s in stages):
+            out.append(g["name"])
+    return out
+
+
+def adopt(plan: dict, candidate: str, note: str) -> list[str]:
+    """Write a candidate's overrides into config.yaml (comments kept) and add a history entry with its
+    evidence and the code fingerprints of every stage (what --changed compares against)."""
+    import pipeline.stages  # noqa: F401
+    from ruamel.yaml import YAML
+    from pipeline.core import REGISTRY, code_fingerprint
+    with open(candidate, encoding="utf-8") as f:
+        cand = yaml.safe_load(f)
+    path = plan["config_path"]
+    ry = YAML()
+    ry.preserve_quotes = True
+    ry.width = 120
+    with open(path, encoding="utf-8") as f:
+        doc = ry.load(f)
+    changed = []
+    for ov in cand["overrides"]:
+        key, value = ov.split("=", 1)
+        step_id, attr = key.rsplit(".", 1)
+        v = yaml.safe_load(value)
+        steps = doc["pipeline"]["steps"]
+        idx = next(i for i, s in enumerate(steps) if (s if isinstance(s, str) else (s.get("id") or s["use"])) == step_id)
+        step = steps[idx]
+        use = step if isinstance(step, str) else step["use"]
+        if attr in ("enabled", "use") and not (attr == "enabled" and "enabled" in (doc["stages"][use]["params"] or {})):
+            if isinstance(step, str):
+                from ruamel.yaml.comments import CommentedMap
+                step = CommentedMap([("use", step)])
+                steps[idx] = step
+            step[attr] = v
+        else:
+            entry = doc["stages"][use]["params"][attr]
+            if hasattr(entry, "keys") and "value" in entry:
+                entry["value"] = v
+            else:
+                doc["stages"][use]["params"][attr] = v
+        changed.append(ov)
+    ev = cand.get("evidence") or {}
+    doc.setdefault("history", []).append({
+        "date": datetime.date.today().isoformat(), "change": note or "; ".join(changed),
+        "evidence": f"tuning holdout gain {ev.get('holdout_gain', float('nan')):+.4f} "
+                    f"(95% CI {ev.get('holdout_ci', [float('nan')] * 2)[0]:+.4f} .. {ev.get('holdout_ci', [float('nan')] * 2)[1]:+.4f})",
+        "overrides": changed,
+        "code": {n: code_fingerprint(c, True) for n, c in sorted(REGISTRY.items()) if not n.startswith("test.")}})
+    with open(path, "w", encoding="utf-8") as f:
+        ry.dump(doc, f)
+    return changed

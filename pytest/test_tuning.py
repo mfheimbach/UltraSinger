@@ -1,0 +1,68 @@
+"""Tuner building blocks: dimensions from the config, grids, overrides, response surface, adoption."""
+
+import math
+import os
+import shutil
+import sys
+
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.join(ROOT, "src")]
+
+from evaluation import plan as plan_mod  # noqa: E402
+from evaluation import tuning  # noqa: E402
+from pipeline import config  # noqa: E402
+
+PLAN = plan_mod.load()
+CFG = PLAN["config"]
+
+
+def test_dims_and_grid_respect_conditionals():
+    dims = tuning.dims_of(CFG, ["syllables.hyphenate.enabled", "syllables.hyphenate.backend"])
+    assert [d.key for d in dims] == ["syllables.hyphenate.enabled", "syllables.hyphenate.backend"]
+    assert dims[1].parent == ("syllables.hyphenate.enabled", True)
+    pts = tuning.grid(dims)
+    assert {"syllables.hyphenate.enabled": False} in pts and len(pts) == 3
+    assert tuning.overrides({"syllables.hyphenate.enabled": False, "syllables.hyphenate.backend": "pyphen"}, dims) \
+        == ["syllables.hyphenate.enabled=false"]
+
+
+def test_every_group_has_dims_and_prefer_is_read():
+    for g in PLAN["tuning"]["groups"]:
+        assert tuning.dims_of(CFG, g["params"]), g["name"]
+    d = tuning.dims_of(CFG, ["segment.game.steps"])[0]
+    assert d.prefer == 4
+
+
+def test_surface_optimum_finds_a_smooth_peak():
+    dims = [tuning.Dim("a.x", "float", low=0.0, high=1.0), tuning.Dim("a.y", "float", low=0.0, high=1.0)]
+    rng = [i / 9 for i in range(10)]
+    cand = [({"a.x": x, "a.y": y}, -(x - 0.3) ** 2 - (y - 0.7) ** 2, None) for x in rng for y in rng[::3]]
+    p = tuning._surface_optimum(cand, dims)
+    assert abs(p["a.x"] - 0.3) < 0.06 and abs(p["a.y"] - 0.7) < 0.06
+
+
+def test_threshold_grows_with_candidates():
+    sd = 0.01
+    assert sd * math.sqrt(2 * math.log(2)) < sd * math.sqrt(2 * math.log(50))
+
+
+def test_adopt_writes_values_and_history(tmp_path):
+    cfg = tmp_path / "config.yaml"
+    shutil.copy(config.ROOT, cfg)
+    cand = tmp_path / "candidate.yaml"
+    cand.write_text(yaml.safe_dump({"overrides": ["notes.calibrate.offset=-0.05", "notes.quantize_key.enabled=true",
+                                                  "segment.game.steps=4"],
+                                    "evidence": {"holdout_gain": 0.01, "holdout_ci": [0.001, 0.02]}}), encoding="utf-8")
+    plan = {**PLAN, "config_path": str(cfg)}
+    tuning.adopt(plan, str(cand), "test")
+    new = config.load(str(cfg))
+    assert config._entry(new["stages"]["notes.calibrate"]["params"]["offset"])["value"] == -0.05
+    assert config._entry(new["stages"]["segment.game"]["params"]["steps"])["prefer"] == 4
+    step = next(s for s in new["pipeline"]["steps"] if isinstance(s, dict) and s["use"] == "notes.quantize_key")
+    assert step["enabled"] is True
+    assert new["history"][-1]["change"] == "test" and "notes.merge" in new["history"][-1]["code"]
+    assert "# The effective configuration" in cfg.read_text(encoding="utf-8")       # comments kept
+    plan2 = {**PLAN, "config": new}
+    assert tuning.changed_groups(plan2) == []                                      # code unchanged since

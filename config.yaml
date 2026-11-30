@@ -82,6 +82,7 @@ stages:
       batch_size:
         value: 4
         space: [4, 16]
+        prefer: 16
       compute_type: null
       align_model: null
       language: null
@@ -198,6 +199,7 @@ stages:
         space: [0.1, 0.2, 0.3, 0.4]
       steps:
         value: 8
+        prefer: 4
         space: [4, 8]
       chunk_seconds: 30.0
       radius:

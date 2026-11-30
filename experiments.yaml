@@ -39,21 +39,17 @@ experiments:              # python src/cli.py exp <name>
       notes.calibrate.end_extension: [-0.06, -0.03, 0.0, 0.03, 0.06, 0.15, 0.25]
     reference: current
     report: [paired]
-tuning:
-  name: staged_singstar_v2
-  songs: {split: train, n: 50}
-  folds: 3
-  noise_sigma: 1.0
-  step_sigma: 0.25
-  min_gain: 0.001
-  fold_gate: true
-  effect_probe: true
-  workers: auto
-  sampler: auto
-  trials: 50
-  stop: {patience: 20}
-  coordinate_points: 7
-  cost: {cheap_seconds: 3.0, unknown_seconds: 1.0}
+tuning:                   # python src/cli.py tune --groups "a,b" | --changed   (nothing by default)
+  songs: {split: train, n: 50}   # one fixed, stratified subset: every group is searched on it
+  holdout: {split: holdout}      # scores the final combination once
+  noise_seeds: [0, 1, 2]         # seed replicates of the group's random stage (noise SD)
+  min_gain: 0.001                # absolute floor of the adoption threshold
+  effect_probe: true             # drop dimensions that change no chart ...
+  probe_songs: 3                 # ... on this many songs
+  sampler: auto                  # grid when everything is a list and fits the budget, else TPE
+  trials: 50                     # per group unless the group sets its own
+  patience: 20                   # TPE stops after this many trials without a gain > min_gain
+  seed: 0
   groups:
   - name: separation model
     params: [separate.model]
