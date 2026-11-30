@@ -242,7 +242,7 @@ class Tuner:
         self.lines = [f"# Tuning {datetime.date.today()}", "", f"{len(self.songs)} songs ({self.t['songs']}), "
                       f"device {self.device}, objective {self.plan['objective']}", ""]
         results = [self.group(groups[n]) for n in names]
-        hold = select(self.plan, self.t["holdout"])
+        hold = select(self.plan, self.t["holdout"], allow_protected=True)   # the one decision it is for
         saved, self.base = self.base, []
         cur_m, cur_y, _ = self.score([], hold, "holdout current")
         self.base = saved
@@ -260,7 +260,8 @@ class Tuner:
         with open(os.path.join(out, "candidate.yaml"), "w", encoding="utf-8") as f:
             yaml.safe_dump({"name": "candidate", "base": self.plan["config_path"], "overrides": self.base,
                             "evidence": {"groups": results, "holdout_gain": float(d.mean()),
-                                         "holdout_ci": [float(lo), float(hi)]}}, f, sort_keys=False, allow_unicode=True)
+                                         "holdout_ci": [float(lo), float(hi)],
+                                         "holdout_songs": [s.name for s in hold]}}, f, sort_keys=False, allow_unicode=True)
         self.progress("\n".join(self.lines[-4:]) + f"\nwritten: {out}/report.md, candidate.yaml")
         return out
 
@@ -361,4 +362,22 @@ def adopt(plan: dict, candidate: str, note: str) -> list[str]:
         "code": {n: code_fingerprint(c, True) for n, c in sorted(REGISTRY.items()) if not n.startswith("test.")}})
     with open(path, "w", encoding="utf-8") as f:
         ry.dump(doc, f)
+    burn(plan["songs"]["catalog"], ev.get("holdout_songs") or [])
     return changed
+
+
+def burn(catalog: str, names: list[str]) -> None:
+    """Songs a decision was made on go to the catalog's burned list: later holdout scores
+    (burned: exclude) use songs no decision has seen."""
+    if not names:
+        return
+    from ruamel.yaml import YAML
+    ry = YAML()
+    ry.preserve_quotes = True
+    ry.width = 120
+    ry.indent(mapping=2, sequence=2, offset=0)
+    with open(catalog, encoding="utf-8") as f:
+        doc = ry.load(f)
+    doc["burned"] = sorted(set(doc.get("burned") or []) | set(names))
+    with open(catalog, "w", encoding="utf-8") as f:
+        ry.dump(doc, f)

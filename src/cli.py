@@ -85,7 +85,7 @@ def parser() -> argparse.ArgumentParser:
     x = sub.add_parser("exp", help="run an experiment declared in experiments.yaml")
     x.add_argument("name", nargs="?")
     x.add_argument("--list", action="store_true")
-    x.add_argument("--allow-protected", action="store_true", help="allow protected splits (final test)")
+    x.add_argument("--allow-protected", action="store_true", help="read a decision-only split (holdout, test): the final test only")
     t = sub.add_parser("tune", help="tune named groups of experiments.yaml (nothing by default)")
     t.add_argument("--groups", default="", help="comma-separated group names")
     t.add_argument("--changed", action="store_true", help="groups whose stage code changed since the last tuning")

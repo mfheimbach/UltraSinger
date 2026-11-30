@@ -48,7 +48,6 @@ the code version that made it) and `run_log.jsonl`.
 us check --soak 12               # tests, GPU, configuration; 12 songs fresh: memory must stay flat
 us exp --list                    # declared experiments
 us exp noise                     # noise of the random stages (seed replicates)
-us exp holdout                   # the current configuration on the holdout
 us tune --list                   # groups; * = stage code changed since the last tuning
 us tune --groups "note timing"   # nothing is tuned by default
 us adopt results/tuning/<time>/candidate.yaml --note "why"   # into config.yaml, with a history entry
@@ -56,7 +55,8 @@ us adopt results/tuning/<time>/candidate.yaml --note "why"   # into config.yaml,
 
 Tuning searches each named group on one fixed subset of the train songs, keeps a change only if it
 beats the noise (noise SD x sqrt(2 ln k) for k candidates), prefers faster settings on ties, and
-scores the final combination once on the holdout.
+scores the final combination once on holdout songs no decision has seen. Holdout and test are for
+decisions only: experiments run on train; `us adopt` burns the holdout songs it was decided on.
 
 ## Other commands
 

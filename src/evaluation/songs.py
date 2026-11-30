@@ -172,10 +172,10 @@ def subset(songs: list[tuple[Song, str]], n: int | str | None, seed: int) -> lis
 
 def songs(plan: dict, sel: dict, allow_protected: bool = False) -> list[Song]:
     """Songs of a selection {split, n?, burned?} from the plan's song settings (catalog, seed,
-    fractions). burned: exclude -> only songs no tuning was fitted on."""
+    fractions). burned: exclude -> only songs no decision was made on."""
     cfg = plan["songs"]
     if sel["split"] in (cfg.get("protected") or []) and not allow_protected:
-        raise PermissionError(f"split {sel['split']!r} is protected (final confirmation only): --allow-protected")
+        raise PermissionError(f"split {sel['split']!r} is for decisions only (tuning's holdout score, final test); experiments use train")
     cat = catalog(cfg["catalog"])
     if sel["split"] == "hard":
         pool = list(cat.hard)

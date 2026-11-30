@@ -1,10 +1,10 @@
 # Experiments: how we measure and what we ask. The pipeline itself (values, steps) is config.yaml.
 config: config.yaml
 songs:                    # chosen automatically: seeded split by artist group, stratified by edition
-  catalog: data/singstar.yaml   # pool of editions + exclusions, hard songs, burned songs (never test)
+  catalog: data/singstar.yaml   # pool of editions + exclusions, hard songs, burned songs
   seed: 20261130
   split: {train: 0.6, holdout: 0.2, test: 0.2}
-  protected: [test]       # final confirmation only: experiments refuse it unless --allow-protected
+  protected: [holdout, test]   # decisions only (tuning's holdout score, final test): experiments refuse them
 evaluation:               # how songs are scored and where results go (src/evaluation)
   gt_language: true       # transcription language from the reference chart
   overrides: [write.ultrastar.stems=false]   # scoring reads only the chart: no audio stems
@@ -25,12 +25,8 @@ experiments:              # us exp <name>
     songs: {split: train, n: 50}
     replicates: {engines: [segment.game, separate], seeds: [0, 1, 2]}
     report: [noise]
-  holdout:                # the current config on the holdout
-    songs: {split: holdout}
-    configs: {current: []}
-    report: [summary]
   gaming_check:           # one-off: the objective must not reward overlong notes; run once, then delete
-    songs: {split: holdout}
+    songs: {split: train, n: 20}
     configs:
       current: []
       snapping_off: [notes.snap_edges.enabled=false]
@@ -40,7 +36,7 @@ experiments:              # us exp <name>
     report: [paired]
 tuning:                   # us tune --groups "a,b" | --changed   (nothing by default)
   songs: {split: train, n: 50}   # one fixed, stratified subset: every group is searched on it
-  holdout: {split: holdout}      # scores the final combination once
+  holdout: {split: holdout, burned: exclude}   # scores the final combination once; adopt burns these songs
   noise_seeds: [0, 1, 2]         # seed replicates of the group's random stage (noise SD)
   min_gain: 0.001                # absolute floor of the adoption threshold
   effect_probe: true             # drop dimensions that change no chart ...
