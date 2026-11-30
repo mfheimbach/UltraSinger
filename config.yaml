@@ -411,6 +411,12 @@ pipeline:
   - notes.line_breaks
   - write.ultrastar
   - write.conventions
+runner:                   # stage workers (src/pipeline/workers.py): limits relative to measurements on this machine
+  isolate: gpu            # gpu: GPU stages on CUDA run in their own persistent worker; all: every stage; none
+  recycle_calls: 50       # a worker is replaced after this many calls ...
+  memory_growth: 1.5      # ... or when its RAM / GPU memory exceeds this x its use after the first call
+  gpu_share: 0.9          # GPU workers alive together use at most this share of the card
+  timeout: {factor: 20, min_s: 120, first_call_s: 3600}   # factor x this machine's estimate; without one: first_call_s
 tuning:
   name: staged_singstar_v2
   overrides: [write.ultrastar.stems=false]

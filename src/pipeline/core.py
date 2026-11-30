@@ -171,15 +171,6 @@ class Context:
     extra: dict = field(default_factory=dict)
 
 
-def _run_stage(st: "Stage", ctx: Context, args: dict) -> dict:
-    """A stage flagged gpu_model runs on CUDA in a short-lived subprocess (modules.gpu_subprocess):
-    by design, no GPU library can accumulate memory over a long run of songs and configs."""
-    if ctx.device == "cuda" and getattr(st, "gpu_model", False):
-        from modules import gpu_subprocess
-        return gpu_subprocess.call("pipeline.core", "run_stage_here", st, ctx, args, verbose=ctx.verbose)
-    return run_stage_here(st, ctx, args)
-
-
 def run_stage_here(st: "Stage", ctx: Context, args: dict) -> dict:
     return st.run(ctx, **copy.deepcopy(args)) or {}
 
@@ -290,10 +281,12 @@ class StepSpec:
 
 class Pipeline:
     def __init__(self, steps: list[StepSpec], name: str = "pipeline", params: dict | None = None,
-                 param_sources: dict | None = None, resources: dict | None = None):
+                 param_sources: dict | None = None, resources: dict | None = None, runner: dict | None = None):
         """params: the preset's table {stage name: {param: value}}; per-step values override it.
-        resources: {stage name: device} from the config; 'gpu' stages run isolated (gpu_model)."""
+        resources: {stage name: device} from the config; 'gpu' stages run isolated (gpu_model).
+        runner: worker settings (config runner, pipeline.workers); None: every stage runs here."""
         self.name = name
+        self.runner = runner
         self.params = params or {}
         self.param_sources = param_sources or {}
         self.specs = [s for s in steps if s.enabled]
@@ -450,7 +443,8 @@ class Pipeline:
                 from pipeline.log import peak_rss_mb
                 t0 = time.time()
                 with stage_scope(st.id, key, ctx.verbose):
-                    result = _run_stage(st, ctx, args)
+                    from pipeline import workers
+                    result = workers.run(st, ctx, args, self.runner)
                 meta = {"created": time.strftime("%Y-%m-%d %H:%M:%S"), "seconds": round(time.time() - t0, 2),
                         "peak_rss_mb": peak_rss_mb(), "device": ctx.device, "cpus": os.cpu_count(),
                         "audio_seconds": ctx.extra.get("audio_seconds")}
@@ -559,8 +553,8 @@ def resolve_preset(path_or_dict, _seen: tuple = ()) -> dict:
             os.path.splitext(os.path.basename(path_or_dict))[0]
     if config.is_config(data):   # the config file (config.yaml or an overlay of it): its base chain merged
         data = config.to_preset(config.load(path_or_dict))
-        r = {"params": {}, "sources": {}, "steps": [], "overrides": [], "resources": data["resources"]}
-        data.pop("resources")
+        r = {"params": {}, "sources": {}, "steps": [], "overrides": [], "resources": data.pop("resources"),
+             "runner": data.pop("runner")}
     elif data.get("base"):
         base = data["base"]
         base_path = config.ROOT if base in config.NAMES else (base if os.path.isabs(base) else os.path.join(here, base))
@@ -570,7 +564,7 @@ def resolve_preset(path_or_dict, _seen: tuple = ()) -> dict:
             raise ValueError(f"preset inheritance loops through {base_path}")
         r = resolve_preset(base_path, _seen + (base_path,))
     else:
-        r = {"params": {}, "sources": {}, "steps": [], "overrides": [], "resources": {}}
+        r = {"params": {}, "sources": {}, "steps": [], "overrides": [], "resources": {}, "runner": None}
     for stage_name, vals in (data.get("params") or {}).items():
         r["params"].setdefault(stage_name, {}).update(vals or {})
         r["sources"].setdefault(stage_name, {}).update({k: label for k in (vals or {})})
@@ -647,7 +641,7 @@ def load_preset(path_or_dict, overrides: list[str] | None = None) -> Pipeline:
                 raise ValueError(f"override '{ov}': stage {by_id[step_id].use} has no parameter '{key}'")
             by_id[step_id].params[key] = parsed
             by_id[step_id].sources[key] = origin
-    return Pipeline(steps, r["name"], r["params"], r["sources"], r.get("resources"))
+    return Pipeline(steps, r["name"], r["params"], r["sources"], r.get("resources"), r.get("runner"))
 
 
 def describe(params: dict | None = None) -> str:

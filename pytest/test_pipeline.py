@@ -158,8 +158,11 @@ TAIL = ["notes.from_pitch", "notes.game_pitch", "notes.quantize_key", "notes.mer
         "write.ultrastar", "write.conventions"]
 
 
-def test_golden_tail(monkeypatch):
+@pytest.mark.parametrize("isolate", ["none", "all"])
+def test_golden_tail(monkeypatch, isolate):
+    """Same chart whether every stage runs here or in its own worker process (pipeline.workers)."""
     from modules.media_info import MediaInfo
+    from pipeline import config, workers
     monkeypatch.setenv("ULTRASINGER_STRICT", "1")
     with open(FIXTURE, "rb") as f:
         fx = pickle.load(f)
@@ -169,7 +172,11 @@ def test_golden_tail(monkeypatch):
              "media": MediaInfo(artist="Golden", title="Fixture", audio_extension="wav")}
     with tempfile.TemporaryDirectory() as tmp:
         ctx = Context(cache_dir=tmp, output_dir=tmp, basename="Golden - Fixture", verbose=False)
-        out = Pipeline(steps, params=resolve_preset(preset_path("best"))["params"]).run(ctx, store)
+        runner = {**config.load(config.ROOT)["runner"], "isolate": isolate}
+        try:
+            out = Pipeline(steps, params=resolve_preset(preset_path("best"))["params"], runner=runner).run(ctx, store)
+        finally:
+            workers.shutdown()
         with open(out["file.txt"], encoding="utf-8") as f:
             body = [line for line in f.read().splitlines() if not line.startswith(("#VERSION", "#CREATOR", "#COMMENT"))]
     if os.environ.get("UPDATE_GOLDEN"):

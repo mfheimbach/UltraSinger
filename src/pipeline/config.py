@@ -13,6 +13,7 @@
       steps: [<stage> | {use, id?, enabled?, params?, inputs?, outputs?, space: {enabled|use: ...}}]
     tuning: {name, data, objective, ..., groups: [{name, params: [step.param, ...], sampler?, trials?}]}
     noise: {engines: [<stage>], seeds: [...]}
+    runner: {isolate, recycle_calls, memory_growth, gpu_share, timeout: {factor, min_s, first_call_s}}
 
 Spaces sit at the parameter; tuning groups only name parameters. Inside a group, the parameters of a
 step whose `enabled` is in the group are searched only with the step on, and a parameter with
@@ -75,7 +76,8 @@ def to_preset(data: dict) -> dict:
               for st, d in data["stages"].items()}
     steps = [{k: v for k, v in s.items() if k != "space"} for s in _steps(data)]
     return {"name": data.get("name", "config"), "params": params, "steps": steps,
-            "overrides": list(data.get("overrides") or []), "resources": resources(data)}
+            "overrides": list(data.get("overrides") or []), "resources": resources(data),
+            "runner": data.get("runner")}
 
 
 def resources(data: dict) -> dict:

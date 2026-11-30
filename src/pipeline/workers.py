@@ -1,0 +1,278 @@
+"""Stage workers: stages run in persistent, isolated worker processes owned by one runner.
+
+Every stage that the config isolates (runner.isolate: gpu = stages with resources.device gpu when the
+run is on CUDA; all = every stage; none) runs in its own worker process. The worker keeps its models
+loaded between calls, so a model loads once per worker, not once per song, and it is replaced:
+  - after runner.recycle_calls calls,
+  - when its RAM or GPU memory exceeds runner.memory_growth x its use after its first call,
+  - when a call crashes it (the call is retried once in a fresh worker, then raised),
+  - when a call runs longer than runner.timeout.factor x this machine's estimate for the stage and
+    the audio length (runtime records; at least timeout.min_s), or timeout.first_call_s without an
+    estimate (killed, raised).
+GPU workers kept alive together use at most runner.gpu_share of the card's memory (measured per worker
+process; least recently used ones are stopped to make room; a worker without a measurement yet has
+the card to itself). Nothing here is fitted to a machine: limits come from measurements on it.
+
+The main process never loads a GPU model: onnxruntime refuses a CUDA session outside a worker
+(modules.onnx_session), so a leak in a new module fails on its first run instead of hours in.
+"""
+
+from __future__ import annotations
+
+import atexit
+import multiprocessing as mp
+import os
+import subprocess
+import time
+import traceback
+
+from modules.onnx_session import SUBPROCESS_ENV
+
+SETTINGS = ("isolate", "recycle_calls", "memory_growth", "gpu_share", "timeout")
+
+
+class StageCrash(RuntimeError):
+    pass
+
+
+class StageTimeout(RuntimeError):
+    pass
+
+
+def check_settings(runner: dict) -> None:
+    missing = [k for k in SETTINGS if k not in (runner or {})]
+    if missing:
+        raise ValueError(f"config runner: missing {missing}")
+    if runner["isolate"] not in ("gpu", "all", "none"):
+        raise ValueError(f"config runner.isolate: {runner['isolate']!r} (gpu | all | none)")
+    for k in ("factor", "min_s", "first_call_s"):
+        if k not in runner["timeout"]:
+            raise ValueError(f"config runner.timeout: missing {k}")
+
+
+def isolated(st, ctx, runner: dict | None) -> bool:
+    gpu = ctx.device == "cuda" and getattr(st, "gpu_model", False)
+    if runner is None:
+        if gpu:
+            raise ValueError(f"{st.id}: a GPU stage on CUDA needs runner settings (config.yaml runner)")
+        return False
+    if runner["isolate"] == "all":
+        return True
+    return runner["isolate"] == "gpu" and gpu
+
+
+def run(st, ctx, args: dict, runner: dict | None) -> dict:
+    """Run one stage call: in a worker when the config isolates it, else here."""
+    if not isolated(st, ctx, runner):
+        from pipeline.core import run_stage_here
+        return run_stage_here(st, ctx, args)
+    return _runner(runner).call(st, ctx, args)
+
+
+# ----------------------------------------------------------------------------- worker side
+
+def _pdeathsig() -> None:
+    try:   # die with the parent (Linux); elsewhere the runner's atexit stops workers
+        import ctypes
+        import signal
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _rss_mb() -> float:
+    import psutil
+    return psutil.Process().memory_info().rss / 2**20
+
+
+def _serve(conn, gpu: bool, verbose: bool) -> None:
+    _pdeathsig()
+    if gpu:
+        os.environ[SUBPROCESS_ENV] = "1"     # this process may open CUDA sessions (it is isolated)
+    from pipeline import log as plog
+    plog.setup(verbose=verbose)
+    import pipeline.stages  # noqa: F401  (registers the stages)
+    from pipeline.core import run_stage_here
+    while True:
+        try:
+            msg = conn.recv()
+        except EOFError:
+            return
+        if msg is None:
+            return
+        st, ctx, args = msg
+        try:
+            res = run_stage_here(st, ctx, args)
+            conn.send(("ok", res, _rss_mb()))
+        except BaseException:  # noqa: BLE001  (reported to the runner, which raises it)
+            conn.send(("err", traceback.format_exc(), _rss_mb()))
+
+
+# ----------------------------------------------------------------------------- runner side
+
+class Worker:
+    def __init__(self, key: str, gpu: bool, verbose: bool):
+        self.key, self.gpu = key, gpu
+        parent, child = mp.get_context("spawn").Pipe()
+        self.conn = parent
+        self.proc = mp.get_context("spawn").Process(target=_serve, args=(child, gpu, verbose), name=f"stage:{key}")
+        self.proc.start()
+        child.close()
+        self.calls, self.base_rss, self.base_gpu, self.gpu_mb, self.last_used = 0, None, None, None, 0.0
+
+    def call(self, st, ctx, args, timeout: float):
+        self.conn.send((st, ctx, args))
+        if not self.conn.poll(timeout):
+            self.stop(kill=True)
+            raise StageTimeout(f"{st.id}: no result after {timeout:.0f} s (worker killed)")
+        try:
+            status, payload, rss = self.conn.recv()
+        except (EOFError, ConnectionResetError, OSError):
+            self.proc.join(5)
+            code = self.proc.exitcode
+            self.stop(kill=True)
+            raise StageCrash(f"{st.id}: worker died (exit code {code}; see its log lines above)") from None
+        self.calls += 1
+        self.last_used = time.time()
+        return status, payload, rss
+
+    def stop(self, kill: bool = False) -> None:
+        if self.proc.is_alive() and not kill:
+            try:
+                self.conn.send(None)
+                self.proc.join(10)
+            except (OSError, BrokenPipeError):
+                pass
+        if self.proc.is_alive():
+            self.proc.kill()
+            self.proc.join(5)
+        self.conn.close()
+
+
+class Runner:
+    def __init__(self, settings: dict):
+        check_settings(settings)
+        self.s = settings
+        self.workers: dict[str, Worker] = {}
+        self.pid = os.getpid()          # a forked child must not stop its parent's workers
+        atexit.register(self.shutdown)
+
+    def shutdown(self) -> None:
+        if os.getpid() != self.pid:
+            return
+        for w in list(self.workers.values()):
+            w.stop()
+        self.workers.clear()
+
+    def _worker(self, st, ctx) -> Worker:
+        gpu = ctx.device == "cuda" and getattr(st, "gpu_model", False)
+        key = f"{st.name}@{ctx.device}"
+        w = self.workers.get(key)
+        if w is not None and not w.proc.is_alive():
+            w.stop(kill=True)
+            w = None
+        if gpu:
+            self._make_room(key)
+        if w is None:
+            w = self.workers[key] = Worker(key, gpu, ctx.verbose)
+        return w
+
+    def _make_room(self, key: str) -> None:
+        """Stop least recently used GPU workers until this one's measured need fits the card's share."""
+        others = sorted((w for k, w in self.workers.items() if w.gpu and k != key), key=lambda w: w.last_used)
+        if not others:
+            return
+        me = self.workers.get(key)
+        need = me.gpu_mb if me is not None else None
+        total = _gpu_total_mb()
+        while others and (need is None or total is None or
+                          sum(w.gpu_mb or total for w in others) + need > self.s["gpu_share"] * total):
+            w = others.pop(0)
+            self._retire(w.key)
+
+    def _retire(self, key: str) -> None:
+        w = self.workers.pop(key, None)
+        if w is not None:
+            w.stop()
+
+    def _timeout(self, st, ctx) -> float:
+        t = self.s["timeout"]
+        secs = ctx.extra.get("audio_seconds")
+        if secs:
+            from pipeline import runtimes
+            rows, _ = runtimes.estimate([st], secs, ctx.device)
+            if rows and rows[0][1]:
+                return max(float(t["factor"]) * rows[0][1], float(t["min_s"]))
+        return float(t["first_call_s"])
+
+    def call(self, st, ctx, args: dict) -> dict:
+        timeout = self._timeout(st, ctx)
+        for attempt in (1, 2):
+            w = self._worker(st, ctx)
+            try:
+                status, payload, rss = w.call(st, ctx, args, timeout)
+            except StageCrash as e:
+                self.workers.pop(w.key, None)
+                if attempt == 2:
+                    raise
+                from pipeline.log import get
+                get("runner").warning(f"FALLBACK: {e}; retrying once in a fresh worker")
+                continue
+            except StageTimeout:
+                self.workers.pop(w.key, None)
+                raise
+            self._account(w, rss)
+            if status == "err":
+                raise RuntimeError(f"{st.id} failed in its worker:\n{payload}")
+            return payload
+        raise AssertionError("unreachable")
+
+    def _account(self, w: Worker, rss: float) -> None:
+        if w.gpu:
+            w.gpu_mb = _gpu_used_by(w.proc.pid)
+        if w.base_rss is None:
+            w.base_rss, w.base_gpu = rss, w.gpu_mb
+            return
+        g = float(self.s["memory_growth"])
+        grew = rss > g * w.base_rss or (w.gpu_mb and w.base_gpu and w.gpu_mb > g * w.base_gpu)
+        if grew or w.calls >= int(self.s["recycle_calls"]):
+            self._retire(w.key)
+
+
+_RUNNER: Runner | None = None
+
+
+def _runner(settings: dict) -> Runner:
+    global _RUNNER
+    if _RUNNER is None or _RUNNER.s != settings or _RUNNER.pid != os.getpid():
+        if _RUNNER is not None:
+            _RUNNER.shutdown()
+        _RUNNER = Runner(settings)
+    return _RUNNER
+
+
+def shutdown() -> None:
+    if _RUNNER is not None:
+        _RUNNER.shutdown()
+
+
+def _nvidia_smi(args: list[str]) -> list[str]:
+    try:
+        out = subprocess.run(["nvidia-smi", *args, "--format=csv,noheader,nounits"], capture_output=True,
+                             text=True, timeout=10)
+        return [ln.strip() for ln in out.stdout.splitlines() if ln.strip()] if out.returncode == 0 else []
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
+def _gpu_total_mb() -> float | None:
+    rows = _nvidia_smi(["--query-gpu=memory.total"])
+    return float(rows[0]) if rows else None
+
+
+def _gpu_used_by(pid: int) -> float | None:
+    for row in _nvidia_smi(["--query-compute-apps=pid,used_memory"]):
+        p, mb = [x.strip() for x in row.split(",")]
+        if p == str(pid):
+            return float(mb)
+    return None
