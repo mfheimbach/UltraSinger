@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run a tuning spec to the end, resuming after a crash (up to 5 restarts, 60 s apart).
-#   eval/run_tuning.sh tune/staged_singstar_full.yaml          (log: tune_run.log)
+#   eval/run_tuning.sh config.yaml          (log: tune_run.log)
 # Finished groups are skipped on resume; a group in progress continues its stored trials.
 spec=${1:?usage: eval/run_tuning.sh SPEC [extra tune.py args, e.g. --train-songs 80]}
 shift

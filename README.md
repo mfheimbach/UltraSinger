@@ -108,9 +108,11 @@ Options:
 
 ### Presets and stages
 
-Every value lives in one place, `presets/best.yaml`: a `params` table with every parameter of every
-stage, and the step order. Other presets inherit from it (`base: best`) and state only their
-differences. `--list` shows every stage, what it reads and writes, and its parameters;
+Everything except code lives in one hierarchical file, `config.yaml`: per stage its parameters
+(value, meaning, search space), resources (GPU/CPU) and seed; the step order; the tuning setup
+(objective, data, groups) and the noise measurement. Stage classes (shims) hold code only. Tests are
+generated from the file, so a new stage or value is tested as soon as it is declared. Other presets
+inherit from it (`base: best`) and state only their differences. `--list` shows every stage, what it reads and writes, and its parameters;
 `--show-config` prints the effective value of every parameter and where it came from.
 
 | preset | what it is |

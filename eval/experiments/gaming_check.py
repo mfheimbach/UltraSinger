@@ -76,8 +76,7 @@ def main():
     ap.add_argument("--limit", type=int, help="first N songs only (a quick test)")
     a = ap.parse_args()
     os.chdir(ROOT)
-    with open(a.spec, encoding="utf-8") as f:
-        spec = yaml.safe_load(f)
+    spec = tune.load_spec(a.spec)
     tune.DEVICE = a.device
     songs = discover(spec["data"][a.set], None)[: a.limit]
     ev = tune.Evaluator(spec, a.work, songs)

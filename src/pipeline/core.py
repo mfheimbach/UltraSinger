@@ -221,7 +221,7 @@ class Stage:
                          and f.default_factory is dataclasses.MISSING)
         if missing:
             raise ValueError(f"{self.id}: no value for {missing}; every value lives in the preset "
-                             f"(presets/best.yaml, params: {self.name}: ...)")
+                             f"(config.yaml, stages: {self.name}: params: ...)")
         self.params = self.Params(**(params or {}))
         # declared specs ("a|b" alternatives, "@slot" = same artifact as that input slot) ...
         self.input_specs = {**self.inputs, **(inputs or {})}
@@ -290,8 +290,9 @@ class StepSpec:
 
 class Pipeline:
     def __init__(self, steps: list[StepSpec], name: str = "pipeline", params: dict | None = None,
-                 param_sources: dict | None = None):
-        """params: the preset's table {stage name: {param: value}}; per-step values override it."""
+                 param_sources: dict | None = None, resources: dict | None = None):
+        """params: the preset's table {stage name: {param: value}}; per-step values override it.
+        resources: {stage name: device} from the config; 'gpu' stages run isolated (gpu_model)."""
         self.name = name
         self.params = params or {}
         self.param_sources = param_sources or {}
@@ -301,7 +302,10 @@ class Pipeline:
             if s.use not in REGISTRY:
                 raise KeyError(f"unknown stage '{s.use}'; registered: {sorted(REGISTRY)}")
             merged = {**self.params.get(s.use, {}), **s.params}
-            self.stages.append(REGISTRY[s.use](merged, s.inputs, s.outputs, id=s.id or s.use))
+            st = REGISTRY[s.use](merged, s.inputs, s.outputs, id=s.id or s.use)
+            if resources and s.use in resources:
+                st.gpu_model = resources[s.use] == "gpu"
+            self.stages.append(st)
 
     def effective_config(self) -> list[dict]:
         """Every step with every parameter value and where it came from."""
@@ -544,6 +548,8 @@ def resolve_preset(path_or_dict, _seen: tuple = ()) -> dict:
     base's params table, its steps (unless it lists its own) and the base's overrides (dropped when
     it lists its own steps). Its own ``params`` are merged per stage and its ``overrides`` appended."""
     import yaml
+
+    from pipeline import config
     if isinstance(path_or_dict, dict):
         data, here, label = copy.deepcopy(path_or_dict), os.getcwd(), path_or_dict.get("name", "preset")
     else:
@@ -551,15 +557,20 @@ def resolve_preset(path_or_dict, _seen: tuple = ()) -> dict:
             data = yaml.safe_load(f)
         here, label = os.path.dirname(os.path.abspath(path_or_dict)), data.get("name") or \
             os.path.splitext(os.path.basename(path_or_dict))[0]
-    if data.get("base"):
-        base_path = data["base"] if os.path.isabs(data["base"]) else os.path.join(here, data["base"])
+    if config.is_config(data):   # the config file (config.yaml or an overlay of it): its base chain merged
+        data = config.to_preset(config.load(path_or_dict))
+        r = {"params": {}, "sources": {}, "steps": [], "overrides": [], "resources": data["resources"]}
+        data.pop("resources")
+    elif data.get("base"):
+        base = data["base"]
+        base_path = config.ROOT if base in config.NAMES else (base if os.path.isabs(base) else os.path.join(here, base))
         if not base_path.endswith(".yaml"):
             base_path += ".yaml"
         if base_path in _seen:
             raise ValueError(f"preset inheritance loops through {base_path}")
         r = resolve_preset(base_path, _seen + (base_path,))
     else:
-        r = {"params": {}, "sources": {}, "steps": [], "overrides": []}
+        r = {"params": {}, "sources": {}, "steps": [], "overrides": [], "resources": {}}
     for stage_name, vals in (data.get("params") or {}).items():
         r["params"].setdefault(stage_name, {}).update(vals or {})
         r["sources"].setdefault(stage_name, {}).update({k: label for k in (vals or {})})
@@ -573,7 +584,7 @@ def resolve_preset(path_or_dict, _seen: tuple = ()) -> dict:
 def load_preset(path_or_dict, overrides: list[str] | None = None) -> Pipeline:
     """Preset = {name, base?, params: {stage: {param: value}}, steps: [{use, id?, params?, inputs?,
     outputs?, enabled?}], overrides?: [...]}. Every value of every stage lives in a params table
-    (presets/best.yaml); stage classes only declare names and types.
+    (config.yaml); stage classes only declare names and types.
     Overrides (preset ``overrides`` first, then the call's), applied in order:
       step.param=value        change a parameter of one step (YAML-parsed value)
       step.use=other_stage    swap the stage (its values come from the params table)
@@ -636,7 +647,7 @@ def load_preset(path_or_dict, overrides: list[str] | None = None) -> Pipeline:
                 raise ValueError(f"override '{ov}': stage {by_id[step_id].use} has no parameter '{key}'")
             by_id[step_id].params[key] = parsed
             by_id[step_id].sources[key] = origin
-    return Pipeline(steps, r["name"], r["params"], r["sources"])
+    return Pipeline(steps, r["name"], r["params"], r["sources"], r.get("resources"))
 
 
 def describe(params: dict | None = None) -> str:

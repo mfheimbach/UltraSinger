@@ -1,8 +1,8 @@
 """Measure the tuner's noise levels: re-roll each chaotic engine's seed on the spec's train songs (its
 train_songs subset) and write the SD of the mean objective to tune/noise.yaml, for the spec's objective.
 
-    .venv/bin/python eval/experiments/measure_noise.py tune/staged_singstar_v2.yaml
-    options: --seeds 0 1 2   --engines segment.game separate   --device cuda   --dry (don't write)
+    .venv/bin/python eval/experiments/measure_noise.py config.yaml
+    options: --seeds 0 1 2   --engines segment.game separate (default: config noise)   --device cuda   --dry
 
 Seed 0 is the base config, i.e. what the tuner computes first anyway (its cache is shared).
 Per-song replicate metrics (every metric, not only the objective's) are kept in
@@ -32,24 +32,25 @@ import tune  # noqa: E402
 from gaming_check import _all_metrics  # noqa: E402
 from run_eval import discover  # noqa: E402
 
-SEED_STEP = {"segment.game": "segment.game", "separate": "separate"}   # engine stage -> step id of its seed
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("spec")
-    ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
-    ap.add_argument("--engines", nargs="+", default=["segment.game", "separate"])   # cheap one first
+    ap.add_argument("--seeds", type=int, nargs="+", help="default: config noise.seeds")
+    ap.add_argument("--engines", nargs="+", help="default: config noise.engines (cheap one first)")
     ap.add_argument("--work", default="eval_work_ng")
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--dry", action="store_true", help="print the entries, don't write tune/noise.yaml")
     ap.add_argument("--limit", type=int, help="first N songs of the subset (a quick test; implies --dry)")
     a = ap.parse_args()
-    if len(a.seeds) < 2:
-        raise SystemExit("need at least 2 seeds")
     os.chdir(ROOT)
-    with open(a.spec, encoding="utf-8") as f:
-        spec = yaml.safe_load(f)
+    spec = tune.load_spec(a.spec)
+    noise = spec.get("noise") or {}
+    a.seeds = a.seeds or noise.get("seeds")
+    a.engines = a.engines or noise.get("engines")
+    if not a.seeds or not a.engines:
+        raise SystemExit("no seeds / engines: give --seeds/--engines or a config with a noise section")
     tune.DEVICE = a.device
     song_set = spec["data"]["train"]
     songs = discover(song_set, None)
@@ -57,7 +58,10 @@ def main():
     a.dry = a.dry or a.limit is not None
     ev = tune.Evaluator(spec, a.work, [s for s in songs if s[0] in names])
     base_ov = list(spec.get("overrides") or [])
+    if len(a.seeds) < 2:
+        raise SystemExit("need at least 2 seeds")
     stages = {st.name: st for st in ev.pipeline([], names[0]).stages}
+    chaos = spec.get("chaos") or {}
     out_dir = os.path.join("tune", "out", "noise")
     os.makedirs(out_dir, exist_ok=True)
 
@@ -65,6 +69,9 @@ def main():
     for engine in a.engines:
         if engine not in stages:
             raise SystemExit(f"{engine} is not in the base pipeline")
+        if engine not in chaos:
+            raise SystemExit(f"{engine}: no chaos seed declared (config stages.{engine}.chaos.seed)")
+        seed_key = f"{stages[engine].id}.{chaos[engine]}"
         key = tune.engine_key(stages[engine])
         path = os.path.join(out_dir, f"{song_set.replace('/', '_')}__{key}" + ("_test" if a.limit else "") + ".csv")
         done = _load(path)   # (song, seed) -> metrics
@@ -72,7 +79,7 @@ def main():
         print(f"{key}: {len(names)} songs x seeds {a.seeds}; {len(todo)} runs to do ({len(done)} saved)", flush=True)
         t0 = time.time()
         for i, (n, s) in enumerate(todo, 1):
-            ev.base_overrides = base_ov + [f"{SEED_STEP[engine]}.seed={s}"]
+            ev.base_overrides = base_ov + [f"{seed_key}={s}"]
             m = _all_metrics(ev, n)
             done[(n, s)] = {k: float(v) for k, v in m.items() if isinstance(v, (int, float))}
             _append(path, n, s, done[(n, s)])
@@ -85,7 +92,7 @@ def main():
         print(f"{key}: SD of the {len(names)}-song mean {sd:.4f} (per-song variances); SD of the seed means "
               f"{sd_means:.4f}; {changed}/{len(names)} songs changed; mean objective {y.mean():.4f}")
         entries[key] = {"sd": round(sd, 5), "songs": len(names), "n": len(a.seeds),
-                        "how": f"{SEED_STEP[engine]}.seed {a.seeds}, eval/experiments/measure_noise.py, "
+                        "how": f"{seed_key} {a.seeds}, eval/experiments/measure_noise.py, "
                                f"sqrt(mean per-song seed variance / songs); SD of the seed means {sd_means:.4f}; "
                                f"{changed}/{len(names)} songs changed; spec {os.path.basename(a.spec)}",
                         "date": datetime.date.today().isoformat(), "objective": spec["objective"]}

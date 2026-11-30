@@ -2,9 +2,9 @@
 
 Used by the UltraSinger CLI (src/UltraSinger.py) and the eval harness. For development:
 
-  python src/pipeline/run.py song.mp3 --preset presets/best.yaml --out output/ [--set step.param=value ...]
+  python src/pipeline/run.py song.mp3 --preset config.yaml --out output/ [--set step.param=value ...]
   python src/pipeline/run.py --list        # registered stages
-  python src/pipeline/run.py --check presets/best.yaml
+  python src/pipeline/run.py --check config.yaml
 """
 
 from __future__ import annotations
@@ -29,7 +29,10 @@ INITIAL = {"audio.mix", "media", "chart", "lyrics.text"}
 
 
 def preset_path(name_or_path: str) -> str:
-    """'best' -> presets/best.yaml; paths are returned unchanged."""
+    """'best' / 'config' -> config.yaml; other names -> presets/<name>.yaml; paths unchanged."""
+    from pipeline import config
+    if name_or_path in config.NAMES:
+        return config.ROOT
     if os.path.exists(name_or_path):
         return name_or_path
     candidate = os.path.join(PRESETS, name_or_path if name_or_path.endswith(".yaml") else name_or_path + ".yaml")

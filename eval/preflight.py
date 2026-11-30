@@ -1,6 +1,6 @@
 """Check everything a long tuning run needs before it starts, in one go.
 
-    python eval/preflight.py tune/staged_singstar.yaml [--device auto] [--no-smoke]
+    python eval/preflight.py config.yaml [--device auto] [--no-smoke]
 
 Prints one line per check (OK / FAIL / INFO) and exits non-zero if anything fails. The smoke test
 runs the base pipeline once on one training song (downloads models on first use).
@@ -84,7 +84,7 @@ def main():
     import tune
     from pipeline.core import load_preset, resolve_preset
     from pipeline.run import preset_path
-    spec = yaml.safe_load(open(args.spec, encoding="utf-8"))
+    spec = tune.load_spec(args.spec)
     try:
         tune.validate_spec(spec)
         check("spec complete (incl. holdout)", True)

@@ -1,0 +1,477 @@
+name: best
+stages:
+  separate:
+    resources: {device: gpu}
+    chaos: {seed: seed}
+    params:
+      model:
+        value: htdemucs_ft
+        doc: demucs model
+        space: [htdemucs_ft, htdemucs]
+      separator_model:
+        value: null
+        doc: audio-separator model file instead of demucs (e.g. new models)
+      seed:
+        value: 0
+        doc: demucs' random time shift; other seeds = alternative candidates
+      separator_segment_size:
+        value: 256
+        doc: audio-separator (MDXC) segment size
+      separator_overlap:
+        value: 2
+        doc: audio-separator (MDXC) overlap
+  prepare:
+    resources: {device: cpu}
+    params:
+      denoise:
+        value: false
+        space: [true, false]
+      denoise_reduction_db:
+        value: 70
+        doc: ffmpeg afftdn noise reduction
+      denoise_floor_db:
+        value: -80
+        doc: ffmpeg afftdn noise floor
+      mute_silence:
+        value: false
+        space: [true, false]
+      silence_threshold_db:
+        value: -50
+        doc: quieter than this counts as silence (muted)
+        space: [-60, -50, -40]
+      min_silence_ms:
+        value: 50
+        doc: shortest silence that is muted
+  tempo:
+    resources: {device: cpu}
+    params:
+      scale:
+        value: 1.0
+        doc: multiply (BPM jitter for evaluation)
+  key:
+    resources: {device: cpu}
+    params:
+      analysis_seconds:
+        value: 60.0
+        doc: audio from the start used for the key
+        space: [20.0, 60.0, 120.0, 600.0]
+  transcribe.whisper:
+    resources: {device: gpu}
+    params:
+      model: large-v3-turbo
+      batch_size:
+        value: 4
+        space: [4, 16]
+      compute_type: null
+      align_model: null
+      language: null
+      keep_numbers: false
+  transcribe.qwen3:
+    resources: {device: gpu}
+    params:
+      model: Qwen/Qwen3-ASR-1.7B
+      aligner: Qwen/Qwen3-ForcedAligner-0.6B
+      language: null
+      batch_size: 8
+      max_align_seconds:
+        value: 170.0
+        doc: audio per alignment call (the aligner takes at most 180 s)
+  words.align_text:
+    resources: {device: gpu}
+    params: {language: null, align_model: null}
+  words.place_untimed:
+    resources: {device: cpu}
+    params:
+      gap:
+        value: 0.1
+        doc: seconds after the previous word (or from 0 for the first word)
+      length:
+        value: 0.1
+        doc: seconds
+  lyrics.lrclib:
+    resources: {device: cpu}
+    params:
+      max_duration_diff:
+        value: 15.0
+        doc: seconds; LRCLIB entries of other versions are skipped
+      max_candidates:
+        value: 3
+        doc: lyrics versions kept for the correction step
+  words.correct_lyrics:
+    resources: {device: cpu}
+    params:
+      min_match:
+        value: 0.4
+        doc: lyrics with a smaller share of matching words are ignored
+      max_length_ratio:
+        value: 2.0
+        doc: replacements longer/shorter than ratio x + 1 words keep the transcript
+  words.strip_punctuation:
+    resources: {device: cpu}
+    params: {}
+  syllables.hyphenate:
+    resources: {device: cpu}
+    params:
+      enabled:
+        value: true
+        space: [true, false]
+      backend:
+        value: pyhyphen
+        doc: pyhyphen (downloads LibreOffice dicts; fr broken upstream) | pyphen (bundled)
+        space: [pyhyphen, pyphen]
+  syllables.silence_split:
+    resources: {device: cpu}
+    params:
+      silence_threshold_db:
+        value: -50
+        doc: quieter than this counts as silence
+      min_silence_ms:
+        value: 50
+        doc: shortest silence that splits a syllable
+      min_piece:
+        value: 0.1
+        doc: pieces up to this long (s) are not kept on their own
+  syllables.trim_overlaps:
+    resources: {device: cpu}
+    params: {}
+  syllables.from_chart:
+    resources: {device: cpu}
+    params:
+      language:
+        value: null
+        doc: 'default: from the chart''s #LANGUAGE'
+  pitch.rmvpe:
+    resources: {device: gpu}
+    params:
+      decode_threshold:
+        value: 0.03
+        doc: frames with peak salience at or below this are unvoiced
+        space: [0.01, 0.03, 0.1]
+  pitch.swiftf0:
+    resources: {device: cpu}
+    params: {fmin: 46.875, fmax: 2093.75, confidence_threshold: 0.9}
+  segment.game:
+    resources: {device: gpu}
+    chaos: {seed: seed}
+    params:
+      model_dir: ~/.cache/game/GAME-1.0.3-small-onnx
+      boundary_threshold:
+        value: 0.2
+        space: [0.1, 0.2, 0.3, 0.4]
+      steps:
+        value: 8
+        space: [4, 8]
+      chunk_seconds: 30.0
+      radius:
+        value: 2
+        doc: boundary decoding radius (frames)
+      presence_threshold:
+        value: 0.2
+        doc: note presence probability
+        space: [0.1, 0.2, 0.3, 0.4]
+      seed:
+        value: 0
+        doc: GAME samples noise; other seeds = alternative candidates
+      gpu_max_chunk_seconds:
+        value: 45.0
+        doc: longer chunks always run on CPU (GPU memory grows with length^2;
+  segment.contour:
+    resources: {device: cpu}
+    params:
+      min_duration: 0.08
+      smooth_frames: 5
+      conf_threshold: 0.4
+      tuning_correction: true
+      tuning_min_frames:
+        value: 10
+        doc: confident frames needed to estimate the tuning offset
+      min_voiced_frames:
+        value: 3
+        doc: syllables with fewer voiced frames are not split
+  segment.grid:
+    resources: {device: cpu}
+    params: {}
+  notes.from_pitch:
+    resources: {device: cpu}
+    params:
+      method:
+        value: median
+        space: [chroma_mode, median, mode]
+      conf_threshold:
+        value: 0.6479942232652517
+        space: {low: 0.1, high: 0.7}
+      edge_trim:
+        value: 0.19760577094535128
+        space: {low: 0.0, high: 0.3}
+      tuning_correction:
+        value: true
+        space: [true, false]
+      tuning_min_frames:
+        value: 10
+        doc: confident frames needed to estimate the tuning offset
+        space: {low: 5, high: 50}
+        when: {tuning_correction: true}
+      fmin:
+        value: 0.0
+        doc: frames outside fmin..fmax (Hz) are ignored
+        space: {low: 0.0, high: 100.0}
+      fmax:
+        value: 4306.564201468162
+        space: {low: 800.0, high: 20000.0, log: true}
+  notes.game_pitch:
+    resources: {device: cpu}
+    params: {}
+  notes.quantize_key:
+    resources: {device: cpu}
+    params:
+      min_offset:
+        value: 0.1
+        doc: move a note only if its unrounded pitch is at least this far from the
+        space: {low: 0.0, high: 0.5}
+  notes.merge:
+    resources: {device: cpu}
+    params:
+      slides:
+        value: false
+        space: [false, true]
+      slide_max_semitones:
+        value: 2
+        doc: 'only with slides: neighbours this close merge into a slide'
+        space: {low: 1, high: 3}
+        when: {slides: true}
+      slide_max_sixteenths:
+        value: 2.0
+        doc: 'only with slides: pieces up to this long count as slides'
+        space: {low: 1.0, high: 4.0}
+        when: {slides: true}
+      breath_pause_sixteenths:
+        value: 2.8235433863526467
+        doc: a gap longer than this keeps same-pitch syllables apart
+        space: {low: 0.5, high: 4.0}
+      same_pitch_syllables:
+        value: true
+        space: [true, false]
+  notes.snap_edges:
+    resources: {device: cpu}
+    params:
+      max_shift:
+        value: 0.6039917712925597
+        doc: seconds an edge may move
+        space: {low: 0.0, high: 0.8}
+      conf:
+        value: 0.05666796358745092
+        doc: pitch confidence that counts as voiced
+        space: {low: 0.0, high: 0.4}
+      min_gap:
+        value: 0.06350577581579599
+        doc: seconds kept free between notes
+        space: {low: 0.0, high: 0.1}
+      min_len:
+        value: 0.09254031498883766
+        doc: shortest note after snapping
+        space: {low: 0.02, high: 0.15}
+  notes.calibrate:
+    resources: {device: cpu}
+    params:
+      offset:
+        value: -0.03756821581478462
+        space: {low: -0.12, high: 0.06}
+      end_extension:
+        value: 0.09303379726537148
+        space: {low: -0.12, high: 0.15}
+      min_len:
+        value: 0.04764776103724863
+        doc: shortest note (s); the next onset still wins
+        space: {low: 0.0, high: 0.1}
+  notes.line_breaks:
+    resources: {device: cpu}
+    params:
+      model:
+        value: oliverguhr/fullstop-punctuation-multilingual-base
+        doc: punctuation-restoration model
+      intercept:
+        value: 2.2017376097609413
+        doc: break score = intercept + w_pause * log(pause + pause_floor) + w_punct * logit(p)
+        space: {low: 0.5, high: 4.0}
+      w_pause:
+        value: 0.3679051058863263
+        space: {low: 0.05, high: 1.5}
+      w_punct:
+        value: 0.16259206374861523
+        space: {low: 0.0, high: 1.0}
+      chars_mean:
+        value: 23.576466893840127
+        doc: line length prior (characters), from the charts
+        space: {low: 15.0, high: 30.0}
+      chars_sd:
+        value: 12.083732367090093
+        space: {low: 5.0, high: 20.0}
+      chars_max:
+        value: 45
+        space: [38, 45, 60]
+      dur_median:
+        value: 1.5338323534048046
+        doc: line duration prior (seconds, log-normal)
+        space: {low: 1.0, high: 3.0}
+      dur_log_sd:
+        value: 0.5536928047402316
+        space: {low: 0.3, high: 1.0}
+      prior_weight:
+        value: 0.33562647578584276
+        space: {low: 0.05, high: 2.0, log: true}
+      max_words:
+        value: 24
+        space: [16, 24, 40]
+      pause_floor:
+        value: 0.012392990435321556
+        doc: s added to pauses before the log
+        space: {low: 0.002, high: 0.1, log: true}
+      prob_floor:
+        value: 0.0003037373957187662
+        doc: punctuation probabilities clipped to [prob_floor, 1 - prob_floor]
+        space: {low: 1.0e-05, high: 0.01, log: true}
+      dur_floor:
+        value: 0.05
+        doc: shortest line duration (s) for the prior
+        space: {low: 0.02, high: 0.2}
+      punct_chunk:
+        value: 150
+        doc: words per punctuation-model call
+        space: [100, 150, 250]
+      punct_context:
+        value: 30
+        doc: words of context on each side of a chunk
+        space: [15, 30, 60]
+  notes.pause_breaks:
+    resources: {device: cpu}
+    params:
+      min_gaps:
+        value: 5
+        doc: with fewer gaps between notes every gap breaks
+  write.ultrastar:
+    resources: {device: cpu}
+    params:
+      format_version: 1.2.0
+      stems: true
+      max_bpm:
+        value: 400.0
+        doc: the chart BPM is multiplied up to just below this (finer beat grid)
+        space: [400.0, 800.0, 1600.0]
+  write.midi:
+    resources: {device: cpu}
+    params: {velocity: 100}
+  write.conventions:
+    resources: {device: cpu}
+    params:
+      touching_notes: false
+      line_breaks: true
+      apostrophes: true
+      capitalise: true
+      break_long_gap_s:
+        value: 4.0
+        doc: line-break position rules (see conventions.fix_line_break_timing)
+      break_long_offset_s: 2.0
+      break_mid_gap_s: 2.0
+      break_mid_offset_s: 1.0
+      break_touch_beats: 1
+      break_beat_rules:
+        value: [[8, 2], [12, 3], [16, 4]]
+        doc: '[[max_gap_beats, beats_before_next_line], ...]'
+      break_far_offset_beats: 10
+pipeline:
+  steps:
+  - separate
+  - prepare
+  - tempo
+  - key
+  - transcribe.whisper
+  - words.place_untimed
+  - words.strip_punctuation
+  - syllables.hyphenate
+  - syllables.silence_split
+  - syllables.trim_overlaps
+  - pitch.rmvpe
+  - use: segment.game
+    space:
+      use:
+        segment.game: {}
+        segment.contour:
+          notes.game_pitch.enabled: [false]
+  - notes.from_pitch
+  - notes.game_pitch
+  - use: notes.quantize_key
+    enabled: false
+    space:
+      enabled: [true, false]
+  - notes.merge
+  - use: notes.snap_edges
+    space:
+      enabled: [true, false]
+  - notes.calibrate
+  - notes.line_breaks
+  - write.ultrastar
+  - write.conventions
+tuning:
+  name: staged_singstar_v2
+  overrides: [write.ultrastar.stems=false]
+  data: {train: eval_singstar/tune_train, holdout: eval_singstar/tune_holdout, folds: 3, gt_language: true}
+  train_songs: 50
+  train_songs_seed: 0
+  objective:
+    sum: {conpoff_f1: 1.0, conp_f1: 0.5, line_f1: 0.25}
+    multiply: {lyrics_acc: 0.5}
+  noise_sigma: 1.0
+  step_sigma: 0.25
+  min_gain: 0.001
+  fold_gate: true
+  effect_probe: true
+  preflight: {soak_songs: 3, max_gpu_growth_mb: 300, max_ram_growth_mb: 1000}
+  workers: auto
+  sampler: auto
+  trials: 50
+  stop: {patience: 20}
+  coordinate_points: 7
+  cost: {cheap_seconds: 3.0, unknown_seconds: 1.0}
+  groups:
+  - name: separation model
+    params: [separate.model]
+  - name: vocal preparation switches
+    params: [prepare.denoise, prepare.mute_silence]
+  - name: silence muting level
+    params: [prepare.silence_threshold_db]
+  - name: hyphenation
+    params: [syllables.hyphenate.enabled, syllables.hyphenate.backend]
+  - name: segmentation module
+    params: [segment.game.use]
+  - name: GAME boundary threshold
+    params: [segment.game.boundary_threshold]
+  - name: GAME presence threshold
+    params: [segment.game.presence_threshold]
+  - name: GAME decoding steps
+    params: [segment.game.steps]
+  - name: note merging
+    trials: 40
+    params: [notes.merge.slides, notes.merge.slide_max_semitones, notes.merge.slide_max_sixteenths, notes.merge.breath_pause_sixteenths,
+      notes.merge.same_pitch_syllables]
+  - name: key quantization
+    trials: 20
+    params: [notes.quantize_key.enabled, notes.quantize_key.min_offset]
+  - name: key analysis
+    params: [key.analysis_seconds]
+  - name: edge snapping
+    trials: 60
+    params: [notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len]
+  - name: beat grid
+    params: [write.ultrastar.max_bpm]
+  - name: note timing
+    trials: 40
+    params: [notes.calibrate.offset, notes.calibrate.end_extension]
+  - name: line breaks
+    trials: 60
+    params: [notes.line_breaks.intercept, notes.line_breaks.w_pause, notes.line_breaks.w_punct, notes.line_breaks.chars_mean,
+      notes.line_breaks.chars_sd, notes.line_breaks.chars_max, notes.line_breaks.dur_median, notes.line_breaks.dur_log_sd,
+      notes.line_breaks.prior_weight, notes.line_breaks.max_words, notes.line_breaks.pause_floor, notes.line_breaks.prob_floor,
+      notes.line_breaks.dur_floor]
+noise:
+  engines: [segment.game, separate]
+  seeds: [0, 1, 2]

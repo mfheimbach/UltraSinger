@@ -33,8 +33,9 @@ def probe_game(a):
     import onnxruntime as ort
     import yaml
     from modules.Midi import game_segmenter as gs
-    with open(os.path.join(os.path.dirname(__file__), "..", "..", "presets", "best.yaml"), encoding="utf-8") as f:
-        p = yaml.safe_load(f)["params"]["segment.game"]
+    from pipeline.core import resolve_preset
+    from pipeline.run import preset_path
+    p = resolve_preset(preset_path("best"))["params"]["segment.game"]
     model_dir = os.path.expanduser(p["model_dir"])
     print(f"onnxruntime {ort.__version__}, available providers: {ort.get_available_providers()}")
     for deterministic in (True, False):
@@ -83,8 +84,9 @@ def probe_punct(a):
     words = ("and I said hello there how are you today I am fine thank you " * 100).split()[:a.words]
     lb._PUNCT_MEMO.clear() if hasattr(lb, "_PUNCT_MEMO") else None
     import yaml
-    with open(os.path.join(os.path.dirname(__file__), "..", "..", "presets", "best.yaml"), encoding="utf-8") as f:
-        p = yaml.safe_load(f)["params"]["notes.line_breaks"]
+    from pipeline.core import resolve_preset
+    from pipeline.run import preset_path
+    p = resolve_preset(preset_path("best"))["params"]["notes.line_breaks"]
     name = p["model"]
     timed(f"load + infer {len(words)} words (cold)", lb._punctuation_probabilities, words, name, a.device,
           p["punct_chunk"], p["punct_context"])

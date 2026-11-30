@@ -30,12 +30,12 @@ uv pip install -r eval/requirements.txt   # mir_eval, jiwer, optuna
   uv run python eval/splits/make_tuning_sets.py                # ~200 windows: tune_train + tune_holdout (~1 min)
   ```
   (The quick bench and selection windows from `ultrasinger_eval_windows.tar` are only needed for
-  `tune/staged_singstar.yaml`, the small 12-song spec.)
+  the small 12-song bench spec; legacy specs are in git history.)
 
 ## 2. Preflight
 
 ```bash
-uv run python eval/preflight.py tune/staged_singstar_full.yaml
+uv run python eval/preflight.py config.yaml
 ```
 
 - It checks packages, ffmpeg, GPU, the spec (every search value builds a valid pipeline), the data, the GAME model and
@@ -46,7 +46,7 @@ uv run python eval/preflight.py tune/staged_singstar_full.yaml
 ## 2b. Noise levels (once per objective and engine)
 
 ```bash
-.venv/bin/python eval/experiments/measure_noise.py tune/staged_singstar_v2.yaml     # ~1.5-2 h on the RTX 2070
+.venv/bin/python eval/experiments/measure_noise.py config.yaml     # ~1.5-2 h on the RTX 2070
 ```
 
 - Re-rolls the GAME and Demucs seeds (0, 1, 2) on the spec's train songs and writes the SD of the mean objective to
@@ -58,8 +58,8 @@ uv run python eval/preflight.py tune/staged_singstar_full.yaml
 ## 3. Run
 
 ```bash
-nohup uv run python eval/tune.py tune/staged_singstar_full.yaml > tune_run.log 2>&1 &     # Linux/macOS
-# Windows: run  uv run python eval/tune.py tune/staged_singstar_full.yaml > tune_run.log 2>&1  in a terminal you leave open
+nohup uv run python eval/tune.py config.yaml > tune_run.log 2>&1 &     # Linux/macOS
+# Windows: run  uv run python eval/tune.py config.yaml > tune_run.log 2>&1  in a terminal you leave open
 ```
 
 - **Device:** picked automatically (CUDA if available); the first log line says which.
@@ -72,7 +72,7 @@ nohup uv run python eval/tune.py tune/staged_singstar_full.yaml > tune_run.log 2
 **If it stops**, look at the last `=== N. <group>` line in the log and resume there (report and trials are appended):
 
 ```bash
-nohup uv run python eval/tune.py tune/staged_singstar_full.yaml --from-group N >> tune_run.log 2>&1 &
+nohup uv run python eval/tune.py config.yaml --from-group N >> tune_run.log 2>&1 &
 ```
 
 ## 4. Send back

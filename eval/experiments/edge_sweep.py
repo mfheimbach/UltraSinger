@@ -33,7 +33,7 @@ def main():
     ap.add_argument("--work", default="eval_work_ng")
     ap.add_argument("--only", nargs="*", help="sweep only these keys")
     args = ap.parse_args()
-    spec = yaml.safe_load(open(args.spec))
+    spec = tune.load_spec(args.spec)
     songs = discover(spec["data"]["train"], None)
     ev = tune.Evaluator(spec, args.work, songs)
     ev.base_overrides = list(yaml.safe_load(open(args.start))["overrides"])

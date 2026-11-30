@@ -1,6 +1,6 @@
 """Tune the whole inference machine on a dataset: module choices, step order and parameters.
 
-    python eval/tune.py tune/notes.yaml [--trials 100] [--work eval_work_ng]
+    python eval/tune.py config.yaml [--trials 100] [--work eval_work_ng]
 
 A tuning spec (YAML) names a base preset, the data, the objective and the search space:
 
@@ -99,6 +99,18 @@ REQUIRED = ["name", "base", "data.train", "data.holdout", "data.folds", "data.gt
             "cost.cheap_seconds", "cost.unknown_seconds"]
 
 
+def load_spec(path: str) -> dict:
+    """A tuning spec: config.yaml (or an overlay of it: its `tuning` section, spaces from its stages) or a
+    legacy spec file (tune/*.yaml)."""
+    import yaml
+    from pipeline import config
+    with open(path, encoding="utf-8") as f:
+        data = yaml.safe_load(f)
+    if config.is_config(data):
+        return config.tune_spec(config.load(path), os.path.abspath(path))
+    return data
+
+
 def validate_spec(spec: dict) -> None:
     """Fail loudly on missing settings. A holdout is mandatory: the final config is scored on songs
     the search never saw."""
@@ -113,7 +125,7 @@ def validate_spec(spec: dict) -> None:
     if not (spec.get("stages") or spec.get("search")):
         missing.append("stages (or search)")
     if missing:
-        raise SystemExit(f"tuning spec is missing: {', '.join(missing)} (see tune/staged_singstar.yaml)")
+        raise SystemExit(f"tuning spec is missing: {', '.join(missing)} (see config.yaml, tuning)")
     if not spec["data"]["holdout"]:
         raise SystemExit("tuning spec: data.holdout is empty; tuning without a holdout is not allowed")
 
@@ -995,8 +1007,7 @@ def main():
     else:
         DEVICE = args.device
     print(f"device: {DEVICE}" + (" (detected)" if args.device == "auto" else ""))
-    with open(args.spec, encoding="utf-8") as f:
-        spec = yaml.safe_load(f)
+    spec = load_spec(args.spec)
     validate_spec(spec)
     data = spec["data"]
     folds = int(data["folds"])
