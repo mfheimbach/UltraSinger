@@ -3,6 +3,49 @@
 # experiments.yaml. Shims (src/pipeline/stages) hold code only.
 name: config
 history:                  # what changed in the effective configuration, and the evidence
+  - date: 2026-11-30
+    change: edge snapping, note merging, key quantization on; steps=4 gave the same gain with 10% more notes, not taken
+    evidence: tuning holdout gain +0.0209 (95% CI +0.0084 .. +0.0351)
+    overrides:
+      - notes.merge.breath_pause_sixteenths=3.8967570415327373
+      - notes.merge.same_pitch_syllables=false
+      - notes.quantize_key.enabled=true
+      - notes.quantize_key.min_offset=0.2153780049860512
+      - key.analysis_seconds=600.0
+      - notes.snap_edges.max_shift=0.6960839240032941
+      - notes.snap_edges.conf=0.38404780910406944
+      - notes.snap_edges.min_gap=0.010299789202997381
+      - notes.snap_edges.min_len=0.028189719278098803
+    code:
+      key: d0d611b30eb7e264
+      lyrics.lrclib: db80064e719c292d
+      notes.calibrate: ef4228b29bdb1950
+      notes.from_pitch: 75c5c67da2dc382f
+      notes.game_pitch: 7848260296750db6
+      notes.line_breaks: 8ef13a5e8de37bea
+      notes.merge: 4b1f021aafbcc264
+      notes.pause_breaks: 83ef6814b39ea446
+      notes.quantize_key: 934d2b7eedcadf35
+      notes.snap_edges: ae77ce8888cfe437
+      pitch.rmvpe: 0ff99e59a0502771
+      prepare: fedef055ca6c67f9
+      segment.contour: 765076c14e6befd0
+      segment.game: 25cdc92280e78a72
+      separate: 793a1aa336bf9f64
+      syllables.from_chart: 9a97232a81b6130d
+      syllables.hyphenate: b41df1e2ce4df795
+      syllables.silence_split: 7779e162c7a0f223
+      syllables.trim_overlaps: cbe1c44e6179cabd
+      tempo: 43a4be8232ef391d
+      transcribe.qwen3: 8a580aeaa3dc8243
+      transcribe.whisper: 836853dfe0c510f3
+      words.align_text: a370f9e952a5d3e6
+      words.correct_lyrics: 649b0f48126ce0bd
+      words.place_untimed: 95c975239824725b
+      words.strip_punctuation: b1c236edb18aed50
+      write.conventions: 09fd1794a77a3909
+      write.midi: b00c59013b3dcb47
+      write.ultrastar: 5949564e7ccb1626
   - date: 2026-11-28
     change: notes, line breaks and vocal preparation tuned on full SingStar songs; key quantization off
     evidence: holdout gain +0.037 (95% CI +0.018 .. +0.059)
@@ -66,7 +109,7 @@ stages:
     resources: {device: cpu}
     params:
       analysis_seconds:
-        value: 60.0
+        value: 600.0
         doc: audio from the start used for the key
         space: [20.0, 60.0, 120.0, 600.0]
   transcribe.whisper:
@@ -257,7 +300,7 @@ stages:
     resources: {device: cpu}
     params:
       min_offset:
-        value: 0.1
+        value: 0.2153780049860512
         doc: move a note only if its unrounded pitch is at least this far from the
         space: {low: 0.0, high: 0.5}
   notes.merge:
@@ -278,30 +321,30 @@ stages:
         space: {low: 1.0, high: 4.0}
         when: {slides: true}
       breath_pause_sixteenths:
-        value: 2.8235433863526467
+        value: 3.8967570415327373
         doc: a gap longer than this keeps same-pitch syllables apart
         space: {low: 0.5, high: 8.0}
       same_pitch_syllables:
-        value: true
+        value: false
         space: [true, false]
   notes.snap_edges:
     cache: false
     resources: {device: cpu}
     params:
       max_shift:
-        value: 0.6039917712925597
+        value: 0.6960839240032941
         doc: seconds an edge may move
         space: {low: 0.0, high: 0.8}
       conf:
-        value: 0.05666796358745092
+        value: 0.38404780910406944
         doc: pitch confidence that counts as voiced
         space: {low: 0.0, high: 0.8}
       min_gap:
-        value: 0.06350577581579599
+        value: 0.010299789202997381
         doc: seconds kept free between notes
         space: {low: 0.0, high: 0.1}
       min_len:
-        value: 0.09254031498883766
+        value: 0.028189719278098803
         doc: shortest note after snapping
         space: {low: 0.02, high: 0.15}
   notes.calibrate:
@@ -420,37 +463,37 @@ stages:
       break_far_offset_beats: 10
 pipeline:
   steps:
-  - separate
-  - prepare
-  - tempo
-  - key
-  - transcribe.whisper
-  - words.place_untimed
-  - words.strip_punctuation
-  - syllables.hyphenate
-  - syllables.silence_split
-  - syllables.trim_overlaps
-  - pitch.rmvpe
-  - use: segment.game
-    space:
-      use:
-        segment.game: {}
-        segment.contour:
-          notes.game_pitch.enabled: [false]
-  - notes.from_pitch
-  - notes.game_pitch
-  - use: notes.quantize_key
-    enabled: false
-    space:
-      enabled: [true, false]
-  - notes.merge
-  - use: notes.snap_edges
-    space:
-      enabled: [true, false]
-  - notes.calibrate
-  - notes.line_breaks
-  - write.ultrastar
-  - write.conventions
+    - separate
+    - prepare
+    - tempo
+    - key
+    - transcribe.whisper
+    - words.place_untimed
+    - words.strip_punctuation
+    - syllables.hyphenate
+    - syllables.silence_split
+    - syllables.trim_overlaps
+    - pitch.rmvpe
+    - use: segment.game
+      space:
+        use:
+          segment.game: {}
+          segment.contour:
+            notes.game_pitch.enabled: [false]
+    - notes.from_pitch
+    - notes.game_pitch
+    - use: notes.quantize_key
+      enabled: true
+      space:
+        enabled: [true, false]
+    - notes.merge
+    - use: notes.snap_edges
+      space:
+        enabled: [true, false]
+    - notes.calibrate
+    - notes.line_breaks
+    - write.ultrastar
+    - write.conventions
 runner:                   # stage workers (src/pipeline/workers.py): limits relative to measurements on this machine
   isolate: all            # all: every stage in a worker (GPU stages own one each, CPU stages share a pool); gpu: only GPU stages; none
   recycle_calls: 50       # a worker is replaced after this many calls ...

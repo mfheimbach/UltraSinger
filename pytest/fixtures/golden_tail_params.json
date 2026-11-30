@@ -1,0 +1,67 @@
+{
+ "notes.from_pitch": {
+  "method": "median",
+  "conf_threshold": 0.6479942232652517,
+  "edge_trim": 0.19760577094535128,
+  "tuning_correction": true,
+  "tuning_min_frames": 10,
+  "fmin": 0.0,
+  "fmax": 4306.564201468162
+ },
+ "notes.game_pitch": {},
+ "notes.quantize_key": {
+  "min_offset": 0.2153780049860512
+ },
+ "notes.merge": {
+  "slides": false,
+  "slide_max_semitones": 2,
+  "slide_max_sixteenths": 2.0,
+  "breath_pause_sixteenths": 3.8967570415327373,
+  "same_pitch_syllables": false
+ },
+ "notes.snap_edges": {
+  "max_shift": 0.6960839240032941,
+  "conf": 0.38404780910406944,
+  "min_gap": 0.010299789202997381,
+  "min_len": 0.028189719278098803
+ },
+ "notes.calibrate": {
+  "offset": -0.03756821581478462,
+  "end_extension": 0.09303379726537148,
+  "min_len": 0.04764776103724863
+ },
+ "notes.pause_breaks": {
+  "min_gaps": 5
+ },
+ "write.ultrastar": {
+  "format_version": "1.2.0",
+  "stems": true,
+  "max_bpm": 400.0
+ },
+ "write.conventions": {
+  "touching_notes": false,
+  "line_breaks": true,
+  "apostrophes": true,
+  "capitalise": true,
+  "break_long_gap_s": 4.0,
+  "break_long_offset_s": 2.0,
+  "break_mid_gap_s": 2.0,
+  "break_mid_offset_s": 1.0,
+  "break_touch_beats": 1,
+  "break_beat_rules": [
+   [
+    8,
+    2
+   ],
+   [
+    12,
+    3
+   ],
+   [
+    16,
+    4
+   ]
+  ],
+  "break_far_offset_beats": 10
+ }
+}

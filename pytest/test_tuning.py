@@ -62,7 +62,11 @@ def test_adopt_writes_values_and_history(tmp_path):
     assert config._entry(new["stages"]["segment.game"]["params"]["steps"])["prefer"] == 4
     step = next(s for s in new["pipeline"]["steps"] if isinstance(s, dict) and s["use"] == "notes.quantize_key")
     assert step["enabled"] is True
-    assert new["history"][-1]["change"] == "test" and "notes.merge" in new["history"][-1]["code"]
+    assert new["history"][0]["change"] == "test" and "notes.merge" in new["history"][0]["code"]   # newest first
     assert "# The effective configuration" in cfg.read_text(encoding="utf-8")       # comments kept
     plan2 = {**PLAN, "config": new}
     assert tuning.changed_groups(plan2) == []                                      # code unchanged since
+    first = cfg.read_text(encoding="utf-8")
+    tuning.adopt(plan, str(cand), "again")                                         # layout is stable:
+    added = set(cfg.read_text(encoding="utf-8").splitlines()) - set(first.splitlines())
+    assert added == {"    change: again"}                                          # only the new entry differs

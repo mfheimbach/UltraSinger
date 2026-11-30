@@ -303,7 +303,7 @@ def changed_groups(plan: dict) -> list[str]:
     import pipeline.stages  # noqa: F401
     from pipeline.core import REGISTRY, code_fingerprint
     cfg = plan["config"]
-    last = next((h for h in reversed(cfg.get("history") or []) if h.get("code")), None)
+    last = next((h for h in (cfg.get("history") or []) if h.get("code")), None)
     if last is None:
         return [g["name"] for g in plan["tuning"]["groups"]]
     out = []
@@ -326,6 +326,8 @@ def adopt(plan: dict, candidate: str, note: str) -> list[str]:
     ry = YAML()
     ry.preserve_quotes = True
     ry.width = 120
+    ry.indent(mapping=2, sequence=4, offset=2)      # the file's own layout
+    ry.representer.add_representer(type(None), lambda r, d: r.represent_scalar("tag:yaml.org,2002:null", "null"))
     with open(path, encoding="utf-8") as f:
         doc = ry.load(f)
     changed = []
@@ -351,8 +353,8 @@ def adopt(plan: dict, candidate: str, note: str) -> list[str]:
                 doc["stages"][use]["params"][attr] = v
         changed.append(ov)
     ev = cand.get("evidence") or {}
-    doc.setdefault("history", []).append({
-        "date": datetime.date.today().isoformat(), "change": note or "; ".join(changed),
+    doc.setdefault("history", []).insert(0, {         # newest first
+        "date": datetime.date.today(), "change": note or "; ".join(changed),
         "evidence": f"tuning holdout gain {ev.get('holdout_gain', float('nan')):+.4f} "
                     f"(95% CI {ev.get('holdout_ci', [float('nan')] * 2)[0]:+.4f} .. {ev.get('holdout_ci', [float('nan')] * 2)[1]:+.4f})",
         "overrides": changed,

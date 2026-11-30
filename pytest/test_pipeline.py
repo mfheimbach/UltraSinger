@@ -24,6 +24,7 @@ INITIAL = {"audio.mix", "media", "chart", "lyrics.text"}
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURE = os.path.join(HERE, "fixtures", "golden_tail.pkl")
 GOLDEN = os.path.join(HERE, "fixtures", "golden_tail.txt")
+GOLDEN_PARAMS = os.path.join(HERE, "fixtures", "golden_tail_params.json")   # values the golden chart was made with
 PRESETS = ["config", "cpu_fullsong", "repitch"]
 
 
@@ -162,7 +163,10 @@ TAIL = ["notes.from_pitch", "notes.game_pitch", "notes.quantize_key", "notes.mer
 
 @pytest.mark.parametrize("isolate", ["none", "all"])
 def test_golden_tail(monkeypatch, isolate):
-    """Same chart whether every stage runs here or in its own worker process (pipeline.workers)."""
+    """Same chart whether every stage runs here or in its own worker process (pipeline.workers), and the
+    same as the golden chart. Its parameter values are frozen with it, so adopting new values leaves the
+    test alone; UPDATE_GOLDEN=1 remakes both from config.yaml."""
+    import json
     from modules.media_info import MediaInfo
     from pipeline import config, workers
     monkeypatch.setenv("ULTRASINGER_STRICT", "1")
@@ -175,8 +179,15 @@ def test_golden_tail(monkeypatch, isolate):
     with tempfile.TemporaryDirectory() as tmp:
         ctx = Context(cache_dir=tmp, output_dir=tmp, basename="Golden - Fixture", verbose=False)
         runner = {**config.load(config.ROOT)["runner"], "isolate": isolate}
+        params = resolve_preset(preset_path("config"))["params"]
+        if os.environ.get("UPDATE_GOLDEN"):
+            with open(GOLDEN_PARAMS, "w", encoding="utf-8") as f:
+                json.dump({u: params[u] for u in TAIL}, f, indent=1)
+        with open(GOLDEN_PARAMS, encoding="utf-8") as f:
+            for u, frozen in json.load(f).items():
+                params[u] = {**params[u], **{k: v for k, v in frozen.items() if k in params[u]}}
         try:
-            out = Pipeline(steps, params=resolve_preset(preset_path("config"))["params"], runner=runner).run(ctx, store)
+            out = Pipeline(steps, params=params, runner=runner).run(ctx, store)
         finally:
             workers.shutdown()
         with open(out["file.txt"], encoding="utf-8") as f:
