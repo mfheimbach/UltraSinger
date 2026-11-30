@@ -1,5 +1,0 @@
-# Frozen workbench preset: best without the LRCLIB lookup (windows don't match song durations)
-# and with the pause rule instead of planned line breaks. Language comes from the chart (eval option --gt-language).
-name: bench
-base: best
-overrides: [notes.line_breaks.use=notes.pause_breaks, write.ultrastar.stems=false]

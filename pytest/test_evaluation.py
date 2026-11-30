@@ -8,15 +8,15 @@ import pandas as pd
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "eval")]
+sys.path[:0] = [os.path.join(ROOT, "src")]
 
 from evaluation import report  # noqa: E402
 from evaluation.experiments import configs  # noqa: E402
-from evaluation.songs import songs, subset  # noqa: E402
+from evaluation import plan as plan_mod  # noqa: E402
+from evaluation.songs import Catalog, Song, songs, split, subset, voices  # noqa: E402
 from evaluation.store import Store  # noqa: E402
-from pipeline import config  # noqa: E402
 
-CFG = config.load(config.ROOT)
+PLAN = plan_mod.load()
 
 
 def test_store_roundtrip_and_lookup(tmp_path):
@@ -32,15 +32,10 @@ def test_store_roundtrip_and_lookup(tmp_path):
     assert len(r.charts) == 1 and len(r.metrics) == 2
 
 
-def test_objective_matches_the_tuner():
-    import tune
-    spec = CFG["tuning"]["objective"]
-    w = pd.DataFrame({"conpoff_f1": [0.1, 0.3], "conp_f1": [0.2, np.nan], "line_f1": [0.5, 0.4],
-                      "lyrics_acc": [0.8, np.nan]})
-    ev = tune.Evaluator.__new__(tune.Evaluator)
-    ev.terms, ev.factors = dict(spec["sum"]), {k: float(v) for k, v in spec["multiply"].items()}
-    want = [ev.song_objective(r) for r in w.to_dict("records")]
-    assert np.allclose(report.objective(w, spec).to_numpy(), want)
+def test_objective_formula():
+    spec = {"sum": {"a": 1.0, "b": 0.5}, "multiply": {"c": 0.5}}
+    w = pd.DataFrame({"a": [0.2, 0.4], "b": [0.4, np.nan], "c": [0.8, np.nan]})
+    assert np.allclose(report.objective(w, spec).to_numpy(), [(0.2 + 0.2) * (0.5 + 0.5 * 0.8), 0.4])
 
 
 def test_paired_and_noise_reports():
@@ -58,29 +53,61 @@ def test_paired_and_noise_reports():
 
 
 def test_experiment_expansion_uses_declared_seeds():
-    labels = configs(CFG, {"configs": {"cur": []}, "sweeps": {"notes.calibrate.offset": [0.0, -0.05]},
+    labels = configs(PLAN, {"configs": {"cur": []}, "sweeps": {"notes.calibrate.offset": [0.0, -0.05]},
                            "replicates": {"engines": ["segment.game"], "seeds": [0, 1]}})
     assert labels["cur"] == [] and labels["notes.calibrate.offset=-0.05"] == ["notes.calibrate.offset=-0.05"]
     assert labels["segment.game seed 1"] == ["segment.game.seed=1"]
     with pytest.raises(ValueError, match="chaos"):
-        configs(CFG, {"replicates": {"engines": ["notes.merge"], "seeds": [0, 1]}})
+        configs(PLAN, {"replicates": {"engines": ["notes.merge"], "seeds": [0, 1]}})
 
 
-def test_subset_is_a_prefix_of_one_shuffle():
-    names = [f"s{i}" for i in range(30)]
-    assert set(subset(names, 5, 0)) <= set(subset(names, 12, 0))
-    assert subset(names, "all", 0) == sorted(names)
+def _cat(n_artists=40, editions=("E1", "E2", "E3"), burned=()):
+    songs_ = []
+    for i in range(n_artists):
+        for k in range(1 + i % 3):
+            songs_.append((Song(f"Artist{i} - Song{k}", f"/x/{i}/{k}.txt"), editions[i % len(editions)]))
+    songs_.append((Song("Artist1 feat. Artist2 - Duet", "/x/d.txt"), "E1"))
+    return Catalog(tuple(songs_), (), frozenset(burned))
 
 
-def test_protected_set_needs_explicit_permission():
+def test_split_keeps_voices_together_is_stratified_and_seeded():
+    cat = _cat()
+    fr = {"train": 0.6, "holdout": 0.2, "test": 0.2}
+    a, b = split(cat, fr, 7), split(cat, fr, 7)
+    assert a == b                                              # seeded: same split
+    side = {}
+    for k, v in a.items():
+        for s, _ in v:
+            for voice in voices(s.name):
+                assert side.setdefault(voice, k) == k, voice    # a voice never in two splits
+    for e in ("E1", "E2", "E3"):                                # every edition in every split
+        assert all(any(ed == e for _, ed in v) for v in a.values()), e
+    assert split(cat, fr, 8) != a
+
+
+def test_burned_songs_never_go_to_test():
+    burned = {f"Artist{i} - Song0" for i in range(0, 40, 2)}
+    parts = split(_cat(burned=burned), {"train": 0.6, "holdout": 0.2, "test": 0.2}, 3)
+    assert not any(s.name in burned for s, _ in parts["test"])
+
+
+def test_subset_is_stratified_and_nested():
+    pool = [(Song(f"s{i}", "t"), "E1" if i < 20 else "E2") for i in range(30)]
+    small, big = subset(pool, 6, 0), subset(pool, 12, 0)
+    assert set(s.name for s in small) <= set(s.name for s in big)
+    assert sum(int(s.name[1:]) < 20 for s in small) == 4      # 2/3 from E1
+    assert len(subset(pool, "all", 0)) == 30
+
+
+def test_protected_split_needs_explicit_permission():
     with pytest.raises(PermissionError):
-        songs(CFG, {"set": CFG["evaluation"]["protected"][0]})
+        songs(PLAN, {"split": PLAN["songs"]["protected"][0]})
 
 
 def test_every_experiment_is_well_formed():
-    for name, spec in CFG["experiments"].items():
-        assert spec["songs"]["set"] in CFG["evaluation"]["sets"], name
-        assert configs(CFG, spec), name
+    for name, spec in PLAN["experiments"].items():
+        assert spec["songs"]["split"] in list(PLAN["songs"]["split"]) + ["hard"], name
+        assert configs(PLAN, spec), name
         assert set(spec["report"]) <= {"summary", "paired", "noise"}, name
         if "paired" in spec["report"]:
-            assert spec["reference"] in configs(CFG, spec), name
+            assert spec["reference"] in configs(PLAN, spec), name

@@ -1,4 +1,4 @@
-"""The one configuration file (config.yaml): everything except shim code.
+"""The effective configuration (config.yaml): every value, the step order, how stages run, history.
 
     name: best
     base: other.yaml            # optional: deep-merged under this file (mappings merge, lists replace)
@@ -22,7 +22,7 @@
                   replicates?: {engines: [<stage>], seeds: [...]}, reference?: label, report: [summary|paired|noise]}}
     runner: {isolate, recycle_calls, memory_growth, gpu_share, cpu_workers, ram_share, timeout: {factor, min_s, first_call_s}}
 
-Spaces sit at the parameter; tuning groups only name parameters. Inside a group, the parameters of a
+Spaces sit at the parameter; tuning groups (experiments.yaml) only name parameters. Inside a group, the parameters of a
 step whose `enabled` is in the group are searched only with the step on, and a parameter with
 `when: {p: v}` only when its stage's `p` (also in the group) is v.
 Pipelines are built from it through pipeline.core.resolve_preset (presets may name it as `base: best`).
@@ -51,13 +51,17 @@ def deep_merge(base: dict, over: dict) -> dict:
 
 
 def load(path_or_dict, _seen: tuple = ()) -> dict:
-    """The config with its `base` chain merged in."""
+    """The config with its `base` chain merged in. `_sources`: stage -> param -> name of the file that
+    set the value last (shown by --show-config)."""
     if isinstance(path_or_dict, dict):
         data, here = copy.deepcopy(path_or_dict), os.getcwd()
+        label = data.get("name", "config")
     else:
         with open(path_or_dict, encoding="utf-8") as f:
-            data = yaml.safe_load(f)
+            data = yaml.safe_load(f) or {}
         here = os.path.dirname(os.path.abspath(path_or_dict))
+        label = data.get("name") or os.path.splitext(os.path.basename(path_or_dict))[0]
+    own = {st: {p: label for p in (d or {}).get("params") or {}} for st, d in (data.get("stages") or {}).items()}
     if data.get("base"):
         b = data.pop("base")
         bp = ROOT if b in NAMES else (b if os.path.isabs(b) else os.path.join(here, b))
@@ -65,7 +69,16 @@ def load(path_or_dict, _seen: tuple = ()) -> dict:
             bp += ".yaml"
         if bp in _seen:
             raise ValueError(f"config base chain loops through {bp}")
-        data = deep_merge(load(bp, _seen + (bp,)), data)
+        base = load(bp, _seen + (bp,))
+        sources = base.pop("_sources")
+        data = deep_merge(base, data)
+        for st, ps in own.items():
+            sources.setdefault(st, {}).update(ps)
+        own = sources
+    if not is_config(data):
+        raise ValueError(f"{path_or_dict if isinstance(path_or_dict, str) else 'config'}: not a configuration "
+                         "(needs stages and pipeline, or a base that has them)")
+    data["_sources"] = own
     return data
 
 
@@ -145,32 +158,6 @@ def search(data: dict, keys: list[str]) -> dict:
         return {v: {c: node(c) for c in kids if parent[c][1] == v} for v in s}
 
     return {k: node(k) for k in keys if k not in parent}
-
-
-def tune_spec(data: dict, path: str | None = None) -> dict:
-    """The tuner's spec (eval/tune.py, its own format until the tuner runs on the engine) from the
-    config's `tuning`, `evaluation` and `checks` sections."""
-    t = copy.deepcopy(data["tuning"])
-    groups = t.pop("groups")
-    ev = data["evaluation"]
-    songs, folds = t.pop("songs"), t.pop("folds")
-    base = "best" if path is None or os.path.abspath(path) == ROOT else path
-    soak = data["checks"]["soak"]
-    spec = {**t, "base": base, "stages": [], "overrides": list(ev["overrides"]),
-            "data": {"train": ev["sets"][songs["train"]["set"]], "holdout": ev["sets"][songs["holdout"]["set"]],
-                     "folds": folds, "gt_language": ev["gt_language"]},
-            "train_songs": songs["train"].get("n", "all"), "train_songs_seed": songs["train"].get("seed", 0),
-            "preflight": {"soak_songs": soak["songs"], "max_gpu_growth_mb": soak["max_gpu_growth_mb"],
-                          "max_ram_growth_mb": soak["max_ram_growth_mb"]},
-            "chaos": {st: chaos_param(data, st) for st in data["stages"] if chaos_param(data, st)}}
-    for g in groups:
-        out = {k: v for k, v in g.items() if k != "params"}
-        out["search"] = search(data, g["params"])
-        spec["stages"].append(out)
-    noise = (data.get("experiments") or {}).get("noise")
-    if noise:
-        spec["noise"] = dict(noise["replicates"])
-    return spec
 
 
 def space_values(data: dict) -> list[tuple[str, object, list[str]]]:

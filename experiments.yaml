@@ -1,0 +1,96 @@
+# Experiments: how we measure and what we ask. The pipeline itself (values, steps) is config.yaml.
+config: config.yaml
+songs:                    # chosen automatically: seeded split by artist group, stratified by edition
+  catalog: data/singstar.yaml   # pool of editions + exclusions, hard songs, burned songs (never test)
+  seed: 20261130
+  split: {train: 0.6, holdout: 0.2, test: 0.2}
+  protected: [test]       # final confirmation only: experiments refuse it unless --allow-protected
+evaluation:               # how songs are scored and where results go (src/evaluation)
+  gt_language: true       # transcription language from the reference chart
+  overrides: [write.ultrastar.stems=false]   # scoring reads only the chart: no audio stems
+  results: results        # Parquet results store (charts + every metric)
+  work: eval_work_ng      # stage cache of evaluation runs
+  flush_every: 50         # charts per store part file
+  bootstrap: 2000         # resamples for report CIs
+  report_seed: 0
+  report_metrics: [conpoff_f1, conp_f1, con_f1, off_f1, line_f1, lyrics_acc, usdx_medium, usdx_medium_precision,
+                   voicing_recall, voicing_precision, time_ratio, note_count_ratio, onset_f1_50ms, best_offset_ms]
+objective:                # per song: weighted sum x (floor + (1 - floor) x factor); v2 2026-11-28: mirror the charts (symmetric note F1s)
+  sum: {conpoff_f1: 1.0, conp_f1: 0.5, line_f1: 0.25}
+  multiply: {lyrics_acc: 0.5}   # wrong words halve a chart's value; failed transcriptions still count
+checks:
+  soak: {songs: 3, max_gpu_growth_mb: 300, max_ram_growth_mb: 1000}   # songs computed fresh in a row; growth after song 1
+experiments:              # python src/cli.py exp <name>
+  noise:                  # SD of the mean objective when a random stage's seed is re-rolled
+    songs: {split: train, n: 50}
+    replicates: {engines: [segment.game, separate], seeds: [0, 1, 2]}
+    report: [noise]
+  holdout:                # the current config on the holdout
+    songs: {split: holdout}
+    configs: {current: []}
+    report: [summary]
+  gaming_check:           # one-off after the v1 metric rewarded overlong notes: check the v2 run once, then delete
+    songs: {split: holdout}
+    configs:
+      current: []
+      snapping_off: [notes.snap_edges.enabled=false]
+      key_on: [notes.quantize_key.enabled=true]
+    sweeps:
+      notes.calibrate.end_extension: [-0.06, -0.03, 0.0, 0.03, 0.06, 0.15, 0.25]
+    reference: current
+    report: [paired]
+tuning:
+  name: staged_singstar_v2
+  songs: {split: train, n: 50}
+  folds: 3
+  noise_sigma: 1.0
+  step_sigma: 0.25
+  min_gain: 0.001
+  fold_gate: true
+  effect_probe: true
+  workers: auto
+  sampler: auto
+  trials: 50
+  stop: {patience: 20}
+  coordinate_points: 7
+  cost: {cheap_seconds: 3.0, unknown_seconds: 1.0}
+  groups:
+  - name: separation model
+    params: [separate.model]
+  - name: vocal preparation switches
+    params: [prepare.denoise, prepare.mute_silence]
+  - name: silence muting level
+    params: [prepare.silence_threshold_db]
+  - name: hyphenation
+    params: [syllables.hyphenate.enabled, syllables.hyphenate.backend]
+  - name: segmentation module
+    params: [segment.game.use]
+  - name: GAME boundary threshold
+    params: [segment.game.boundary_threshold]
+  - name: GAME presence threshold
+    params: [segment.game.presence_threshold]
+  - name: GAME decoding steps
+    params: [segment.game.steps]
+  - name: note merging
+    trials: 40
+    params: [notes.merge.slides, notes.merge.slide_max_semitones, notes.merge.slide_max_sixteenths, notes.merge.breath_pause_sixteenths,
+      notes.merge.same_pitch_syllables]
+  - name: key quantization
+    trials: 20
+    params: [notes.quantize_key.enabled, notes.quantize_key.min_offset]
+  - name: key analysis
+    params: [key.analysis_seconds]
+  - name: edge snapping
+    trials: 60
+    params: [notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len]
+  - name: beat grid
+    params: [write.ultrastar.max_bpm]
+  - name: note timing
+    trials: 40
+    params: [notes.calibrate.offset, notes.calibrate.end_extension]
+  - name: line breaks
+    trials: 60
+    params: [notes.line_breaks.intercept, notes.line_breaks.w_pause, notes.line_breaks.w_punct, notes.line_breaks.chars_mean,
+      notes.line_breaks.chars_sd, notes.line_breaks.chars_max, notes.line_breaks.dur_median, notes.line_breaks.dur_log_sd,
+      notes.line_breaks.prior_weight, notes.line_breaks.max_words, notes.line_breaks.pause_floor, notes.line_breaks.prob_floor,
+      notes.line_breaks.dur_floor]

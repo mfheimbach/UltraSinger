@@ -1,7 +1,8 @@
-"""Evaluation songs: find charted songs in a folder, named song sets from the config, subsets.
+"""Evaluation songs: a catalog (pool of editions + what we know about songs), a seeded split by artist
+group stratified by edition, and stratified subsets. Nothing is picked by hand.
 
-    config.yaml  evaluation: {sets: {train: path, holdout: path, ...}, protected: [test], ...}
-    songs(cfg, {set: train, n: 50, seed: 0})  ->  [Song(name, txt), ...]
+    experiments.yaml  songs: {catalog: data/singstar.yaml, seed, split: {train, holdout, test}, protected}
+    songs(plan, {split: train, n: 50})  ->  [Song(name, txt), ...]
 """
 
 from __future__ import annotations
@@ -10,8 +11,6 @@ import hashlib
 import os
 import re
 from dataclasses import dataclass
-
-import numpy as np
 
 from evaluation import usdx
 
@@ -43,8 +42,9 @@ def _song_folders(root: str):
             yield dirpath
 
 
-def discover(songs_dir: str, only: list[str] | None = None, exclude: list[str] | None = None) -> list[tuple[str, str]]:
-    """(name, chart txt) of every song with audio below songs_dir."""
+def discover(songs_dir: str, only: list[str] | None = None, exclude: list[str] | None = None,
+             missing: list | None = None) -> list[tuple[str, str]]:
+    """(name, chart txt) of every song with audio below songs_dir; songs without audio go to `missing`."""
     out = []
     songs_dir = os.path.abspath(songs_dir)
     for folder in _song_folders(songs_dir):
@@ -57,38 +57,126 @@ def discover(songs_dir: str, only: list[str] | None = None, exclude: list[str] |
         song = usdx.read(txt)
         audio = song.audio_path()
         if not audio or not os.path.exists(audio):
-            print(f"skip {name}: audio missing ({audio})")
+            if missing is not None:
+                missing.append(name)
             continue
-        if song.is_duet:
-            print(f"note {name}: duet, only P1 is scored")
         out.append((name, txt))
     return out
 
 
-def subset(names: list[str], n: int | str | None, seed: int) -> list[str]:
-    """A fixed random subset: the prefix of one fixed shuffle, so a larger subset contains a smaller one
-    (their caches are shared). n None / "all": every song."""
+def voices(name: str) -> set[str]:
+    """Singers of 'Artist - Title': feat./&/+/vs./comma partners count as voices of the song."""
+    artist = name.split(" - ", 1)[0]
+    return {v.strip().lower() for v in re.split(r" feat\. | ft\. | & | \+ | vs\. |, | x ", artist) if v.strip()}
+
+
+def _h(seed: int, key: str) -> str:
+    return hashlib.sha1(f"{seed}|{key}".encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class Catalog:
+    songs: tuple            # (Song, edition) of every usable song in the pool
+    hard: tuple             # (Song, edition) kept apart
+    burned: frozenset       # names never put in the test split
+
+
+def catalog(path: str) -> Catalog:
+    """The song pool (one folder per edition) with the catalog's exclusions, hard songs, burned songs."""
+    import yaml
+    with open(path, encoding="utf-8") as f:
+        c = yaml.safe_load(f)
+    pool = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(path))), c["pool"])) \
+        if not os.path.isabs(c["pool"]) else c["pool"]
+    usable, hard, missing = [], [], []
+    found = discover(pool, missing=missing)
+    if missing:
+        import logging
+        logging.getLogger("ultrasinger.songs").warning(
+            f"{len(missing)} songs in the pool have no audio (left out), e.g. {missing[0]}")
+    for name, txt in found:
+        edition = os.path.relpath(txt, pool).split(os.sep)[0]
+        if name in (c.get("exclude") or {}):
+            continue
+        (hard if name in (c.get("hard") or {}) else usable).append((Song(name, txt), edition))
+    return Catalog(tuple(usable), tuple(hard), frozenset(c.get("burned") or ()))
+
+
+def split(cat: Catalog, fractions: dict[str, float], seed: int) -> dict[str, list[tuple[Song, str]]]:
+    """Seeded split by artist group (a voice never sits in two splits), stratified by edition: each
+    group goes with its main edition; inside an edition, groups in seeded hash order fill the split
+    furthest below its share. Groups with a burned song never go to 'test'."""
+    names = [s.name for s, _ in cat.songs]
+    parent = {n: n for n in names}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    by_voice: dict[str, str] = {}
+    for n in names:
+        for v in voices(n):
+            if v in by_voice:
+                parent[find(n)] = find(by_voice[v])
+            else:
+                by_voice[v] = n
+    groups: dict[str, list] = {}
+    for s, e in cat.songs:
+        groups.setdefault(find(s.name), []).append((s, e))
+    by_edition: dict[str, list] = {}
+    for g, members in groups.items():
+        eds = [e for _, e in members]
+        main = max(sorted(set(eds)), key=eds.count)
+        by_edition.setdefault(main, []).append(g)
+    out = {k: [] for k in fractions}
+    for edition in sorted(by_edition):
+        gs = sorted(by_edition[edition], key=lambda g: _h(seed, g))
+        total = sum(len(groups[g]) for g in gs)
+        filled = {k: 0 for k in fractions}
+        for g in gs:
+            allowed = [k for k in fractions if not (k == "test" and any(s.name in cat.burned for s, _ in groups[g]))]
+            k = max(allowed, key=lambda k: (fractions[k] * total - filled[k], -list(fractions).index(k)))
+            filled[k] += len(groups[g])
+            out[k] += groups[g]
+    return {k: sorted(v, key=lambda x: x[0].name) for k, v in out.items()}
+
+
+def subset(songs: list[tuple[Song, str]], n: int | str | None, seed: int) -> list[Song]:
+    """n songs stratified by edition (largest remainder), each edition's songs in seeded hash order, so
+    a larger subset contains a smaller one. n None / "all": every song."""
     if n in (None, "all"):
-        return sorted(names)
+        return [s for s, _ in songs]
     n = int(n)
-    if not 0 < n <= len(names):
-        raise ValueError(f"subset of {n}: need 1..{len(names)} songs")
-    return sorted(np.random.default_rng(int(seed)).permutation(sorted(names))[:n].tolist())
+    if not 0 < n <= len(songs):
+        raise ValueError(f"subset of {n}: need 1..{len(songs)} songs")
+    by_ed: dict[str, list] = {}
+    for s, e in songs:
+        by_ed.setdefault(e, []).append(s)
+    quota = {e: n * len(v) / len(songs) for e, v in by_ed.items()}
+    take = {e: int(q) for e, q in quota.items()}
+    for e in sorted(quota, key=lambda e: (-(quota[e] - take[e]), e))[: n - sum(take.values())]:
+        take[e] += 1
+    out = []
+    for e, v in by_ed.items():
+        out += sorted(v, key=lambda s: _h(seed, s.name))[: take[e]]
+    return sorted(out, key=lambda s: s.name)
 
 
-def songs(cfg: dict, sel: dict | str, allow_protected: bool = False) -> list[Song]:
-    """Songs of a selection {set, n?, seed?} (or a set name) from the config's evaluation.sets.
-    Protected sets (the final test split) only with allow_protected."""
-    sel = {"set": sel} if isinstance(sel, str) else sel
-    ev = cfg["evaluation"]
-    sets = ev["sets"]
-    if sel["set"] not in sets:
-        raise ValueError(f"config evaluation.sets has no set {sel['set']!r} (sets: {sorted(sets)})")
-    if sel["set"] in (ev.get("protected") or []) and not allow_protected:
-        raise PermissionError(f"set {sel['set']!r} is protected (final confirmation only): --allow-protected")
-    found = dict(discover(sets[sel["set"]]))
-    keep = subset(list(found), sel.get("n"), sel.get("seed", 0))
-    return [Song(n, found[n]) for n in keep]
+def songs(plan: dict, sel: dict, allow_protected: bool = False) -> list[Song]:
+    """Songs of a selection {split, n?} from the plan's song settings (catalog, seed, fractions)."""
+    cfg = plan["songs"]
+    if sel["split"] in (cfg.get("protected") or []) and not allow_protected:
+        raise PermissionError(f"split {sel['split']!r} is protected (final confirmation only): --allow-protected")
+    cat = catalog(cfg["catalog"])
+    if sel["split"] == "hard":
+        pool = list(cat.hard)
+    else:
+        parts = split(cat, cfg["split"], int(cfg["seed"]))
+        if sel["split"] not in parts:
+            raise ValueError(f"no split {sel['split']!r} (splits: {sorted(parts)} and hard)")
+        pool = parts[sel["split"]]
+    return subset(pool, sel.get("n"), int(cfg["seed"]))
 
 
 def language_code(name: str) -> str:

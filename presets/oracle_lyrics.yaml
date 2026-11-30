@@ -1,5 +1,0 @@
-# Upper bound for lyrics: the chart's own words (no timing) aligned instead of transcribed.
-# Needs the 'lyrics.text' artifact (eval: --oracle-lyrics) and words.align_text.language.
-name: oracle_lyrics
-base: bench
-overrides: [-transcribe.whisper, +words.align_text@after=key]

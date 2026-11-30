@@ -1,4 +1,17 @@
+# The effective configuration: every value of every stage, the step order and how stages run, plus the
+# history of what changed. Best knowledge to date; experiments (how we measure, what we ask) live in
+# experiments.yaml. Shims (src/pipeline/stages) hold code only.
 name: best
+history:                  # what changed in the effective configuration, and the evidence
+  - date: 2026-11-28
+    change: notes, line breaks and vocal preparation values from the full-song SingStar tuning (v1 objective)
+    evidence: holdout 51 songs, objective v1 1.0086 -> 1.0454, +0.037 (95% CI +0.018 .. +0.059)
+  - date: 2026-11-28
+    change: key quantization off (part of the tuning above)
+    evidence: as above
+  - date: 2026-11-27
+    change: syllables.hyphenate.backend pyhyphen kept; pyphen added (pyhyphen's French dictionary is broken upstream)
+    evidence: French test song
 stages:
   separate:
     cache: true
@@ -457,100 +470,3 @@ runner:                   # stage workers (src/pipeline/workers.py): limits rela
   cpu_workers: auto       # CPU worker pool (any CPU stage): auto = CPU cores - 2 ...
   ram_share: 0.8          # ... and no more than fit this share of the RAM at their measured size
   timeout: {factor: 20, min_s: 120, first_call_s: 3600}   # factor x this machine's estimate; without one: first_call_s
-evaluation:               # songs with reference charts, and where results go (src/evaluation)
-  sets:
-    train: eval_singstar/tune_train       # full songs of ~75% of the train artists
-    holdout: eval_singstar/tune_holdout   # the other ~25%, artist-disjoint
-    test: eval_singstar/test              # final confirmation only
-    bench: eval_singstar/bench            # 12 x 30 s windows (quick checks)
-    selection: eval_singstar/selection
-    hard: eval_singstar/hard
-  protected: [test]       # experiments refuse these sets unless --allow-protected
-  gt_language: true       # transcription language from the reference chart
-  overrides: [write.ultrastar.stems=false]   # scoring reads only the chart: no audio stems
-  results: results        # Parquet results store (charts + every metric)
-  work: eval_work_ng      # stage cache of evaluation runs
-  flush_every: 50         # charts per store part file
-  bootstrap: 2000         # resamples for report CIs
-  report_seed: 0
-  report_metrics: [conpoff_f1, conp_f1, con_f1, off_f1, line_f1, lyrics_acc, usdx_medium, usdx_medium_precision,
-                   voicing_recall, voicing_precision, time_ratio, note_count_ratio, onset_f1_50ms, best_offset_ms]
-checks:
-  soak: {songs: 3, max_gpu_growth_mb: 300, max_ram_growth_mb: 1000}   # songs computed fresh in a row; growth after song 1
-tuning:
-  name: staged_singstar_v2
-  songs: {train: {set: train, n: 50, seed: 0}, holdout: {set: holdout}}
-  folds: 3
-  objective:
-    sum: {conpoff_f1: 1.0, conp_f1: 0.5, line_f1: 0.25}
-    multiply: {lyrics_acc: 0.5}
-  noise_sigma: 1.0
-  step_sigma: 0.25
-  min_gain: 0.001
-  fold_gate: true
-  effect_probe: true
-  workers: auto
-  sampler: auto
-  trials: 50
-  stop: {patience: 20}
-  coordinate_points: 7
-  cost: {cheap_seconds: 3.0, unknown_seconds: 1.0}
-  groups:
-  - name: separation model
-    params: [separate.model]
-  - name: vocal preparation switches
-    params: [prepare.denoise, prepare.mute_silence]
-  - name: silence muting level
-    params: [prepare.silence_threshold_db]
-  - name: hyphenation
-    params: [syllables.hyphenate.enabled, syllables.hyphenate.backend]
-  - name: segmentation module
-    params: [segment.game.use]
-  - name: GAME boundary threshold
-    params: [segment.game.boundary_threshold]
-  - name: GAME presence threshold
-    params: [segment.game.presence_threshold]
-  - name: GAME decoding steps
-    params: [segment.game.steps]
-  - name: note merging
-    trials: 40
-    params: [notes.merge.slides, notes.merge.slide_max_semitones, notes.merge.slide_max_sixteenths, notes.merge.breath_pause_sixteenths,
-      notes.merge.same_pitch_syllables]
-  - name: key quantization
-    trials: 20
-    params: [notes.quantize_key.enabled, notes.quantize_key.min_offset]
-  - name: key analysis
-    params: [key.analysis_seconds]
-  - name: edge snapping
-    trials: 60
-    params: [notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len]
-  - name: beat grid
-    params: [write.ultrastar.max_bpm]
-  - name: note timing
-    trials: 40
-    params: [notes.calibrate.offset, notes.calibrate.end_extension]
-  - name: line breaks
-    trials: 60
-    params: [notes.line_breaks.intercept, notes.line_breaks.w_pause, notes.line_breaks.w_punct, notes.line_breaks.chars_mean,
-      notes.line_breaks.chars_sd, notes.line_breaks.chars_max, notes.line_breaks.dur_median, notes.line_breaks.dur_log_sd,
-      notes.line_breaks.prior_weight, notes.line_breaks.max_words, notes.line_breaks.pause_floor, notes.line_breaks.prob_floor,
-      notes.line_breaks.dur_floor]
-experiments:              # every question is one of these: python src/cli.py exp <name>
-  noise:                  # SD of the mean objective when a random stage's seed is re-rolled
-    songs: {set: train, n: 50, seed: 0}
-    replicates: {engines: [segment.game, separate], seeds: [0, 1, 2]}
-    report: [noise]
-  holdout:                # the current config on the holdout
-    songs: {set: holdout}
-    configs: {current: []}
-    report: [summary]
-  gaming_check:           # does a gain come from overlong notes? single reversions + end-extension curve
-    songs: {set: holdout}
-    configs:
-      current: []
-      snapping_off: [notes.snap_edges.enabled=false]
-      key_on: [notes.quantize_key.enabled=true]
-    sweeps:
-      notes.calibrate.end_extension: [-0.06, -0.03, 0.0, 0.03, 0.06, 0.15, 0.25]
-    reference: current
-    report: [paired]

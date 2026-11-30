@@ -1,14 +1,13 @@
-# Re-pitch an existing chart: its syllables and timing stay, only the pitches are detected.
-# Input: an UltraStar txt (the CLI passes it as the 'chart' artifact). Eval: pitch-only scoring.
+# Keep a chart's syllables and timing, detect only the pitches.
 name: repitch
 base: best
-steps:
-  - use: separate
-  - use: prepare
-  - use: key
-  - use: syllables.from_chart
-  - use: pitch.rmvpe
-  - use: notes.from_pitch
-  - use: notes.quantize_key
-  - use: write.ultrastar
-    params: {stems: false}
+pipeline:
+  steps:
+    - separate
+    - prepare
+    - key
+    - syllables.from_chart
+    - pitch.rmvpe
+    - notes.from_pitch
+    - notes.quantize_key
+    - {use: write.ultrastar, params: {stems: false}}

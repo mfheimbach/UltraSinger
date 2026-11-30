@@ -1,7 +1,7 @@
-# CPU proxy for full songs (htdemucs + Whisper medium), otherwise like best.
+# Lighter models for CPU-only machines.
 name: cpu_fullsong
 base: best
-params:
-  separate: {model: htdemucs}
-  transcribe.whisper: {model: medium}
+stages:
+  separate: {params: {model: htdemucs}}
+  transcribe.whisper: {params: {model: medium}}
 overrides: [write.ultrastar.stems=false]

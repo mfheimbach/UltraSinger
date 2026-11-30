@@ -8,14 +8,15 @@ import sys
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "eval")]
+sys.path[:0] = [os.path.join(ROOT, "src")]
 
 import pipeline.stages  # noqa: E402,F401  (registers the stages)
-import tune  # noqa: E402
+from evaluation import plan as plan_mod  # noqa: E402
 from pipeline import config  # noqa: E402
 from pipeline.core import REGISTRY, load_preset  # noqa: E402
 
 CFG = config.load(config.ROOT)
+PLAN = plan_mod.load()
 INITIAL = {"audio.mix", "media", "chart", "lyrics.text"}
 
 
@@ -52,29 +53,23 @@ def test_every_declared_value_builds_a_valid_pipeline(key, value, overrides):
     load_preset(config.ROOT, overrides).validate(INITIAL)
 
 
-def test_tuning_spec_is_complete():
-    spec = config.tune_spec(CFG)
-    tune.validate_spec(spec)
-    assert spec["base"] == "best"
+@pytest.mark.parametrize("group", [g["name"] for g in PLAN["tuning"]["groups"]])
+def test_every_tuning_group_resolves_to_valid_values(group):
+    """Dry run of a tuning group (experiments.yaml): its parameters have spaces in the config, the
+    conditional search builds, and every value (with what it depends on) builds a valid pipeline."""
+    g = next(x for x in PLAN["tuning"]["groups"] if x["name"] == group)
+    tree = config.search(CFG, g["params"])
+    assert tree
 
-
-@pytest.mark.parametrize("group", [g["name"] for g in CFG["tuning"]["groups"]])
-def test_every_tuning_group_lays_out_on_the_base(group, monkeypatch):
-    """Dry run of a group: its dims parse, find their steps (also steps the base disables) and split
-    into expensive / cheap without error; every dim value builds a valid pipeline."""
-    monkeypatch.setattr(tune, "step_cost", lambda name: 0.01)
-    g = next(x for x in config.tune_spec(CFG)["stages"] if x["name"] == group)
-    dims = tune.parse_search(g["search"])
-
-    class Ev:
-        @staticmethod
-        def pipeline(ov, name):
-            return load_preset(config.ROOT, list(ov))
-    tune.split_dims(tune.layout_pipeline(Ev, "song", dims), dims, 3.0, 1.0)
-    for d in dims:
-        for v in (d.choices if d.kind == "choice" else [d.low, d.high]):
-            parent = [f"{d.parent[0]}={str(d.parent[1]).lower()}"] if d.parent else []
-            load_preset(config.ROOT, parent + [d.override(v)]).validate(INITIAL)
+    def walk(node, pre):
+        for key, sp in node.items():
+            vals = list(sp) if isinstance(sp, (list, dict)) and not ({"low", "high"} & set(sp)) else [sp["low"], sp["high"]]
+            for v in vals:
+                ov = pre + [f"{key}={config._fmt(v)}"]
+                load_preset(config.ROOT, ov).validate(INITIAL)
+                if isinstance(sp, dict) and not ({"low", "high"} & set(sp)) and isinstance(sp[v], dict):
+                    walk(sp[v], ov)
+    walk(tree, [])
 
 
 def test_overlay_deep_merges(tmp_path):

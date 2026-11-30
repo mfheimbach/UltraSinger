@@ -1,6 +1,6 @@
 """The experiment engine: songs x configurations -> charts -> every metric, in the results store.
 
-    eng = Engine(cfg, device="cuda")
+    eng = Engine(plan, device="cuda")      # plan: evaluation.plan.load()
     res = eng.evaluate([Job(song, "tuned", []), Job(song, "no snapping", ["notes.snap_edges.enabled=false"])])
 
 A job is one song under one configuration (the config plus overrides). The engine
@@ -80,14 +80,15 @@ class Result:
 
 
 class Engine:
-    def __init__(self, cfg: dict, device: str = "cpu", verbose: bool = False, progress=None):
+    def __init__(self, plan: dict, device: str = "cpu", verbose: bool = False, progress=None):
         import pipeline.stages  # noqa: F401  (registers the stages)
-        self.cfg = cfg
+        self.plan = plan
+        self.cfg = plan["config"]
         self.device = device
         self.verbose = verbose
         from pipeline.log import console
         self.progress = progress or console
-        ev = cfg["evaluation"]
+        ev = plan["evaluation"]
         self.store = Store(ev["results"], int(ev["flush_every"]))
         self.work = os.path.abspath(ev["work"])
         self.mversion = metrics_version()
@@ -97,8 +98,8 @@ class Engine:
     # --- configuration
     def pipeline(self, song: Song, overrides: list[str]):
         from pipeline.core import load_preset
-        ov = list(self.cfg["evaluation"]["overrides"]) + list(overrides)
-        if self.cfg["evaluation"]["gt_language"]:
+        ov = list(self.plan["evaluation"]["overrides"]) + list(overrides)
+        if self.plan["evaluation"]["gt_language"]:
             p0 = load_preset(self.cfg, ov)
             ids = {st.id for st in p0.stages}
             code = language_code(self.gt(song).language)

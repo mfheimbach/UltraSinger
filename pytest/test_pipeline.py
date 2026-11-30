@@ -22,7 +22,7 @@ from pipeline.run import INITIAL, preset_path
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURE = os.path.join(HERE, "fixtures", "golden_tail.pkl")
 GOLDEN = os.path.join(HERE, "fixtures", "golden_tail.txt")
-PRESETS = ["best", "bench", "cpu_fullsong", "repitch", "oracle_lyrics"]
+PRESETS = ["best", "cpu_fullsong", "repitch"]
 
 
 # ----------------------------------------------------------------------------- toy stages
@@ -126,14 +126,14 @@ def test_params_change_cache_key():
 
 
 def test_overrides():
-    p = load_preset(preset_path("bench"), ["notes.calibrate.offset=-0.05", "-notes.snap_edges"])
+    p = load_preset(preset_path("best"), ["notes.calibrate.offset=-0.05", "-notes.snap_edges"])
     ids = [s.id for s in p.stages]
     assert "notes.snap_edges" not in ids
     assert next(s for s in p.stages if s.id == "notes.calibrate").params.offset == -0.05
     with pytest.raises(ValueError):
-        load_preset(preset_path("bench"), ["-no.such.step"])
+        load_preset(preset_path("best"), ["-no.such.step"])
     with pytest.raises(ValueError):
-        load_preset(preset_path("bench"), ["notes.calibrate.nonsense=1"])
+        load_preset(preset_path("best"), ["notes.calibrate.nonsense=1"])
 
 
 # ----------------------------------------------------------------------------- contracts
@@ -192,19 +192,19 @@ INIT = {"audio.mix", "media"}
 
 
 def test_move_and_insert_overrides():
-    p = load_preset(preset_path("bench"), ["words.strip_punctuation.after=syllables.silence_split",
+    p = load_preset(preset_path("best"), ["words.strip_punctuation.after=syllables.silence_split",
                                            "+write.midi@after=write.ultrastar"])
     ids = [s.id for s in p.stages]
     assert ids.index("words.strip_punctuation") == ids.index("syllables.silence_split") + 1
     assert ids.index("write.midi") == ids.index("write.ultrastar") + 1
     assert p.validate(INIT) == []
     with pytest.raises(ValueError):
-        load_preset(preset_path("bench"), ["+write.midi@after=no.such.step"])
+        load_preset(preset_path("best"), ["+write.midi@after=no.such.step"])
 
 
 def test_text_stage_binds_to_current_text_level():
-    before = load_preset(preset_path("bench"))
-    after = load_preset(preset_path("bench"), ["words.strip_punctuation.after=syllables.hyphenate"])
+    before = load_preset(preset_path("best"))
+    after = load_preset(preset_path("best"), ["words.strip_punctuation.after=syllables.hyphenate"])
     before.validate(INIT)
     after.validate(INIT)
     get = lambda p: next(s for s in p.stages if s.id == "words.strip_punctuation")
@@ -213,7 +213,7 @@ def test_text_stage_binds_to_current_text_level():
 
 
 def test_where_lists_valid_positions():
-    p = load_preset(preset_path("bench"))
+    p = load_preset(preset_path("best"))
     positions = p.where("notes.calibrate", INIT)
     ids = [s.id for s in p.stages if s.id != "notes.calibrate"]
     valid_after = {ids[i - 1] for i in positions if i}

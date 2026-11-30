@@ -558,51 +558,21 @@ def _record_lineage(pkl_path: str, chain: list, preset: str) -> None:
 
 # ----------------------------------------------------------------------------- presets
 
-def resolve_preset(path_or_dict, _seen: tuple = ()) -> dict:
-    """Flatten preset inheritance into {name, params, sources, steps, overrides}.
-
-    A preset may name a ``base`` (another preset file, relative to its own folder); it inherits the
-    base's params table, its steps (unless it lists its own) and the base's overrides (dropped when
-    it lists its own steps). Its own ``params`` are merged per stage and its ``overrides`` appended."""
-    import yaml
-
+def resolve_preset(path_or_dict) -> dict:
+    """A configuration (config.yaml or an overlay naming it as base) flattened for load_preset:
+    {name, params, sources (stage -> param -> file that set it), steps, overrides, resources, runner}."""
     from pipeline import config
-    if isinstance(path_or_dict, dict):
-        data, here, label = copy.deepcopy(path_or_dict), os.getcwd(), path_or_dict.get("name", "preset")
-    else:
-        with open(path_or_dict, encoding="utf-8") as f:
-            data = yaml.safe_load(f)
-        here, label = os.path.dirname(os.path.abspath(path_or_dict)), data.get("name") or \
-            os.path.splitext(os.path.basename(path_or_dict))[0]
-    if config.is_config(data):   # the config file (config.yaml or an overlay of it): its base chain merged
-        data = config.to_preset(config.load(path_or_dict))
-        r = {"params": {}, "sources": {}, "steps": [], "overrides": [], "resources": data.pop("resources"),
-             "runner": data.pop("runner")}
-    elif data.get("base"):
-        base = data["base"]
-        base_path = config.ROOT if base in config.NAMES else (base if os.path.isabs(base) else os.path.join(here, base))
-        if not base_path.endswith(".yaml"):
-            base_path += ".yaml"
-        if base_path in _seen:
-            raise ValueError(f"preset inheritance loops through {base_path}")
-        r = resolve_preset(base_path, _seen + (base_path,))
-    else:
-        r = {"params": {}, "sources": {}, "steps": [], "overrides": [], "resources": {}, "runner": None}
-    for stage_name, vals in (data.get("params") or {}).items():
-        r["params"].setdefault(stage_name, {}).update(vals or {})
-        r["sources"].setdefault(stage_name, {}).update({k: label for k in (vals or {})})
-    if data.get("steps"):
-        r["steps"], r["overrides"] = data["steps"], []
-    r["overrides"] = r["overrides"] + [(o, label) for o in data.get("overrides") or []]
-    r["name"] = label
-    return r
+    data = config.load(path_or_dict)
+    p = config.to_preset(data)
+    label = p["name"]
+    return {"name": label, "params": p["params"], "sources": data.get("_sources") or {}, "steps": p["steps"],
+            "overrides": [(o, label) for o in p["overrides"]], "resources": p["resources"], "runner": p["runner"]}
 
 
 def load_preset(path_or_dict, overrides: list[str] | None = None) -> Pipeline:
-    """Preset = {name, base?, params: {stage: {param: value}}, steps: [{use, id?, params?, inputs?,
-    outputs?, enabled?}], overrides?: [...]}. Every value of every stage lives in a params table
-    (config.yaml); stage classes only declare names and types.
-    Overrides (preset ``overrides`` first, then the call's), applied in order:
+    """A pipeline from a configuration (config.yaml, an overlay of it, or such a dict); stage classes
+    only declare names and types. Overrides (the configuration's ``overrides`` first, then the
+    call's), applied in order:
       step.param=value        change a parameter of one step (YAML-parsed value)
       step.use=other_stage    swap the stage (its values come from the params table)
       step.after=other        move a step (also step.before=other)

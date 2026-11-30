@@ -106,21 +106,26 @@ Options:
   --estimate         estimated runtime for the input, from earlier runs on this machine, and exit
 ```
 
-### Presets and stages
+### Configuration, experiments, stages
 
-Everything except code lives in one hierarchical file, `config.yaml`: per stage its parameters
-(value, meaning, search space), resources (GPU/CPU) and seed; the step order; the tuning setup
-(objective, data, groups) and the noise measurement. Stage classes (shims) hold code only. Tests are
-generated from the file, so a new stage or value is tested as soon as it is declared. Other presets
-inherit from it (`base: best`) and state only their differences. `--list` shows every stage, what it reads and writes, and its parameters;
-`--show-config` prints the effective value of every parameter and where it came from.
+- `config.yaml`: the effective configuration and its history. Per stage: every parameter (value,
+  meaning, search space), device, disk cache, seed; the step order; how stages run (`runner`: every
+  stage in an isolated worker process, limits measured on the machine). Stage classes (shims, one file
+  per stage in `src/pipeline/stages/`) hold code only; tests are generated from the config.
+- `experiments.yaml`: how we measure and what we ask. Songs are chosen automatically (seeded split by
+  artist group, stratified by edition; the test split is protected), the objective, and declared
+  experiments: `python src/cli.py exp --list`, `python src/cli.py exp noise`. Every chart and metric
+  goes to a Parquet results store (`results/`); nothing is computed twice.
+- `presets/`: small overlays of the configuration (`base: best`) that state only their differences.
 
 | preset | what it is |
 |---|---|
-| `best` | best known configuration: htdemucs_ft, Whisper large-v3-turbo, LRCLIB lyrics correction, RMVPE pitch, GAME note segmentation, edge snapping, timing calibration, planned line breaks |
-| `cpu_fullsong` | like best with lighter models (htdemucs, Whisper medium) for CPU-only machines |
+| `best` | `config.yaml`: htdemucs_ft, Whisper large-v3-turbo, RMVPE pitch, GAME note segmentation, edge snapping, timing calibration, planned line breaks |
+| `cpu_fullsong` | lighter models (htdemucs, Whisper medium) for CPU-only machines |
 | `repitch` | keep a chart's syllables and timing, detect only the pitches |
-| `bench`, `oracle_lyrics` | evaluation presets (see `eval/`) |
+
+`--list` shows every stage, what it reads and writes, and its parameters; `--show-config` prints the
+effective value of every parameter and where it came from.
 
 Examples:
 
