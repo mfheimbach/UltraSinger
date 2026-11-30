@@ -127,3 +127,20 @@ def test_burned_songs_can_be_left_out_of_a_selection(monkeypatch, tmp_path):
     hold = S.songs(plan, {"split": "holdout", "burned": "exclude"})
     assert hold and not any(s.name in burned for s in hold)
 
+
+
+def test_one_run_at_a_time_and_a_dead_runs_lock_is_taken_over(tmp_path):
+    import json
+    import pytest
+    from evaluation import jobs
+    with jobs.lock(str(tmp_path), ["exp", "noise"]):
+        held = json.loads((tmp_path / "run.lock").read_text())
+        assert held["command"] == ["exp", "noise"]
+    assert not (tmp_path / "run.lock").exists()
+    (tmp_path / "run.lock").write_text(json.dumps({"pid": 1, "command": ["tune"], "started": "x"}))
+    with pytest.raises(SystemExit, match="another run is active"):      # pid 1 is alive
+        with jobs.lock(str(tmp_path), ["exp", "noise"]):
+            pass
+    (tmp_path / "run.lock").write_text(json.dumps({"pid": 2 ** 22 + 12345, "command": ["tune"], "started": "x"}))
+    with jobs.lock(str(tmp_path), ["exp", "noise"]):                   # dead pid: taken over
+        pass

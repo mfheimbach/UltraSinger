@@ -118,11 +118,12 @@ class _ConsoleFormatter(logging.Formatter):
         elif record.levelno >= logging.WARNING:
             msg = f"{record.levelname.lower()}: {msg}"
         stamp = time.strftime("%H:%M:%S", time.localtime(record.created))
-        return f"{stamp} {ULTRASINGER_HEAD} {msg}"
+        head = ULTRASINGER_HEAD if sys.stderr.isatty() else "[UltraSinger]"     # no colour codes in log files
+        return f"{stamp} {head} {msg}"
 
 
 class _JsonFormatter(logging.Formatter):
-    FIELDS = ("stage", "event", "seconds", "peak_rss_mb", "cache_key")
+    FIELDS = ("stage", "event", "seconds", "compute_seconds", "peak_rss_mb", "cache_key")
 
     def format(self, record):
         out = {"t": round(record.created, 3), "level": record.levelname, "logger": record.name,

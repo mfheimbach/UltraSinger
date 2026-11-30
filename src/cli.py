@@ -9,6 +9,7 @@
   us tune --list | --groups "a,b" | --changed     tuning (nothing by default)
   us adopt results/tuning/<time>/candidate.yaml   write a tuning result into config.yaml
   us check [--soak 12]                   tests, configuration, and a soak run (memory stays flat)
+  us exp|tune|check ... --detach         run in the background (one run at a time; rerun = resume)
   us cache --older-than-hours 48 [--delete]      clean the evaluation stage cache
 
 Values live in config.yaml (presets/ hold overlays); experiments in experiments.yaml.
@@ -107,6 +108,9 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--soak", type=int, default=0, metavar="N", help="also compute N songs fresh and watch memory")
     c.add_argument("--plan", default=PLAN)
     c.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    for p in (x, t, c):
+        p.add_argument("--detach", action="store_true",
+                       help="run in the background, log to results/runs/; rerun the same command to resume")
     return ap
 
 
@@ -156,6 +160,7 @@ def cmd_run(a) -> int:
 
 
 def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
     a = parser().parse_args(argv)
     from pipeline import log as plog
     plog.setup(verbose=not getattr(a, "quiet", False), debug=getattr(a, "debug", False))
@@ -193,8 +198,19 @@ def main(argv=None) -> int:
         print(f"{'total':28s} {total:7.1f}s  for {secs:.0f} s of audio")
         return 0
 
-    from evaluation import plan as plan_mod
+    from evaluation import jobs, plan as plan_mod
     plan = plan_mod.load(a.plan, getattr(a, "config", None))
+    listing = getattr(a, "list", False) or (a.cmd == "exp" and not a.name)
+    long_run = a.cmd in ("exp", "tune") and not listing or (a.cmd == "check" and a.soak)
+    if getattr(a, "detach", False) and not listing:
+        return jobs.detach(plan["evaluation"]["results"], argv)
+    if long_run:
+        with jobs.lock(plan["evaluation"]["results"], argv):
+            return _evaluation(a, plan)
+    return _evaluation(a, plan)
+
+
+def _evaluation(a, plan) -> int:
     if a.cmd == "exp":
         if a.list or not a.name:
             for n, spec in plan["experiments"].items():
