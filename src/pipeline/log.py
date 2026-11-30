@@ -230,13 +230,18 @@ def stage_scope(stage_id: str, cache_key: str | None, verbose: bool, capture: bo
     t0 = time.time()
     logger.info(f"{stage_id} ...", extra={"stage": stage_id, "event": "start", "cache_key": cache_key})
     capture = contextlib.nullcontext() if _state["debug"] or not capture else _capture_fds(get(f"stage.{stage_id}.output"))
+    info: dict = {}               # the caller may set info["compute"]: the stage's own seconds
     try:
         with capture:
-            yield logger
+            yield info
     except Exception:
         logger.exception(f"{stage_id} failed", extra={"stage": stage_id, "event": "failed",
                                                       "seconds": round(time.time() - t0, 2)})
         raise
-    logger.info(f"{stage_id}: {time.time() - t0:.1f}s",
-                extra={"stage": stage_id, "event": "done", "seconds": round(time.time() - t0, 2),
+    wall = time.time() - t0
+    compute = info.get("compute")
+    shown = f"{compute:.1f}s ({wall:.1f}s with dispatch and queueing)" if compute is not None and wall - compute > 0.5 \
+        else f"{wall:.1f}s"
+    logger.info(f"{stage_id}: {shown}",
+                extra={"stage": stage_id, "event": "done", "seconds": round(wall, 2), "compute_seconds": compute,
                        "peak_rss_mb": peak_rss_mb(), "cache_key": cache_key})

@@ -492,9 +492,14 @@ class Pipeline:
                 from pipeline.log import peak_rss_mb
                 t0 = time.time()
                 from pipeline import workers
-                with stage_scope(st.id, key, ctx.verbose, capture=not workers.isolated(st, ctx, self.runner)):
+                with stage_scope(st.id, key, ctx.verbose, capture=not workers.isolated(st, ctx, self.runner)) as info:
                     result = workers.run(st, ctx, args, self.runner)
-                meta = {"created": time.strftime("%Y-%m-%d %H:%M:%S"), "seconds": round(time.time() - t0, 2),
+                    info["compute"] = workers.last_compute_seconds()
+                wall = time.time() - t0
+                compute = workers.last_compute_seconds()
+                meta = {"created": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "seconds": round(compute if compute is not None else wall, 2),   # the stage's own work
+                        "wall_seconds": round(wall, 2),                                    # + dispatch, queueing
                         "peak_rss_mb": peak_rss_mb(), "device": ctx.device, "cpus": os.cpu_count(),
                         "audio_seconds": ctx.extra.get("audio_seconds")}
                 runtimes.record({"stage": st.name, "step": st.id, "params": dataclasses.asdict(st.params),
@@ -559,6 +564,9 @@ def _code_changed(pkl_path: str, current: dict[str, str]) -> list[str]:
     return sorted(k for k in set(then) | set(current) if then.get(k) != current.get(k))
 
 
+LINEAGE_KEEP = 20     # distinct histories kept per cache entry (the sidecar is read on every stage call)
+
+
 def _record_lineage(pkl_path: str, chain: list, preset: str) -> None:
     """Sidecar <cache>.lineage.json: every step order + settings that produced this cache entry.
     The cache key stays content-based (same inputs + params = reuse, whatever the order);
@@ -576,6 +584,7 @@ def _record_lineage(pkl_path: str, chain: list, preset: str) -> None:
         return
     entries.append({"preset": preset, "order": order, "chain": chain,
                     "created": time.strftime("%Y-%m-%d %H:%M:%S")})
+    entries = entries[-LINEAGE_KEEP:]
     tmp = f"{side}.tmp{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(entries, f, indent=1, default=str)

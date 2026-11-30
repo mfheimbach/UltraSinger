@@ -64,11 +64,22 @@ def isolated(st, ctx, runner: dict | None) -> bool:
     return runner["isolate"] == "gpu" and gpu
 
 
+_LAST = threading.local()      # compute seconds of this thread's last stage call (without dispatch/queueing)
+
+
+def last_compute_seconds() -> float | None:
+    return getattr(_LAST, "seconds", None)
+
+
 def run(st, ctx, args: dict, runner: dict | None) -> dict:
     """Run one stage call: in a worker when the config isolates it, else here."""
+    _LAST.seconds = None
     if not isolated(st, ctx, runner):
         from pipeline.core import run_stage_here
-        return run_stage_here(st, ctx, args)
+        t0 = time.perf_counter()
+        out = run_stage_here(st, ctx, args)
+        _LAST.seconds = time.perf_counter() - t0
+        return out
     return _runner(runner).call(st, ctx, args)
 
 
@@ -107,11 +118,12 @@ def _serve(conn, gpu: bool, verbose: bool) -> None:
         try:
             import contextlib
             cap = contextlib.nullcontext() if plog._state["debug"] else plog._capture_fds(plog.get(f"stage.{st.id}.output"))
+            t0 = time.perf_counter()
             with cap:
                 res = run_stage_here(st, ctx, args)
-            conn.send(("ok", res, _rss_mb()))
+            conn.send(("ok", res, _rss_mb(), time.perf_counter() - t0))
         except BaseException:  # noqa: BLE001  (reported to the runner, which raises it)
-            conn.send(("err", traceback.format_exc(), _rss_mb()))
+            conn.send(("err", traceback.format_exc(), _rss_mb(), None))
 
 
 # ----------------------------------------------------------------------------- runner side
@@ -133,7 +145,7 @@ class Worker:
             self.stop(kill=True)
             raise StageTimeout(f"{st.id}: no result after {timeout:.0f} s (worker killed)")
         try:
-            status, payload, rss = self.conn.recv()
+            status, payload, rss, _LAST.seconds = self.conn.recv()
         except (EOFError, ConnectionResetError, OSError):
             self.proc.join(5)
             code = self.proc.exitcode

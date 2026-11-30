@@ -30,12 +30,68 @@ def record(entry: dict) -> None:
         pass  # runtime records are a convenience, never a reason to fail a run
 
 
-def load() -> list[dict]:
+KEEP = 50                       # records per (stage, device, parameters) used by the fit; older ones go
+COMPACT_BYTES = 32 * 2**20      # the log is compacted to the last KEEP per key above this size
+_MEM: dict = {"path": None, "offset": 0, "by": {}}   # (stage, device) -> [(params json, audio s, seconds)]
+
+
+def _key_params(r: dict) -> str:
+    return json.dumps(r.get("params"), sort_keys=True, default=str)
+
+
+def _refresh() -> dict:
+    """The records by (stage, device), read once per process and then only the lines appended since
+    (every stage call asks for an estimate; re-reading the whole log each time cost seconds)."""
+    path = log_path()
     try:
-        with open(log_path(), encoding="utf-8") as f:
-            return [json.loads(line) for line in f if line.strip()]
-    except (OSError, ValueError):
-        return []
+        size = os.path.getsize(path)
+    except OSError:
+        return {}
+    if _MEM["path"] != path or size < _MEM["offset"]:          # other log, or compacted meanwhile
+        _MEM.update(path=path, offset=0, by={})
+    if size > COMPACT_BYTES and _MEM["offset"] == 0:
+        compact()
+        size = os.path.getsize(path)
+    if size > _MEM["offset"]:
+        with open(path, encoding="utf-8") as f:
+            f.seek(_MEM["offset"])
+            chunk = f.read()
+        end = chunk.rfind("\n") + 1                           # a line being written stays for later
+        for line in chunk[:end].splitlines():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if r.get("audio_seconds") and r.get("seconds") is not None:
+                _MEM["by"].setdefault((r.get("stage"), r.get("device")), []).append(
+                    (_key_params(r), float(r["audio_seconds"]), float(r["seconds"])))
+        _MEM["offset"] += len(chunk[:end].encode("utf-8"))
+    return _MEM["by"]
+
+
+def compact() -> None:
+    """Keep the last KEEP records per (stage, device, parameters): all the fit ever uses."""
+    path = log_path()
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.readlines()
+    except OSError:
+        return
+    keep, seen = [], {}
+    for line in reversed(lines):
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        k = (r.get("stage"), r.get("device"), _key_params(r))
+        if seen.get(k, 0) < KEEP:
+            seen[k] = seen.get(k, 0) + 1
+            keep.append(line if line.endswith("\n") else line + "\n")
+    tmp = f"{path}.tmp{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.writelines(reversed(keep))
+    os.replace(tmp, path)
+    _MEM.update(path=path, offset=0, by={})
 
 
 def audio_seconds(path) -> float | None:
@@ -65,20 +121,18 @@ def _fit(points: list[tuple[float, float]]) -> tuple[float, float]:
     return a, max(b, 0.0)
 
 
-def estimate(stages, seconds: float, device: str = "cpu", records: list[dict] | None = None):
+def estimate(stages, seconds: float, device: str = "cpu"):
     """Per stage (id, estimated seconds or None, number of records used) and the total."""
-    records = load() if records is None else records
+    by = _refresh()
     rows, total = [], 0.0
     for st in stages:
+        recs = by.get((st.name, device), [])
         params = json.dumps(_params(st), sort_keys=True, default=str)
-        same = [r for r in records if r.get("stage") == st.name and r.get("device") == device
-                and r.get("audio_seconds") and json.dumps(r.get("params"), sort_keys=True, default=str) == params]
-        pool = same or [r for r in records if r.get("stage") == st.name and r.get("device") == device
-                        and r.get("audio_seconds")]
+        pool = [r for r in recs if r[0] == params] or recs
         if not pool:
             rows.append((st.id, None, 0))
             continue
-        a, b = _fit([(r["audio_seconds"], r["seconds"]) for r in pool[-50:]])
+        a, b = _fit([(x, y) for _, x, y in pool[-KEEP:]])
         est = a + b * seconds
         rows.append((st.id, est, len(pool)))
         total += est

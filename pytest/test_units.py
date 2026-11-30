@@ -232,3 +232,26 @@ def test_con_metrics_octave_folded_and_offset_strict():
     assert metrics.con_metrics(gt, song([(0, 1, 72), (1.2, 2, 62), (2.5, 3, 64)]))["conpoff_f1"] == 1.0  # octave
     m = metrics.con_metrics(gt, song([(0, 1.4, 60), (1.2, 2.5, 62), (2.5, 3.6, 64)]))                    # overstretched
     assert m["conp_f1"] == 1.0 and m["conpoff_f1"] == 0.0
+
+
+def test_runtime_log_is_read_once_then_incrementally_and_compacted(tmp_path, monkeypatch):
+    """Every stage call asks for an estimate: the log must not be re-read whole each time."""
+    from dataclasses import dataclass
+    from types import SimpleNamespace
+    from pipeline import runtimes
+    log = tmp_path / "rt.jsonl"
+    monkeypatch.setenv("ULTRASINGER_RUNTIME_LOG", str(log))
+    runtimes._MEM.update(path=None, offset=0, by={})
+
+    @dataclass
+    class P:
+        a: int = 1
+    st = SimpleNamespace(name="x", id="x", params=P())
+    for i in range(120):
+        runtimes.record({"stage": "x", "params": {"a": 1}, "device": "cpu", "audio_seconds": 100, "seconds": 2.0})
+    assert runtimes.estimate([st], 100, "cpu")[0][0][1:] == (2.0, 120)
+    runtimes.record({"stage": "x", "params": {"a": 1}, "device": "cpu", "audio_seconds": 100, "seconds": 2.0})
+    assert runtimes.estimate([st], 100, "cpu")[0][0][2] == 121          # appended line picked up
+    runtimes.compact()
+    assert sum(1 for _ in open(log)) == runtimes.KEEP                   # only what the fit uses
+    assert runtimes.estimate([st], 100, "cpu")[0][0][1] == 2.0
