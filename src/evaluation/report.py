@@ -81,6 +81,36 @@ def paired(w: pd.DataFrame, reference: str, metrics: list[str], boot: int, seed:
     return "\n".join(lines)
 
 
+def by_group(w: pd.DataFrame, group: dict[str, str], title: str, reference: str | None, boot: int, seed: int,
+             metric: str = "objective") -> str:
+    """One metric per subgroup of songs (language, edition): the mean per configuration, or with a
+    reference the paired difference to it with a bootstrap 95% CI. Biases often hide in subgroups."""
+    rng = np.random.default_rng(seed)
+    w = w.assign(_g=w["song"].map(group).fillna("?"))
+    labels = list(w["label"].unique())
+    others = [lb for lb in labels if lb != reference] if reference else labels
+    head = [f"{reference} (mean)"] if reference else []
+    lines = [f"{metric} by {title}" + (f": paired difference to {reference} [bootstrap 95% CI]" if reference else ""),
+             "", f"| {title} | songs | " + " | ".join(head + others) + " |", "|---|---|" + "---|" * (len(head) + len(others))]
+    for g, sub in sorted(w.groupby("_g"), key=lambda kv: (-kv[1]["song"].nunique(), kv[0])):
+        cells = []
+        if reference:
+            ref = sub[sub["label"] == reference].set_index("song")[metric]
+            cells.append(f"{ref.mean():.4f}")
+            for lb in others:
+                cur = sub[sub["label"] == lb].set_index("song")[metric]
+                d = (cur - ref).dropna().to_numpy()
+                if d.size == 0:
+                    cells.append("-")
+                    continue
+                lo, hi = np.percentile(rng.choice(d, (boot, d.size)).mean(axis=1), [2.5, 97.5])
+                cells.append(f"{d.mean():+.4f} [{lo:+.4f}, {hi:+.4f}]")
+        else:
+            cells += [f"{sub[sub['label'] == lb][metric].mean():.4f}" for lb in others]
+        lines.append(f"| {g} | {sub['song'].nunique()} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
 def noise(w: pd.DataFrame, groups: dict[str, list[str]]) -> tuple[str, dict]:
     """groups: engine -> labels of its seed replicates. SD of the N-song mean = sqrt(mean per-song
     variance over seeds / N) (uses every song; the SD of the seed means is shown as a check)."""

@@ -87,6 +87,13 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
                 lines += ["## Noise", "", table, ""]
             else:
                 raise ValueError(f"unknown report {kind!r} (summary | paired | noise)")
+        ref = spec.get("reference") if "paired" in spec["report"] else None
+        language = {s.name: eng.gt(s).language or "?" for s in songs}
+        edition = {s.name: s.edition or "?" for s in songs}
+        for title, group in (("language", language), ("edition", edition)):
+            if len(set(group.values())) > 1:
+                lines += [f"## By {title}", "", report.by_group(wtab, group, title, ref, int(ev["bootstrap"]),
+                                                               int(ev["report_seed"])), ""]
     if failed:
         lines += ["## Failed jobs", ""] + [f"- {r.job.label} | {r.job.song.name}: "
                                           f"{error_summary(r.error)}" for r in failed] + [""]

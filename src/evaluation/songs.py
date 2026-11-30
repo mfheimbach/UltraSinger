@@ -24,6 +24,7 @@ LANGUAGE_STEPS = ("transcribe.whisper", "transcribe.qwen3", "words.align_text")
 class Song:
     name: str
     txt: str            # the reference chart
+    edition: str = ""   # the pool folder (collection) it comes from
 
     def gt_sha(self) -> str:
         with open(self.txt, "rb") as f:
@@ -100,7 +101,7 @@ def catalog(path: str) -> Catalog:
         edition = os.path.relpath(txt, pool).split(os.sep)[0]
         if name in (c.get("exclude") or {}):
             continue
-        (hard if name in (c.get("hard") or {}) else usable).append((Song(name, txt), edition))
+        (hard if name in (c.get("hard") or {}) else usable).append((Song(name, txt, edition), edition))
     return Catalog(tuple(usable), tuple(hard), frozenset(c.get("burned") or ()))
 
 

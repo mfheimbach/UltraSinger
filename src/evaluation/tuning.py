@@ -85,6 +85,30 @@ def _prefer(cfg: dict, key: str):
     return e.get("prefer") if isinstance(e, dict) else None
 
 
+def patience(t: dict, n_dims: int) -> int:
+    """TPE trials without a gain before a group stops: more dimensions, more patience."""
+    return max(int(t["patience"]), int(t.get("patience_per_dim", 0)) * n_dims)
+
+
+def stability(cand: list, pick: tuple, base_y: np.ndarray, songs: list, seed: int) -> str:
+    """Does the pick hold on subsets? Its gain and rank among all candidates in two random halves of
+    the songs, and the share of editions where it gains."""
+    rng = np.random.default_rng(seed)
+    idx = rng.permutation(len(base_y))
+    halves = [idx[: len(idx) // 2], idx[len(idx) // 2:]] if len(idx) >= 2 else [idx, idx]
+    parts = []
+    for h in halves:
+        means = [c[2][h].mean() for c in cand]
+        mine = pick[2][h].mean()
+        parts.append(f"{mine - base_y[h].mean():+.4f} (rank {1 + sum(m > mine for m in means)}/{len(cand)})")
+    diff = pick[2] - base_y
+    eds: dict[str, list] = {}
+    for s, d in zip(songs, diff):
+        eds.setdefault(getattr(s, "edition", "") or "?", []).append(d)
+    up = sum(np.mean(v) > 0 for v in eds.values())
+    return f"stability: song halves {parts[0]} / {parts[1]}; gains in {up} of {len(eds)} editions"
+
+
 def overrides(point: dict, dims: list[Dim]) -> list[str]:
     """step.param=value for the active dimensions of a point, parents first."""
     out = []
@@ -188,16 +212,13 @@ class Tuner:
         near = [c for c in cand if c[1] >= best[1] - thr]
         pick = max(near, key=lambda c: (sum(1 for d in dims if d.prefer is not None and c[0].get(d.key) == d.prefer), c[1]))
         gain = pick[1] - base_mean
-        diff = pick[2] - base_y
-        half = len(diff) // 2
-        halves = (diff[:half].mean(), diff[half:].mean()) if half else (gain, gain)
         adopted = overrides(pick[0], dims) if gain > thr else []
         self.lines += [f"noise SD {sd:.4f} ({src}); {len(cand)} candidates -> threshold {thr:.4f}",
                        f"base {base_mean:.4f}; best {best[1]:.4f} {overrides(best[0], dims)}; "
                        f"pick {pick[1]:.4f} {overrides(pick[0], dims)}",
-                       f"gain {gain:+.4f} (song halves {halves[0]:+.4f} / {halves[1]:+.4f}) -> "
-                       + (f"**adopted** {adopted}" if adopted else "not adopted"), ""]
-        self.progress("\n".join(self.lines[-4:]))
+                       f"gain {gain:+.4f} -> " + (f"**adopted** {adopted}" if adopted else "not adopted"),
+                       stability(cand, pick, base_y, self.songs, int(self.t["seed"])), ""]
+        self.progress("\n".join(self.lines[-5:]))
         self.base += adopted
         return {"name": g["name"], "adopted": adopted, "gain": gain, "threshold": thr}
 
@@ -223,7 +244,7 @@ class Tuner:
             cand.append((point, m, y))
             since = 0 if m > best + float(self.t["min_gain"]) else since + 1
             best = max(best, m)
-            if since >= int(self.t["patience"]):
+            if since >= patience(self.t, len(dims)):
                 break
         surf = _surface_optimum(cand, dims)
         if surf is not None:

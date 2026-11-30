@@ -82,3 +82,15 @@ def test_holdout_and_test_are_for_decisions_only():
     for split in ("holdout", "test"):
         with pytest.raises(PermissionError):
             songs(PLAN, {"split": split})
+
+
+def test_stability_reports_halves_and_editions():
+    import numpy as np
+    from types import SimpleNamespace as S
+    songs = [S(name=f"s{i}", edition="A" if i < 4 else "B") for i in range(8)]
+    base = np.zeros(8)
+    good = ({"x": 1}, 0.1, np.full(8, 0.1))
+    bad = ({"x": 0}, 0.0, np.zeros(8))
+    text = tuning.stability([bad, good], good, base, songs, 0)
+    assert "rank 1/2" in text and "gains in 2 of 2 editions" in text
+    assert tuning.patience({"patience": 20, "patience_per_dim": 8}, 4) == 32

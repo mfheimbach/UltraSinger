@@ -21,18 +21,19 @@ checks:
 experiments:              # us exp <name>
   noise:                  # SD of the mean objective when a random stage's seed is re-rolled
     songs: {split: train, n: 50}
-    replicates: {engines: [segment.game, separate], seeds: [0, 1, 2]}
+    replicates: {engines: [segment.game, separate], seeds: [0, 1, 2, 3, 4]}
     report: [noise]
 tuning:                   # us tune --groups "a,b" | --changed   (nothing by default)
   songs: {split: train, n: 50}   # one fixed, stratified subset: every group is searched on it
   holdout: {split: holdout, burned: exclude}   # scores the final combination once; adopt burns these songs
-  noise_seeds: [0, 1, 2]         # seed replicates of the group's random stage (noise SD)
+  noise_seeds: [0, 1, 2, 3, 4]   # seed replicates of the group's random stage (noise SD)
   min_gain: 0.001                # absolute floor of the adoption threshold
   effect_probe: true             # drop dimensions that change no chart ...
   probe_songs: 3                 # ... on this many songs
   sampler: auto                  # grid when everything is a list and fits the budget, else TPE
   trials: 50                     # per group unless the group sets its own
-  patience: 20                   # TPE stops after this many trials without a gain > min_gain
+  patience: 20                   # TPE stops after this many trials without a gain > min_gain ...
+  patience_per_dim: 8            # ... or this many per searched dimension, whichever is more
   seed: 0
   groups:
   - name: separation model

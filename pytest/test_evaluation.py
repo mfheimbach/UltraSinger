@@ -152,3 +152,13 @@ def test_error_summary_finds_the_inner_exception_of_a_worker_traceback():
             "Traceback (most recent call last):\n  File y\ntorch.OutOfMemoryError: CUDA out of memory\n\n")
     assert error_summary(text) == "torch.OutOfMemoryError: CUDA out of memory"
     assert error_summary("") == "(no message)"
+
+
+def test_report_by_group_shows_paired_differences_per_subgroup():
+    import pandas as pd
+    from evaluation import report
+    w = pd.DataFrame([{"song": s, "label": lb, "objective": v} for s, lb, v in
+                      [("a", "ref", 0.5), ("a", "new", 0.6), ("b", "ref", 0.4), ("b", "new", 0.4),
+                       ("c", "ref", 0.3), ("c", "new", 0.2)]])
+    text = report.by_group(w, {"a": "German", "b": "German", "c": "English"}, "language", "ref", 200, 0)
+    assert "| German | 2 | 0.4500 | +0.0500" in text and "| English | 1 | 0.3000 | -0.1000" in text
