@@ -30,46 +30,14 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-import metrics  # noqa: E402
-import usdx  # noqa: E402
+from evaluation import metrics  # noqa: E402
+from evaluation import usdx  # noqa: E402
+from evaluation.songs import discover, slug  # noqa: E402,F401
 
 HEADLINE = {
     "full": ["usdx_medium", "usdx_hard", "pitch_mae", "chroma_acc", "voicing_f1", "onset_f1_100ms", "note_count_ratio", "wer", "best_offset_ms", "pitch_shift"],
     "repitch": ["note_chroma_acc", "note_pitch_mae", "note_chroma_acc_pm1", "note_chroma_acc_dur", "octave_errors", "transpose"],
 }
-
-
-def slug(name: str) -> str:
-    return re.sub(r"[^\w\-. ]", "_", name).strip()
-
-
-def _song_folders(root: str):
-    """Every folder below root that holds an UltraStar txt (USDB Syncer may nest by artist)."""
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=True):  # split sets are symlinks
-        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
-        if any(f.lower().endswith(".txt") for f in filenames) and usdx.find_song_txt(dirpath):
-            yield dirpath
-
-
-def discover(songs_dir: str, only: list[str] | None, exclude: list[str] | None = None) -> list[tuple[str, str]]:
-    out = []
-    songs_dir = os.path.abspath(songs_dir)
-    for folder in _song_folders(songs_dir):
-        name = os.path.basename(folder)
-        if only and not any(o.lower() in name.lower() for o in only):
-            continue
-        if exclude and any(x.lower() in name.lower() for x in exclude):
-            continue
-        txt = usdx.find_song_txt(folder)
-        song = usdx.read(txt)
-        audio = song.audio_path()
-        if not audio or not os.path.exists(audio):
-            print(f"skip {name}: audio missing ({audio})")
-            continue
-        if song.is_duet:
-            print(f"note {name}: duet, only P1 is scored")
-        out.append((name, txt))
-    return out
 
 
 def run_one(mode, name, txt, run_dir, cache_dir, overrides, timeout, extra=(), preset="best") -> tuple[bool, float]:

@@ -23,7 +23,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-import usdx  # noqa: E402
+from evaluation import usdx  # noqa: E402
 from run_eval import discover  # noqa: E402
 
 DROP_TAGS = {"VIDEO", "VIDEOGAP", "START", "END", "PREVIEWSTART", "MEDLEYSTARTBEAT", "MEDLEYENDBEAT",

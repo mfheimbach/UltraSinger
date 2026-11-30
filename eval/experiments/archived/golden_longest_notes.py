@@ -1,5 +1,5 @@
 import sys,os,glob; sys.path.insert(0,'/home/claude/ultrasinger/eval'); import numpy as np, usdx
-from metrics import _grid,_rasterize
+from evaluation.metrics import _grid,_rasterize
 U="/home/claude/ultrasinger"
 key=lambda s:"".join(c for c in s if c.isalnum())[:12]
 def gold_frames(song,t):

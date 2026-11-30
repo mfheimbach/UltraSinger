@@ -155,6 +155,13 @@ def setup(verbose: bool = True, debug: bool = False) -> None:
     _state["configured"], _state["console"] = True, stream
 
 
+def console(msg: str) -> None:
+    """A line straight to the console (progress); visible while stages capture stdout."""
+    stream = _state.get("console") or sys.__stdout__
+    stream.write(msg + "\n")
+    stream.flush()
+
+
 @contextlib.contextmanager
 def run_logging(path: str, verbose: bool = True, debug: bool = False):
     """Write every record of this run (ours and third-party) to a JSONL file."""

@@ -1,0 +1,195 @@
+"""The experiment engine: songs x configurations -> charts -> every metric, in the results store.
+
+    eng = Engine(cfg, device="cuda")
+    res = eng.evaluate([Job(song, "tuned", []), Job(song, "no snapping", ["notes.snap_edges.enabled=false"])])
+
+A job is one song under one configuration (the config plus overrides). The engine
+  - skips what the store already has (same song and reference chart, same resolved pipeline and device,
+    same metrics code), and re-scores stored charts when only the metrics changed;
+  - runs the rest through the pipeline: stages the config caches (stages.<s>.cache) are shared between
+    jobs through the disk cache, so configurations that differ late only rerun their tail;
+  - drives several songs at once (threads; one song's configurations in order, so shared stages are
+    computed once; the stages run in the runner's workers, so parallelism and memory limits are the
+    runner's: config runner);
+  - never stops on a failed job: it is reported with its error, the rest goes on.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import threading
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+
+from evaluation import metrics, usdx
+from evaluation.songs import LANGUAGE_STEPS, Song, language_code, slug
+from evaluation.store import Store
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def metrics_version() -> str:
+    """Content hash of the metric code: stored metrics of another version are recomputed from the charts."""
+    h = hashlib.sha1()
+    for f in ("metrics.py", "usdx.py"):
+        with open(os.path.join(HERE, f), "rb") as fh:
+            h.update(fh.read())
+    return h.hexdigest()[:12]
+
+
+def chart_metrics(gt, chart_path_or_text: str) -> dict:
+    """Every metric of a chart against the reference, plus derived ones (time_ratio: our sung time over
+    the chart's, = voicing recall / precision)."""
+    if os.path.exists(chart_path_or_text):
+        pred = usdx.read(chart_path_or_text)
+    else:
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
+            f.write(chart_path_or_text)
+        try:
+            pred = usdx.read(f.name)
+        finally:
+            os.unlink(f.name)
+    m = dict(metrics.evaluate(gt, pred))
+    r, p = m.get("voicing_recall"), m.get("voicing_precision")
+    m["time_ratio"] = r / p if r is not None and p else float("nan")
+    return {k: v for k, v in m.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+
+
+@dataclass
+class Job:
+    song: Song
+    label: str
+    overrides: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Result:
+    job: Job
+    key: str | None
+    values: dict | None
+    status: str          # stored | rescored | computed | failed
+    error: str | None = None
+    seconds: float = 0.0
+
+
+class Engine:
+    def __init__(self, cfg: dict, device: str = "cpu", verbose: bool = False, progress=None):
+        import pipeline.stages  # noqa: F401  (registers the stages)
+        self.cfg = cfg
+        self.device = device
+        self.verbose = verbose
+        from pipeline.log import console
+        self.progress = progress or console
+        ev = cfg["evaluation"]
+        self.store = Store(ev["results"], int(ev["flush_every"]))
+        self.work = os.path.abspath(ev["work"])
+        self.mversion = metrics_version()
+        self._gt: dict = {}
+        self._gt_lock = threading.Lock()
+
+    # --- configuration
+    def pipeline(self, song: Song, overrides: list[str]):
+        from pipeline.core import load_preset
+        ov = list(self.cfg["evaluation"]["overrides"]) + list(overrides)
+        if self.cfg["evaluation"]["gt_language"]:
+            p0 = load_preset(self.cfg, ov)
+            ids = {st.id for st in p0.stages}
+            code = language_code(self.gt(song).language)
+            ov = [f"{s}.language={code}" for s in LANGUAGE_STEPS if s in ids] + ov
+        return load_preset(self.cfg, ov)
+
+    def key(self, p) -> str:
+        """What produced a chart: every step's stage, version, values and code, plus the device."""
+        from pipeline.core import code_fingerprint
+        parts = [self.device] + [[st.id, st.name, st.version, dataclasses.asdict(st.params),
+                                  code_fingerprint(type(st), st.hash_modules)] for st in p.stages]
+        return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:20]
+
+    def gt(self, song: Song):
+        with self._gt_lock:
+            if song.txt not in self._gt:
+                self._gt[song.txt] = usdx.read(song.txt)
+            return self._gt[song.txt]
+
+    # --- running
+    def evaluate(self, jobs: list[Job]) -> list[Result]:
+        n = _threads(self.cfg)
+        results: list[Result] = []
+        t0, done = time.time(), 0
+        # one song's configurations run one after another (the first computes the shared stages, the
+        # rest reuse them from the disk cache); songs run in parallel, interleaved
+        locks = {j.song.name: threading.Lock() for j in jobs}
+        by_song: dict[str, list[Job]] = {}
+        for j in jobs:
+            by_song.setdefault(j.song.name, []).append(j)
+        rounds = max(len(v) for v in by_song.values()) if by_song else 0
+        ordered = [v[i] for i in range(rounds) for v in by_song.values() if i < len(v)]
+
+        def locked(job):
+            with locks[job.song.name]:
+                return self._one(job)
+        try:
+            with ThreadPoolExecutor(n) as ex:
+                futs = {ex.submit(locked, j): j for j in ordered}
+                for fut in as_completed(futs):
+                    res = fut.result()
+                    results.append(res)
+                    done += 1
+                    eta = (time.time() - t0) / done * (len(jobs) - done) / 60
+                    extra = f": {res.error.splitlines()[-1]}" if res.error else ""
+                    self.progress(f"  [{done}/{len(jobs)}] {res.status:9s} {res.job.label} | {res.job.song.name}"
+                                  f"  ({res.seconds:.0f} s; ETA {eta:.0f} min){extra}")
+        finally:
+            self.store.flush()
+        order = {id(j): i for i, j in enumerate(jobs)}
+        return sorted(results, key=lambda r: order[id(r.job)])
+
+    def _one(self, job: Job) -> Result:
+        t = time.time()
+        try:
+            p = self.pipeline(job.song, job.overrides)
+            key = self.key(p)
+            sha = job.song.gt_sha()
+            got = self.store.metric_values(job.song.name, sha, key, self.mversion)
+            if got is not None:
+                return Result(job, key, got, "stored", seconds=time.time() - t)
+            chart = self.store.chart(job.song.name, sha, key)
+            status = "rescored"
+            if chart is None:
+                chart = self._run(job.song, p)
+                status = "computed"
+            values = chart_metrics(self.gt(job.song), chart)
+            self.store.put(job.song.name, sha, key, job.label, json.dumps(job.overrides), self.device,
+                           chart, time.time() - t, self.mversion, values)
+            return Result(job, key, values, status, seconds=time.time() - t)
+        except Exception:  # noqa: BLE001  (one failed job never stops the others)
+            return Result(job, None, None, "failed", traceback.format_exc(), seconds=time.time() - t)
+
+    def _run(self, song: Song, p) -> str:
+        from pipeline.core import Context
+        from pipeline.run import media_from_filename
+        gt = self.gt(song)
+        out = tempfile.mkdtemp(prefix="engine_")
+        try:
+            ctx = Context(cache_dir=os.path.join(self.work, "cache", slug(song.name)), output_dir=out,
+                          device=self.device, basename=f"{gt.artist} - {gt.title}", verbose=self.verbose)
+            store = {"audio.mix": os.path.abspath(gt.audio_path()),
+                     "media": media_from_filename(gt.audio_path(), gt.artist, gt.title)}
+            res = p.run(ctx, store)
+            with open(res["file.txt"], encoding="utf-8") as f:
+                return f.read()
+        finally:
+            shutil.rmtree(out, ignore_errors=True)
+
+
+def _threads(cfg: dict) -> int:
+    """Songs driven at once: the CPU worker pool's size (the runner limits memory itself)."""
+    n = cfg["runner"]["cpu_workers"]
+    return max(1, (os.cpu_count() or 2) - 2) if n == "auto" else int(n)

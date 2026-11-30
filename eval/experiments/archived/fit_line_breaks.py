@@ -21,8 +21,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "src"))
 
-import usdx  # noqa: E402
-from metrics import line_metrics  # noqa: E402
+from evaluation import usdx  # noqa: E402
+from evaluation.metrics import line_metrics  # noqa: E402
 from modules.Midi.MidiSegment import MidiSegment  # noqa: E402
 from modules.Ultrastar import line_breaks as lb  # noqa: E402
 

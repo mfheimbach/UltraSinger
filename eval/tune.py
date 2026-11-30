@@ -67,8 +67,8 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-import metrics  # noqa: E402
-import usdx  # noqa: E402
+from evaluation import metrics  # noqa: E402
+from evaluation import usdx  # noqa: E402
 from run_eval import discover, slug  # noqa: E402
 from run_song import LANGUAGE_STEPS, language_code  # noqa: E402
 
@@ -437,7 +437,10 @@ class Evaluator:
     def pipeline(self, overrides: list[str], name: str) -> Pipeline:
         ov = self.base_overrides + list(overrides)
         p = load_preset(preset_path(self.base), ov)
-        return load_preset(preset_path(self.base), self.lang_overrides(name, {st.id for st in p.stages}) + ov)
+        p = load_preset(preset_path(self.base), self.lang_overrides(name, {st.id for st in p.stages}) + ov)
+        if p.runner:   # this tuner parallelises songs in its own CPU processes: only GPU stages in workers
+            p.runner = {**p.runner, "isolate": "gpu"}
+        return p
 
     def _ctx(self, name: str, no_cache: bool) -> Context:
         gt = self.gt[name]
@@ -697,11 +700,7 @@ def _coordinate(ev, songs, dims, expensive, cheap, tail_start, budget, stop=None
 NOISE_FILE = os.path.join(ROOT, "tune", "noise.yaml")
 
 
-def engine_key(stage) -> str:
-    """Stage name plus its model, e.g. separate[htdemucs_ft]: noise is a property of the engine."""
-    prm = vars(getattr(stage, "params", None) or object())
-    model = next((prm[k] for k in ("separator_model", "model", "model_dir") if prm.get(k)), None)
-    return f"{stage.name}[{os.path.basename(str(model).rstrip('/'))}]" if model else stage.name
+from evaluation.report import engine_key  # noqa: E402,F401  (noise is keyed by engine)
 
 
 def train_subset(spec: dict, names: list[str]) -> list[str]:

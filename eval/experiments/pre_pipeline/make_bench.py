@@ -22,7 +22,7 @@ import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import usdx  # noqa: E402
+from evaluation import usdx  # noqa: E402
 from make_clips import write_chart  # noqa: E402
 
 FEATURES = ["sung_share", "note_rate", "note_dur", "short_share", "pitch_std", "pitch_range", "pitch_mean",

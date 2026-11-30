@@ -25,7 +25,7 @@ EVAL = os.path.dirname(HERE)
 sys.path.insert(0, EVAL)
 sys.path.insert(0, os.path.join(os.path.dirname(EVAL), "src"))
 
-import usdx  # noqa: E402
+from evaluation import usdx  # noqa: E402
 
 SR = 16000
 
@@ -206,7 +206,7 @@ def features(store: dict) -> dict:
 
 def agreement(stores: dict[str, dict]) -> dict[str, dict]:
     """Per candidate: how well it agrees with the others of its group (pseudo-reference scores)."""
-    import metrics
+    from evaluation import metrics
     names = list(stores)
     out = {n: {} for n in names}
     for a in names:

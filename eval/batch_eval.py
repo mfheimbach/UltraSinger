@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "src"))
 sys.path.insert(0, HERE)
 
-import usdx  # noqa: E402
+from evaluation import usdx  # noqa: E402
 from run_eval import discover, score_one, slug, write_outputs  # noqa: E402
 from run_song import run_preset  # noqa: E402
 

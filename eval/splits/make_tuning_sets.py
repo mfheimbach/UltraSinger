@@ -27,7 +27,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "eval"))
-import usdx  # noqa: E402
+from evaluation import usdx  # noqa: E402
 from make_clips import write_chart  # noqa: E402
 
 SEED, SECONDS, MIN_SUNG, LEAD_IN, HOLDOUT_SHARE = 20261126, 30.0, 0.40, 0.5, 0.25

@@ -33,6 +33,7 @@ def test_config_names_only_registered_stages_and_valid_resources():
     for name, d in CFG["stages"].items():
         assert name in REGISTRY, f"config.yaml: unknown stage {name}"
         assert (d.get("resources") or {}).get("device", "cpu") in ("cpu", "gpu"), name
+        assert isinstance(d.get("cache"), bool), f"{name}: cache true|false missing"
         seed = config.chaos_param(CFG, name)
         assert seed is None or seed in (d.get("params") or {}), f"{name}: chaos seed {seed} is no parameter"
 
@@ -40,7 +41,8 @@ def test_config_names_only_registered_stages_and_valid_resources():
 def test_gpu_stages_run_isolated():
     p = load_preset(config.ROOT)
     for st in p.stages:
-        assert st.gpu_model == (config.resources(CFG)[st.name] == "gpu"), st.id
+        assert st.gpu_model == (config.resources(CFG)[st.name]["device"] == "gpu"), st.id
+        assert st.cache == CFG["stages"][st.name]["cache"], st.id
 
 
 @pytest.mark.parametrize("key,value,overrides", config.space_values(CFG),

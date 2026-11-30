@@ -22,7 +22,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-import usdx  # noqa: E402
+from evaluation import usdx  # noqa: E402
 from run_eval import discover, slug  # noqa: E402
 
 HOP = 0.01

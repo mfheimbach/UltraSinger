@@ -25,3 +25,4 @@ eval_work_*
 # private chart data (folder or symlink to it): never commit
 eval_singstar
 tune/out/
+results/

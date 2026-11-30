@@ -24,7 +24,7 @@ import unicodedata
 
 import numpy as np
 
-from usdx import Song
+from evaluation.usdx import Song
 
 HOP = 0.01
 BOUNDARY_TAU = 0.1   # s: boundary error at which a start/end counts as fully wrong (quadratic below)

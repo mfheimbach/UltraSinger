@@ -1,0 +1,89 @@
+"""Results store: every chart the engine produced and every metric of it, as Parquet (R: arrow).
+
+    results/charts/part-*.parquet   song, gt_sha, key, label, config (json), device, chart, seconds, created
+    results/metrics/part-*.parquet  song, gt_sha, key, metrics_version, metric, value
+
+`key` identifies what produced a chart: the resolved pipeline (every step's stage, version, values and
+code fingerprint) plus the device; the same key never needs computing twice. Metrics are keyed by the
+metrics code version too, so changed metrics are recomputed from the stored chart, not by rerunning the
+pipeline; a new objective is only a query. Writers append new part files (no rewrite, safe to interrupt).
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+import uuid
+
+import pandas as pd
+
+CHART_COLS = ["song", "gt_sha", "key", "label", "config", "device", "chart", "seconds", "created"]
+METRIC_COLS = ["song", "gt_sha", "key", "metrics_version", "metric", "value"]
+
+
+class Store:
+    def __init__(self, root: str, flush_every: int = 50):
+        self.root = os.path.abspath(root)
+        self.flush_every = flush_every
+        self._lock = threading.Lock()
+        self._new_charts: list[dict] = []
+        self._new_metrics: list[dict] = []
+        self.charts = self._read("charts", CHART_COLS)
+        self.metrics = self._read("metrics", METRIC_COLS)
+        self._chart_index = {(r.song, r.gt_sha, r.key): r.chart for r in self.charts.itertuples()}
+        self._metric_index: dict = {}
+        for r in self.metrics.itertuples():
+            self._metric_index.setdefault((r.song, r.gt_sha, r.key, r.metrics_version), {})[r.metric] = r.value
+
+    def _read(self, table: str, cols: list[str]) -> pd.DataFrame:
+        d = os.path.join(self.root, table)
+        files = sorted(f for f in os.listdir(d) if f.endswith(".parquet")) if os.path.isdir(d) else []
+        if not files:
+            return pd.DataFrame(columns=cols)
+        return pd.concat([pd.read_parquet(os.path.join(d, f)) for f in files], ignore_index=True)
+
+    def chart(self, song: str, gt_sha: str, key: str) -> str | None:
+        return self._chart_index.get((song, gt_sha, key))
+
+    def metric_values(self, song: str, gt_sha: str, key: str, version: str) -> dict | None:
+        return self._metric_index.get((song, gt_sha, key, version))
+
+    def put(self, song: str, gt_sha: str, key: str, label: str, config: str, device: str, chart: str | None,
+            seconds: float | None, version: str, values: dict) -> None:
+        with self._lock:
+            if chart is not None and (song, gt_sha, key) not in self._chart_index:
+                self._chart_index[(song, gt_sha, key)] = chart
+                self._new_charts.append({"song": song, "gt_sha": gt_sha, "key": key, "label": label,
+                                         "config": config, "device": device, "chart": chart,
+                                         "seconds": seconds, "created": time.strftime("%Y-%m-%d %H:%M:%S")})
+            mk = (song, gt_sha, key, version)
+            if mk not in self._metric_index:
+                self._metric_index[mk] = dict(values)
+                self._new_metrics += [{"song": song, "gt_sha": gt_sha, "key": key, "metrics_version": version,
+                                       "metric": m, "value": _num(v)} for m, v in values.items()]
+            if len(self._new_charts) >= self.flush_every or len(self._new_metrics) >= 40 * self.flush_every:
+                self._flush_locked()
+
+    def flush(self) -> None:
+        with self._lock:
+            self._flush_locked()
+
+    def _flush_locked(self) -> None:
+        for table, rows, cols in (("charts", self._new_charts, CHART_COLS), ("metrics", self._new_metrics, METRIC_COLS)):
+            if not rows:
+                continue
+            d = os.path.join(self.root, table)
+            os.makedirs(d, exist_ok=True)
+            path = os.path.join(d, f"part-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}.parquet")
+            tmp = path + ".tmp"
+            pd.DataFrame(rows, columns=cols).to_parquet(tmp, index=False)
+            os.replace(tmp, path)
+            rows.clear()
+
+
+def _num(v) -> float:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return float("nan")

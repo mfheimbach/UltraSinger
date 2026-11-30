@@ -2,7 +2,7 @@
 current-best performance per window. Writes /tmp/bench/windows.csv."""
 import sys,os,glob; sys.path.insert(0,'/home/claude/ultrasinger/eval')
 import numpy as np, pandas as pd, librosa, usdx
-from metrics import _grid,_rasterize,_chroma_dist
+from evaluation.metrics import _grid,_rasterize,_chroma_dist
 U="/home/claude/ultrasinger"
 WIN=20.0
 rows=[]

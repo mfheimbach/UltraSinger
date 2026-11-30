@@ -25,27 +25,10 @@ SRC = os.path.join(os.path.dirname(HERE), "src")
 sys.path.insert(0, SRC)
 sys.path.insert(0, HERE)
 
-import usdx  # noqa: E402
+from evaluation import usdx  # noqa: E402
 
-LANG_ALIASES = {"englisch": "en", "deutsch": "de", "german": "de", "english": "en", "spanisch": "es",
-                "französisch": "fr", "italienisch": "it", "niederländisch": "nl", "dutch": "nl",
-                "polnisch": "pl", "polish": "pl", "french": "fr", "italian": "it"}
-LANGUAGE_STEPS = ("transcribe.whisper", "transcribe.qwen3", "words.align_text")
+from evaluation.songs import LANG_ALIASES, LANGUAGE_STEPS, language_code  # noqa: E402,F401
 
-
-def language_code(name: str) -> str:
-    key = (name or "").strip().lower()
-    if "roman" in key:
-        return "en"  # romanized lyrics: Latin-alphabet aligner fits better than the native-script one
-    if key in LANG_ALIASES:
-        return LANG_ALIASES[key]
-    import langcodes
-    if not key:
-        raise ValueError("chart has no #LANGUAGE (needed with gt_language)")
-    try:
-        return langcodes.find(key).language
-    except LookupError:
-        raise ValueError(f"unknown chart language {name!r} (add it to LANG_ALIASES)") from None
 
 
 def run_preset(gt: "usdx.Song", out: str, cache: str, preset: str, overrides: list[str],

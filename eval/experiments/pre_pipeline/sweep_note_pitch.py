@@ -22,8 +22,8 @@ sys.path.insert(0, HERE)
 
 import librosa  # noqa: E402
 
-import metrics  # noqa: E402
-import usdx  # noqa: E402
+from evaluation import metrics  # noqa: E402
+from evaluation import usdx  # noqa: E402
 from run_eval import discover, slug  # noqa: E402
 from modules.Midi.midi_creator import NotePitchOptions, create_midi_notes_from_pitched_data  # noqa: E402
 from modules.Pitcher.pitched_data import PitchedData  # noqa: E402

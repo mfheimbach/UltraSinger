@@ -25,6 +25,7 @@ import json
 import os
 import pickle
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -283,7 +284,7 @@ class Pipeline:
     def __init__(self, steps: list[StepSpec], name: str = "pipeline", params: dict | None = None,
                  param_sources: dict | None = None, resources: dict | None = None, runner: dict | None = None):
         """params: the preset's table {stage name: {param: value}}; per-step values override it.
-        resources: {stage name: device} from the config; 'gpu' stages run isolated (gpu_model).
+        resources: {stage name: {device, cache}} from the config; 'gpu' stages run isolated (gpu_model).
         runner: worker settings (config runner, pipeline.workers); None: every stage runs here."""
         self.name = name
         self.runner = runner
@@ -297,7 +298,9 @@ class Pipeline:
             merged = {**self.params.get(s.use, {}), **s.params}
             st = REGISTRY[s.use](merged, s.inputs, s.outputs, id=s.id or s.use)
             if resources and s.use in resources:
-                st.gpu_model = resources[s.use] == "gpu"
+                st.gpu_model = resources[s.use]["device"] == "gpu"
+                if resources[s.use].get("cache") is not None:
+                    st.cache = bool(resources[s.use]["cache"])
             self.stages.append(st)
 
     def effective_config(self) -> list[dict]:
@@ -486,14 +489,14 @@ def _missing_files(result) -> list[str]:
 
 def _atomic_pickle(path: str, obj) -> None:
     """Write to a temp file and rename: a killed or parallel run never leaves a half-written cache."""
-    tmp = f"{path}.tmp{os.getpid()}"
+    tmp = f"{path}.tmp{os.getpid()}.{threading.get_ident()}"
     with open(tmp, "wb") as f:
         pickle.dump(obj, f)
     os.replace(tmp, path)
 
 
 def _atomic_json(path: str, obj) -> None:
-    tmp = f"{path}.tmp{os.getpid()}"
+    tmp = f"{path}.tmp{os.getpid()}.{threading.get_ident()}"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, indent=1)
     os.replace(tmp, path)

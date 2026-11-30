@@ -11,7 +11,7 @@ import worker_stages  # noqa: E402,F401
 from pipeline import workers  # noqa: E402
 from pipeline.core import Context, Pipeline, StepSpec, load_preset  # noqa: E402
 
-S = {"isolate": "all", "recycle_calls": 3, "memory_growth": 1.5, "gpu_share": 0.9,
+S = {"isolate": "all", "recycle_calls": 3, "memory_growth": 1.5, "gpu_share": 0.9, "cpu_workers": 1, "ram_share": 0.8,
      "timeout": {"factor": 20, "min_s": 1, "first_call_s": 2}}
 
 

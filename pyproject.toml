@@ -38,6 +38,7 @@ dependencies = [
     "torchaudio==2.8.0",
     "torchvision==0.23.0",
     "chardet<6.0.0",
+    "pyarrow>=26.0.1",
 ]
 
 [project.optional-dependencies]

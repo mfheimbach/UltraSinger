@@ -3,7 +3,7 @@ Needs the export_note_candidates patch from branch moe-experiment and runs with 
 Leave-one-song-out CV; prints GAME/RMVPE/SwiftF0 alone, 2-of-3 vote, oracle and learned selectors."""
 import sys, json, glob, os, numpy as np
 sys.path.insert(0,'eval')
-import usdx, run_eval
+from evaluation import usdx; import run_eval
 from sklearn.linear_model import LogisticRegression
 SHIFT = -0.07
 data = []  # per segment: song, dur, label, candidates dict

@@ -1,6 +1,7 @@
 name: best
 stages:
   separate:
+    cache: true
     resources: {device: gpu}
     chaos: {seed: seed}
     params:
@@ -21,6 +22,7 @@ stages:
         value: 2
         doc: audio-separator (MDXC) overlap
   prepare:
+    cache: true
     resources: {device: cpu}
     params:
       denoise:
@@ -43,12 +45,14 @@ stages:
         value: 50
         doc: shortest silence that is muted
   tempo:
+    cache: true
     resources: {device: cpu}
     params:
       scale:
         value: 1.0
         doc: multiply (BPM jitter for evaluation)
   key:
+    cache: true
     resources: {device: cpu}
     params:
       analysis_seconds:
@@ -56,6 +60,7 @@ stages:
         doc: audio from the start used for the key
         space: [20.0, 60.0, 120.0, 600.0]
   transcribe.whisper:
+    cache: true
     resources: {device: gpu}
     params:
       model: large-v3-turbo
@@ -67,6 +72,7 @@ stages:
       language: null
       keep_numbers: false
   transcribe.qwen3:
+    cache: true
     resources: {device: gpu}
     params:
       model: Qwen/Qwen3-ASR-1.7B
@@ -77,9 +83,11 @@ stages:
         value: 170.0
         doc: audio per alignment call (the aligner takes at most 180 s)
   words.align_text:
+    cache: true
     resources: {device: gpu}
     params: {language: null, align_model: null}
   words.place_untimed:
+    cache: true
     resources: {device: cpu}
     params:
       gap:
@@ -89,6 +97,7 @@ stages:
         value: 0.1
         doc: seconds
   lyrics.lrclib:
+    cache: true
     resources: {device: cpu}
     params:
       max_duration_diff:
@@ -98,6 +107,7 @@ stages:
         value: 3
         doc: lyrics versions kept for the correction step
   words.correct_lyrics:
+    cache: true
     resources: {device: cpu}
     params:
       min_match:
@@ -107,9 +117,11 @@ stages:
         value: 2.0
         doc: replacements longer/shorter than ratio x + 1 words keep the transcript
   words.strip_punctuation:
+    cache: false
     resources: {device: cpu}
     params: {}
   syllables.hyphenate:
+    cache: true
     resources: {device: cpu}
     params:
       enabled:
@@ -120,6 +132,7 @@ stages:
         doc: pyhyphen (downloads LibreOffice dicts; fr broken upstream) | pyphen (bundled)
         space: [pyhyphen, pyphen]
   syllables.silence_split:
+    cache: true
     resources: {device: cpu}
     params:
       silence_threshold_db:
@@ -132,15 +145,18 @@ stages:
         value: 0.1
         doc: pieces up to this long (s) are not kept on their own
   syllables.trim_overlaps:
+    cache: true
     resources: {device: cpu}
     params: {}
   syllables.from_chart:
+    cache: true
     resources: {device: cpu}
     params:
       language:
         value: null
         doc: 'default: from the chart''s #LANGUAGE'
   pitch.rmvpe:
+    cache: true
     resources: {device: gpu}
     params:
       decode_threshold:
@@ -148,9 +164,11 @@ stages:
         doc: frames with peak salience at or below this are unvoiced
         space: [0.01, 0.03, 0.1]
   pitch.swiftf0:
+    cache: true
     resources: {device: cpu}
     params: {fmin: 46.875, fmax: 2093.75, confidence_threshold: 0.9}
   segment.game:
+    cache: true
     resources: {device: gpu}
     chaos: {seed: seed}
     params:
@@ -176,6 +194,7 @@ stages:
         value: 45.0
         doc: longer chunks always run on CPU (GPU memory grows with length^2;
   segment.contour:
+    cache: true
     resources: {device: cpu}
     params:
       min_duration: 0.08
@@ -189,9 +208,11 @@ stages:
         value: 3
         doc: syllables with fewer voiced frames are not split
   segment.grid:
+    cache: true
     resources: {device: cpu}
     params: {}
   notes.from_pitch:
+    cache: false
     resources: {device: cpu}
     params:
       method:
@@ -219,9 +240,11 @@ stages:
         value: 4306.564201468162
         space: {low: 800.0, high: 20000.0, log: true}
   notes.game_pitch:
+    cache: false
     resources: {device: cpu}
     params: {}
   notes.quantize_key:
+    cache: false
     resources: {device: cpu}
     params:
       min_offset:
@@ -229,6 +252,7 @@ stages:
         doc: move a note only if its unrounded pitch is at least this far from the
         space: {low: 0.0, high: 0.5}
   notes.merge:
+    cache: false
     resources: {device: cpu}
     params:
       slides:
@@ -252,6 +276,7 @@ stages:
         value: true
         space: [true, false]
   notes.snap_edges:
+    cache: false
     resources: {device: cpu}
     params:
       max_shift:
@@ -271,6 +296,7 @@ stages:
         doc: shortest note after snapping
         space: {low: 0.02, high: 0.15}
   notes.calibrate:
+    cache: false
     resources: {device: cpu}
     params:
       offset:
@@ -284,6 +310,7 @@ stages:
         doc: shortest note (s); the next onset still wins
         space: {low: 0.0, high: 0.1}
   notes.line_breaks:
+    cache: false
     resources: {device: cpu}
     params:
       model:
@@ -343,12 +370,14 @@ stages:
         doc: words of context on each side of a chunk
         space: [15, 30, 60]
   notes.pause_breaks:
+    cache: false
     resources: {device: cpu}
     params:
       min_gaps:
         value: 5
         doc: with fewer gaps between notes every gap breaks
   write.ultrastar:
+    cache: false
     resources: {device: cpu}
     params:
       format_version: 1.2.0
@@ -358,9 +387,11 @@ stages:
         doc: the chart BPM is multiplied up to just below this (finer beat grid)
         space: [400.0, 800.0, 1600.0]
   write.midi:
+    cache: false
     resources: {device: cpu}
     params: {velocity: 100}
   write.conventions:
+    cache: false
     resources: {device: cpu}
     params:
       touching_notes: false
@@ -412,17 +443,37 @@ pipeline:
   - write.ultrastar
   - write.conventions
 runner:                   # stage workers (src/pipeline/workers.py): limits relative to measurements on this machine
-  isolate: gpu            # gpu: GPU stages on CUDA run in their own persistent worker; all: every stage; none
+  isolate: all            # all: every stage in a worker (GPU stages own one each, CPU stages share a pool); gpu: only GPU stages; none
   recycle_calls: 50       # a worker is replaced after this many calls ...
   memory_growth: 1.5      # ... or when its RAM / GPU memory exceeds this x its use after the first call
   gpu_share: 0.9          # GPU workers alive together use at most this share of the card
+  cpu_workers: auto       # CPU worker pool (any CPU stage): auto = CPU cores - 2 ...
+  ram_share: 0.8          # ... and no more than fit this share of the RAM at their measured size
   timeout: {factor: 20, min_s: 120, first_call_s: 3600}   # factor x this machine's estimate; without one: first_call_s
+evaluation:               # songs with reference charts, and where results go (src/evaluation)
+  sets:
+    train: eval_singstar/tune_train       # full songs of ~75% of the train artists
+    holdout: eval_singstar/tune_holdout   # the other ~25%, artist-disjoint
+    test: eval_singstar/test              # final confirmation only
+    bench: eval_singstar/bench            # 12 x 30 s windows (quick checks)
+    selection: eval_singstar/selection
+    hard: eval_singstar/hard
+  protected: [test]       # experiments refuse these sets unless --allow-protected
+  gt_language: true       # transcription language from the reference chart
+  overrides: [write.ultrastar.stems=false]   # scoring reads only the chart: no audio stems
+  results: results        # Parquet results store (charts + every metric)
+  work: eval_work_ng      # stage cache of evaluation runs
+  flush_every: 50         # charts per store part file
+  bootstrap: 2000         # resamples for report CIs
+  report_seed: 0
+  report_metrics: [conpoff_f1, conp_f1, con_f1, off_f1, line_f1, lyrics_acc, usdx_medium, usdx_medium_precision,
+                   voicing_recall, voicing_precision, time_ratio, note_count_ratio, onset_f1_50ms, best_offset_ms]
+checks:
+  soak: {songs: 3, max_gpu_growth_mb: 300, max_ram_growth_mb: 1000}   # songs computed fresh in a row; growth after song 1
 tuning:
   name: staged_singstar_v2
-  overrides: [write.ultrastar.stems=false]
-  data: {train: eval_singstar/tune_train, holdout: eval_singstar/tune_holdout, folds: 3, gt_language: true}
-  train_songs: 50
-  train_songs_seed: 0
+  songs: {train: {set: train, n: 50, seed: 0}, holdout: {set: holdout}}
+  folds: 3
   objective:
     sum: {conpoff_f1: 1.0, conp_f1: 0.5, line_f1: 0.25}
     multiply: {lyrics_acc: 0.5}
@@ -431,7 +482,6 @@ tuning:
   min_gain: 0.001
   fold_gate: true
   effect_probe: true
-  preflight: {soak_songs: 3, max_gpu_growth_mb: 300, max_ram_growth_mb: 1000}
   workers: auto
   sampler: auto
   trials: 50
@@ -478,6 +528,22 @@ tuning:
       notes.line_breaks.chars_sd, notes.line_breaks.chars_max, notes.line_breaks.dur_median, notes.line_breaks.dur_log_sd,
       notes.line_breaks.prior_weight, notes.line_breaks.max_words, notes.line_breaks.pause_floor, notes.line_breaks.prob_floor,
       notes.line_breaks.dur_floor]
-noise:
-  engines: [segment.game, separate]
-  seeds: [0, 1, 2]
+experiments:              # every question is one of these: python src/cli.py exp <name>
+  noise:                  # SD of the mean objective when a random stage's seed is re-rolled
+    songs: {set: train, n: 50, seed: 0}
+    replicates: {engines: [segment.game, separate], seeds: [0, 1, 2]}
+    report: [noise]
+  holdout:                # the current config on the holdout
+    songs: {set: holdout}
+    configs: {current: []}
+    report: [summary]
+  gaming_check:           # does a gain come from overlong notes? single reversions + end-extension curve
+    songs: {set: holdout}
+    configs:
+      current: []
+      snapping_off: [notes.snap_edges.enabled=false]
+      key_on: [notes.quantize_key.enabled=true]
+    sweeps:
+      notes.calibrate.end_extension: [-0.06, -0.03, 0.0, 0.03, 0.06, 0.15, 0.25]
+    reference: current
+    report: [paired]

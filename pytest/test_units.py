@@ -171,7 +171,7 @@ def test_boundary_score_quadratic_and_one_to_one():
     import sys
     import numpy as np
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "eval"))
-    from metrics import boundary_score
+    from evaluation.metrics import boundary_score
     g = np.array([1.0, 2.0, 3.0])
     assert boundary_score(g, g) == 1.0
     assert boundary_score(g, g + 0.05, tau=0.1) == pytest.approx(0.75)          # (0.5)^2 per pair
@@ -215,7 +215,7 @@ def test_gpu_model_stage_runs_in_a_worker_with_same_result(tmp_path):
     st.gpu_model = True                                    # a CPU stage stands in for a GPU one
     ctx = core.Context(cache_dir=str(tmp_path), output_dir=str(tmp_path), device="cuda", verbose=False)
     runner = config.load(config.ROOT)["runner"]
-    assert runner["isolate"] == "gpu" and workers.isolated(st, ctx, runner)
+    assert runner["isolate"] in ("gpu", "all") and workers.isolated(st, ctx, runner)
     from types import SimpleNamespace
     words = [SimpleNamespace(word="Hello,"), SimpleNamespace(word="world!")]
     try:
@@ -228,7 +228,7 @@ def test_gpu_model_stage_runs_in_a_worker_with_same_result(tmp_path):
 def test_con_metrics_octave_folded_and_offset_strict():
     import sys, os
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "eval"))
-    import metrics
+    from evaluation import metrics
     from types import SimpleNamespace as N
 
     def song(notes):

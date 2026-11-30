@@ -4,16 +4,21 @@
     base: other.yaml            # optional: deep-merged under this file (mappings merge, lists replace)
     stages:
       <stage>:
-        resources: {device: gpu|cpu}      # gpu: runs on CUDA in an isolated process
+        resources: {device: gpu|cpu}      # gpu: runs on CUDA in its own worker process
+        cache: true|false                 # keep results on disk, shared between runs and configurations
         chaos: {seed: <param>}            # random stage: the noise measurement re-rolls this parameter
         params:
           <param>: <value>                # short form
           <param>: {value: v, doc: "...", space: [a, b] | {low, high, log}, when: {<param>: v}}
     pipeline:
       steps: [<stage> | {use, id?, enabled?, params?, inputs?, outputs?, space: {enabled|use: ...}}]
-    tuning: {name, data, objective, ..., groups: [{name, params: [step.param, ...], sampler?, trials?}]}
-    noise: {engines: [<stage>], seeds: [...]}
-    runner: {isolate, recycle_calls, memory_growth, gpu_share, timeout: {factor, min_s, first_call_s}}
+    evaluation: {sets: {name: folder}, protected, gt_language, overrides, results, work, flush_every}
+    checks: {soak: {songs, max_gpu_growth_mb, max_ram_growth_mb}}
+    tuning: {name, songs: {train: {set, n, seed}, holdout: {set}}, folds, objective, ...,
+             groups: [{name, params: [step.param, ...], sampler?, trials?}]}
+    experiments: {<name>: {songs: {set, n?, seed?}, configs?: {label: [overrides]}, sweeps?: {step.param: [values]},
+                  replicates?: {engines: [<stage>], seeds: [...]}, reference?: label, report: [summary|paired|noise]}}
+    runner: {isolate, recycle_calls, memory_growth, gpu_share, cpu_workers, ram_share, timeout: {factor, min_s, first_call_s}}
 
 Spaces sit at the parameter; tuning groups only name parameters. Inside a group, the parameters of a
 step whose `enabled` is in the group are searched only with the step on, and a parameter with
@@ -81,7 +86,10 @@ def to_preset(data: dict) -> dict:
 
 
 def resources(data: dict) -> dict:
-    return {st: (d.get("resources") or {}).get("device", "cpu") for st, d in data["stages"].items()}
+    """{stage: {device, cache}}: device gpu|cpu; cache: results kept on disk and shared between runs and
+    configurations (cheap stages are recomputed instead; None = the shim's own setting)."""
+    return {st: {"device": (d.get("resources") or {}).get("device", "cpu"), "cache": d.get("cache")}
+            for st, d in data["stages"].items()}
 
 
 def chaos_param(data: dict, stage: str) -> str | None:
@@ -138,18 +146,28 @@ def search(data: dict, keys: list[str]) -> dict:
 
 
 def tune_spec(data: dict, path: str | None = None) -> dict:
-    """The tuner's spec (eval/tune.py) from the config's `tuning` section."""
+    """The tuner's spec (eval/tune.py, its own format until the tuner runs on the engine) from the
+    config's `tuning`, `evaluation` and `checks` sections."""
     t = copy.deepcopy(data["tuning"])
     groups = t.pop("groups")
+    ev = data["evaluation"]
+    songs, folds = t.pop("songs"), t.pop("folds")
     base = "best" if path is None or os.path.abspath(path) == ROOT else path
-    spec = {**t, "base": base, "stages": [],
+    soak = data["checks"]["soak"]
+    spec = {**t, "base": base, "stages": [], "overrides": list(ev["overrides"]),
+            "data": {"train": ev["sets"][songs["train"]["set"]], "holdout": ev["sets"][songs["holdout"]["set"]],
+                     "folds": folds, "gt_language": ev["gt_language"]},
+            "train_songs": songs["train"].get("n", "all"), "train_songs_seed": songs["train"].get("seed", 0),
+            "preflight": {"soak_songs": soak["songs"], "max_gpu_growth_mb": soak["max_gpu_growth_mb"],
+                          "max_ram_growth_mb": soak["max_ram_growth_mb"]},
             "chaos": {st: chaos_param(data, st) for st in data["stages"] if chaos_param(data, st)}}
     for g in groups:
         out = {k: v for k, v in g.items() if k != "params"}
         out["search"] = search(data, g["params"])
         spec["stages"].append(out)
-    if "noise" in data:
-        spec["noise"] = data["noise"]
+    noise = (data.get("experiments") or {}).get("noise")
+    if noise:
+        spec["noise"] = dict(noise["replicates"])
     return spec
 
 

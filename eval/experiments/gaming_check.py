@@ -131,7 +131,7 @@ def main():
 def _all_metrics(ev: tune.Evaluator, name: str) -> dict:
     """Every metric of metrics.evaluate for this song under ev.base_overrides, plus the objective and the
     sung-time ratio (the evaluator keeps only the objective's metrics, so evaluate() is wrapped here)."""
-    import metrics
+    from evaluation import metrics
     full = {}
     orig = metrics.evaluate
 

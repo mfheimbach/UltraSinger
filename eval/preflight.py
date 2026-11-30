@@ -124,7 +124,7 @@ def main():
         path = spec["data"][role]
         songs = discover(path, None) if os.path.isdir(path) else []
         missing_audio, bad_lang, langs = [], [], {}
-        import usdx
+        from evaluation import usdx
         from run_song import language_code
         for name, txt in songs:
             song = usdx.read(txt)

@@ -1,8 +1,9 @@
 """Stage workers: stages run in persistent, isolated worker processes owned by one runner.
 
 Every stage that the config isolates (runner.isolate: gpu = stages with resources.device gpu when the
-run is on CUDA; all = every stage; none) runs in its own worker process. The worker keeps its models
-loaded between calls, so a model loads once per worker, not once per song, and it is replaced:
+run is on CUDA; all = every stage; none) runs in a worker process: a GPU stage in its own, CPU stages in
+a pool of general workers (see Runner). Workers keep their models loaded between calls, so a model
+loads once per worker, not once per song, and a worker is replaced:
   - after runner.recycle_calls calls,
   - when its RAM or GPU memory exceeds runner.memory_growth x its use after its first call,
   - when a call crashes it (the call is retried once in a fresh worker, then raised),
@@ -23,12 +24,14 @@ import atexit
 import multiprocessing as mp
 import os
 import subprocess
+import threading
 import time
 import traceback
+import uuid
 
 from modules.onnx_session import SUBPROCESS_ENV
 
-SETTINGS = ("isolate", "recycle_calls", "memory_growth", "gpu_share", "timeout")
+SETTINGS = ("isolate", "recycle_calls", "memory_growth", "gpu_share", "cpu_workers", "ram_share", "timeout")
 
 
 class StageCrash(RuntimeError):
@@ -119,6 +122,7 @@ class Worker:
         self.proc.start()
         child.close()
         self.calls, self.base_rss, self.base_gpu, self.gpu_mb, self.last_used = 0, None, None, None, 0.0
+        self.seen: set[str] = set()     # stages this worker has run (a general worker loads models lazily)
 
     def call(self, st, ctx, args, timeout: float):
         self.conn.send((st, ctx, args))
@@ -150,50 +154,97 @@ class Worker:
 
 
 class Runner:
+    """Owns every worker. GPU stages: one dedicated worker per stage, one GPU call at a time (the card is
+    one device; idle GPU workers stay loaded while they fit). CPU stages: a pool of general workers
+    (any CPU stage; each keeps the models it loaded), at most runner.cpu_workers (auto: CPU cores - 2),
+    fewer if their measured RAM would pass runner.ram_share of the machine's memory. Thread-safe:
+    the engine drives several songs at once from threads."""
+
     def __init__(self, settings: dict):
         check_settings(settings)
         self.s = settings
-        self.workers: dict[str, Worker] = {}
         self.pid = os.getpid()          # a forked child must not stop its parent's workers
+        self.lock = threading.Condition()
+        self.gpu_lock = threading.Lock()
+        self.gpu: dict[str, Worker] = {}
+        self.cpu_idle: list[Worker] = []
+        self.cpu_busy: set[Worker] = set()
         atexit.register(self.shutdown)
+
+    @property
+    def workers(self) -> dict[str, Worker]:
+        return {**self.gpu, **{w.key: w for w in self.cpu_idle + list(self.cpu_busy)}}
+
+    def cpu_cap(self) -> int:
+        n = self.s["cpu_workers"]
+        cap = max(1, (os.cpu_count() or 2) - 2) if n == "auto" else int(n)
+        rss = [w.base_rss for w in self.cpu_idle + list(self.cpu_busy) if w.base_rss]
+        if not rss:
+            return 1        # no footprint measured yet: one worker first, then as many as fit
+            import psutil
+            cap = min(cap, max(1, int(float(self.s["ram_share"]) * psutil.virtual_memory().total / 2**20 / max(rss))))
+        return cap
 
     def shutdown(self) -> None:
         if os.getpid() != self.pid:
             return
         for w in list(self.workers.values()):
             w.stop()
-        self.workers.clear()
+        self.gpu.clear()
+        self.cpu_idle.clear()
+        self.cpu_busy.clear()
 
-    def _worker(self, st, ctx) -> Worker:
-        gpu = ctx.device == "cuda" and getattr(st, "gpu_model", False)
+    # --- GPU
+    def _gpu_worker(self, st, ctx) -> Worker:
         key = f"{st.name}@{ctx.device}"
-        w = self.workers.get(key)
+        w = self.gpu.get(key)
         if w is not None and not w.proc.is_alive():
             w.stop(kill=True)
+            w = self.gpu.pop(key)
             w = None
-        if gpu:
-            self._make_room(key)
+        self._make_room(key)
         if w is None:
-            w = self.workers[key] = Worker(key, gpu, ctx.verbose)
+            w = self.gpu[key] = Worker(key, True, ctx.verbose)
         return w
 
     def _make_room(self, key: str) -> None:
-        """Stop least recently used GPU workers until this one's measured need fits the card's share."""
-        others = sorted((w for k, w in self.workers.items() if w.gpu and k != key), key=lambda w: w.last_used)
+        """Stop least recently used GPU workers until this one's measured need fits the card's share
+        (all GPU workers are idle here: one GPU call at a time)."""
+        others = sorted((w for k, w in self.gpu.items() if k != key), key=lambda w: w.last_used)
         if not others:
             return
-        me = self.workers.get(key)
+        me = self.gpu.get(key)
         need = me.gpu_mb if me is not None else None
         total = _gpu_total_mb()
         while others and (need is None or total is None or
                           sum(w.gpu_mb or total for w in others) + need > self.s["gpu_share"] * total):
             w = others.pop(0)
-            self._retire(w.key)
-
-    def _retire(self, key: str) -> None:
-        w = self.workers.pop(key, None)
-        if w is not None:
+            self.gpu.pop(w.key, None)
             w.stop()
+
+    # --- CPU
+    def _cpu_acquire(self, ctx) -> Worker:
+        with self.lock:
+            while True:
+                self.cpu_idle = [w for w in self.cpu_idle if w.proc.is_alive() or w.stop(kill=True)]
+                if self.cpu_idle:
+                    w = self.cpu_idle.pop()
+                    break
+                if len(self.cpu_busy) < self.cpu_cap():
+                    w = Worker(f"cpu#{uuid.uuid4().hex[:6]}", False, ctx.verbose)
+                    break
+                self.lock.wait()
+            self.cpu_busy.add(w)
+            return w
+
+    def _cpu_release(self, w: Worker, keep: bool) -> None:
+        with self.lock:
+            self.cpu_busy.discard(w)
+            if keep:
+                self.cpu_idle.append(w)
+            else:
+                w.stop(kill=not w.proc.is_alive())
+            self.lock.notify()
 
     def _timeout(self, st, ctx) -> float:
         t = self.s["timeout"]
@@ -206,37 +257,66 @@ class Runner:
         return float(t["first_call_s"])
 
     def call(self, st, ctx, args: dict) -> dict:
+        gpu = ctx.device == "cuda" and getattr(st, "gpu_model", False)
         timeout = self._timeout(st, ctx)
         for attempt in (1, 2):
-            w = self._worker(st, ctx)
-            try:
-                status, payload, rss = w.call(st, ctx, args, timeout)
-            except StageCrash as e:
-                self.workers.pop(w.key, None)
-                if attempt == 2:
-                    raise
-                from pipeline.log import get
-                get("runner").warning(f"FALLBACK: {e}; retrying once in a fresh worker")
+            if gpu:
+                with self.gpu_lock:
+                    w = self._gpu_worker(st, ctx)
+                    out = self._call_on(w, st, ctx, args, timeout, attempt)
+                    if out is not _RETRY and self._retire_after(w, out[1], st.name):
+                        self.gpu.pop(w.key, None)
+                        w.stop()
+            else:
+                w = self._cpu_acquire(ctx)
+                out = _RETRY
+                try:
+                    out = self._call_on(w, st, ctx, args, timeout, attempt)
+                finally:
+                    self._cpu_release(w, keep=out is not _RETRY and w.proc.is_alive()
+                                      and not self._retire_after(w, out[1], st.name))
+            if out is _RETRY:
                 continue
-            except StageTimeout:
-                self.workers.pop(w.key, None)
-                raise
-            self._account(w, rss)
+            status, payload = out[0], out[2]
             if status == "err":
                 raise RuntimeError(f"{st.id} failed in its worker:\n{payload}")
             return payload
         raise AssertionError("unreachable")
 
-    def _account(self, w: Worker, rss: float) -> None:
+    def _call_on(self, w: Worker, st, ctx, args, timeout: float, attempt: int):
+        try:
+            status, payload, rss = w.call(st, ctx, args, timeout)
+        except StageCrash as e:
+            if w.gpu:
+                self.gpu.pop(w.key, None)
+            if attempt == 2:
+                raise
+            from pipeline.log import get
+            get("runner").warning(f"FALLBACK: {e}; retrying once in a fresh worker")
+            return _RETRY
+        except StageTimeout:
+            if w.gpu:
+                self.gpu.pop(w.key, None)
+            raise
         if w.gpu:
             w.gpu_mb = _gpu_used_by(w.proc.pid)
-        if w.base_rss is None:
-            w.base_rss, w.base_gpu = rss, w.gpu_mb
-            return
+        return status, rss, payload
+
+    def _retire_after(self, w: Worker, rss: float, stage: str) -> bool:
+        """Account a finished call; True when the worker should be replaced (calls, memory growth).
+        The baseline is the worker's use after the first call of each stage it runs (models loaded once,
+        a general CPU worker loads them as stages come); growth is judged on repeat calls only."""
+        if stage not in w.seen:
+            w.seen.add(stage)
+            w.base_rss = max(w.base_rss or 0.0, rss)
+            w.base_gpu = max(w.base_gpu or 0.0, w.gpu_mb or 0.0) or None
+            return w.calls >= int(self.s["recycle_calls"])
         g = float(self.s["memory_growth"])
-        grew = rss > g * w.base_rss or (w.gpu_mb and w.base_gpu and w.gpu_mb > g * w.base_gpu)
-        if grew or w.calls >= int(self.s["recycle_calls"]):
-            self._retire(w.key)
+        grew = rss > g * w.base_rss or bool(w.gpu_mb and w.base_gpu and w.gpu_mb > g * w.base_gpu)
+        return grew or w.calls >= int(self.s["recycle_calls"])
+
+
+_RETRY = object()
 
 
 _RUNNER: Runner | None = None

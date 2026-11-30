@@ -21,7 +21,7 @@ sys.path.insert(0, HERE)
 
 import librosa  # noqa: E402
 
-import usdx  # noqa: E402
+from evaluation import usdx  # noqa: E402
 from run_eval import discover, slug  # noqa: E402
 from modules.Midi.midi_creator import NotePitchOptions, note_from_frames, estimate_tuning_offset  # noqa: E402
 from modules.Midi.game_segmenter import GameModel  # noqa: E402
