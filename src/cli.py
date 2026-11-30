@@ -11,6 +11,7 @@
   us check [--values] [--soak 12]        tests, configuration, every search value once, a soak run
   us exp|tune|check ... --detach         run in the background (one run at a time; rerun = resume)
   us cache --older-than-hours 48 [--delete]      clean the evaluation stage cache
+  us setup rosvot                        install an engine that runs outside this environment
 
 Values live in config.yaml (presets/ hold overlays); experiments in experiments.yaml.
 --set: step.param=value | step.after=other | step.before=other | -step | +stage[#id][@after=step]
@@ -104,6 +105,9 @@ def parser() -> argparse.ArgumentParser:
     g.add_argument("--keep", nargs="*", default=["separation_"], help="folder name prefixes never touched")
     g.add_argument("--delete", action="store_true", help="actually delete (default: list only)")
     g.add_argument("--plan", default=PLAN)
+    u = sub.add_parser("setup", help="install an engine that runs outside this environment (rosvot)")
+    u.add_argument("engine")
+    u.add_argument("--force", action="store_true", help="reinstall from scratch")
     c = sub.add_parser("check", help="tests, configuration, soak run")
     c.add_argument("--soak", type=int, default=0, metavar="N", help="also compute N songs fresh and watch memory")
     c.add_argument("--values", action="store_true", help="also run every declared search value once on an excerpt")
@@ -171,6 +175,9 @@ def main(argv=None) -> int:
 
     if a.cmd == "run":
         return cmd_run(a)
+    if a.cmd == "setup":
+        from evaluation import setup
+        return setup.main(a.engine, a.force)
     if a.cmd == "stages":
         print(describe(resolve_preset(preset_path("config"))["params"]))
         return 0

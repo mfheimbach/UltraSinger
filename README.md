@@ -14,7 +14,7 @@ FFmpeg must be on the PATH. On Linux/Windows the GPU path uses PyTorch's CUDA 12
 onnxruntime-gpu 1.26 (CUDA 12); `us check` verifies that ONNX models really run on the GPU.
 Optional extras: `uv sync --extra qwen` (Qwen3-ASR stage), `--extra separator` (audio-separator models,
 lead-vocal separation), `--extra pitch` (CREPE and FCPE pitch trackers). ROSVOT (`segment.rosvot`) runs
-from a local clone in its own environment: set `stages.segment.rosvot.params.repo_dir` and `python`.
+in its own environment: `us setup rosvot` installs code, checkpoints and environment once.
 
 Candidate engines are in the configuration but off; `us exp engines` compares each with the current
 configuration on train songs: Krumhansl-Schmuckler key detection, lead-vocal pitch (karaoke separation),

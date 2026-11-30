@@ -2,7 +2,7 @@
 inside our syllables, like GAME (segment.game), so the same downstream steps apply.
 
 ROSVOT runs in its own environment (its README: Python 3.9, torch 2.1, pyworld, ...) from a local
-clone with its checkpoints unzipped (checkpoints/rosvot, checkpoints/rwbd, checkpoints/rmvpe).
+clone with its checkpoints; `us setup rosvot` installs all of it (evaluation/setup.py).
 We call its inference script as a subprocess, pass our syllable timings as word boundaries
 (word_durs: gaps and syllables in seconds, from 0 to the end of the audio), and read back the
 note pitches and durations it writes (npy/[note]<item>.npy: pitches, note_durs, contiguous from 0).
@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import subprocess
 import tempfile
 
@@ -52,11 +53,12 @@ def notes_in_syllables(timings: list[tuple[float, float]], pitches, durations) -
 def run(audio_path: str, timings: list[tuple[float, float]], repo_dir: str, python: str, threshold: float,
         word_bounds: bool, device: str) -> list[list[tuple]]:
     import librosa
+    from evaluation.setup import venv_python
     repo = os.path.expanduser(repo_dir or "")
     script = os.path.join(repo, "inference", "rosvot.py")
-    if not repo or not os.path.isfile(script):
-        raise ModuleNotFoundError("segment.rosvot needs a local ROSVOT clone with its checkpoints: set "
-                                  "stages.segment.rosvot.params.repo_dir (and python: its environment's interpreter)")
+    python = os.path.expanduser(python) if python else venv_python(repo)
+    if not repo or not os.path.isfile(script) or not os.path.exists(python) and not shutil.which(python):
+        raise ModuleNotFoundError(f"ROSVOT is not installed in {repo}: run `us setup rosvot`")
     total = float(librosa.get_duration(path=audio_path))
     with tempfile.TemporaryDirectory(prefix="rosvot_") as tmp:
         item = {"item_name": "song", "wav_fn": os.path.abspath(audio_path)}
@@ -68,7 +70,7 @@ def run(audio_path: str, timings: list[tuple[float, float]], repo_dir: str, pyth
         out = os.path.join(tmp, "out")
         for sub in ("npy", "midi"):
             os.makedirs(os.path.join(out, sub), exist_ok=True)
-        cmd = [os.path.expanduser(python), script, "-o", out, "--metadata", meta, "--thr", str(threshold),
+        cmd = [python, script, "-o", out, "--metadata", meta, "--thr", str(threshold),
                "--ds_workers", "0", "--no_save_final_npy"]
         env = {**os.environ, "PYTHONPATH": repo}
         if device != "cuda":

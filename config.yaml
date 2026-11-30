@@ -299,11 +299,11 @@ stages:
     resources: {device: gpu}
     params:
       repo_dir:
-        value: ""
-        doc: local ROSVOT clone with its checkpoints (modules/Midi/rosvot.py); empty = not set up
+        value: ~/.cache/ultrasinger/rosvot
+        doc: ROSVOT code and checkpoints (installed there by `us setup rosvot`)
       python:
-        value: python
-        doc: interpreter of ROSVOT's own environment
+        value: ""
+        doc: interpreter of ROSVOT's environment (empty = the one `us setup rosvot` made in repo_dir)
       threshold:
         value: 0.85
         doc: ROSVOT note boundary threshold
