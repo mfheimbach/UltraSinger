@@ -80,3 +80,11 @@ def test_overlay_deep_merges(tmp_path):
     assert d["stages"]["notes.calibrate"]["params"]["offset"] == 0.01
     assert d["stages"]["notes.calibrate"]["params"]["end_extension"] == CFG["stages"]["notes.calibrate"]["params"]["end_extension"]
     assert d["pipeline"]["steps"] == ["separate"]          # lists replace
+
+
+def test_override_values_read_back_with_their_type():
+    import yaml
+    for v in (1e-05, 0.00001, 3.2e-05, 0.5, 1e20, -0.07, 4, True, "pyphen"):
+        assert yaml.safe_load(config._fmt(v)) == v, v
+    p = load_preset(config.ROOT, [f"notes.line_breaks.prob_floor={config._fmt(1e-05)}"])
+    assert next(st for st in p.stages if st.id == "notes.line_breaks").params.prob_floor == 1e-05

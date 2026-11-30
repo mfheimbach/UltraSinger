@@ -28,7 +28,7 @@ def configs(plan: dict, spec: dict) -> dict[str, list[str]]:
     out = dict(spec.get("configs") or {})
     for key, values in (spec.get("sweeps") or {}).items():
         for v in values:
-            out[f"{key}={v}"] = [f"{key}={v}"]
+            out[f"{key}={config._fmt(v)}"] = [f"{key}={config._fmt(v)}"]
     rep = spec.get("replicates")
     if rep:
         for engine in rep["engines"]:

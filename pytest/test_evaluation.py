@@ -117,3 +117,12 @@ def test_small_editions_still_fill_every_split():
     cat = Catalog(tuple((Song(f"A{i} - S", "t"), f"E{i}") for i in range(10)), (), frozenset())
     parts = split(cat, {"train": 0.5, "holdout": 0.5}, 0)
     assert len(parts["train"]) == len(parts["holdout"]) == 5
+
+
+def test_burned_songs_can_be_left_out_of_a_selection(monkeypatch, tmp_path):
+    import evaluation.songs as S
+    burned = {f"Artist{i} - Song0" for i in range(0, 40, 2)}
+    monkeypatch.setattr(S, "catalog", lambda path: _cat(burned=burned))
+    plan = {"songs": {"catalog": "x", "seed": 3, "split": {"train": 0.6, "holdout": 0.2, "test": 0.2}, "protected": []}}
+    hold = S.songs(plan, {"split": "holdout", "burned": "exclude"})
+    assert hold and not any(s.name in burned for s in hold)

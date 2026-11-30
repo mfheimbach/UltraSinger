@@ -228,3 +228,10 @@ def test_cache_keys_ignore_comments_and_docstrings():
     b = 'class A:\n    x = 1\n\n    def f(self):\n        return 2\n'
     c = 'class A:\n    x = 2\n    def f(self):\n        return 2\n'
     assert code_normalized(a) == code_normalized(b) != code_normalized(c)
+
+
+def test_wrong_value_types_stop_at_construction():
+    with pytest.raises(TypeError, match="prob_floor"):
+        load_preset(preset_path("best"), ["notes.line_breaks.prob_floor=abc"])
+    p = load_preset(preset_path("best"), ["notes.calibrate.offset=0"])      # int for float: fine
+    assert isinstance(next(s for s in p.stages if s.id == "notes.calibrate").params.offset, float)

@@ -195,6 +195,32 @@ def run_stage_here(st: "Stage", ctx: Context, args: dict) -> dict:
     return st.run(ctx, **copy.deepcopy(args)) or {}
 
 
+_SIMPLE = {"float": (float, int), "int": (int,), "bool": (bool,), "str": (str,)}
+
+
+def _typed(stage_id: str, params_cls, values: dict) -> dict:
+    """Values checked against the Params annotations (float, int, bool, str, each optionally | None):
+    a wrong type stops here instead of deep inside a stage; ints given for floats become floats."""
+    out = dict(values)
+    for f in dataclasses.fields(params_cls):
+        if f.name not in out:
+            continue
+        ann = str(f.type).replace(" ", "")
+        optional = ann.endswith("|None") or ann.startswith("None|")
+        base = ann.replace("|None", "").replace("None|", "")
+        if base not in _SIMPLE:
+            continue
+        v = out[f.name]
+        if v is None and optional:
+            continue
+        ok = isinstance(v, _SIMPLE[base]) and not (base in ("float", "int") and isinstance(v, bool))
+        if not ok:
+            raise TypeError(f"{stage_id}.{f.name}: expected {f.type}, got {v!r} ({type(v).__name__})")
+        if base == "float":
+            out[f.name] = float(v)
+    return out
+
+
 class Stage:
     """Base class. Subclasses set ``name``, ``version``, ``inputs``/``outputs`` (slot -> default
     artifact name), ``Params`` (a dataclass) and implement ``run(ctx, **inputs) -> dict``.
@@ -233,7 +259,7 @@ class Stage:
         if missing:
             raise ValueError(f"{self.id}: no value for {missing}; every value lives in the preset "
                              f"(config.yaml, stages: {self.name}: params: ...)")
-        self.params = self.Params(**(params or {}))
+        self.params = self.Params(**_typed(self.id, self.Params, params or {}))
         # declared specs ("a|b" alternatives, "@slot" = same artifact as that input slot) ...
         self.input_specs = {**self.inputs, **(inputs or {})}
         self.output_specs = {**self.outputs, **(outputs or {})}
