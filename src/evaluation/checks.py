@@ -1,0 +1,115 @@
+"""`us check`: is this machine and this code ready for a long run?
+
+  - tests (pytest: generated configuration tests, units, golden chart in-process vs in workers)
+  - ffmpeg; on CUDA: onnxruntime really runs on the GPU inside a GPU worker
+  - the configuration builds; every experiment and tuning group resolves
+  - soak (--soak N): N songs computed fresh, one after another, as experiments do; RAM (this process
+    and every worker) and GPU memory must not keep growing after the first song (experiments.yaml
+    checks.soak limits)
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+RESULTS: list[bool] = []
+
+
+def _line(name: str, ok: bool | None, detail: str = "") -> None:
+    from pipeline.log import console
+    RESULTS.append(ok is not False)
+    tag = "OK  " if ok is True else ("INFO" if ok is None else "FAIL")
+    console(f"[{tag}] {name}" + (f": {detail}" if detail else ""))
+
+
+def run(plan: dict, soak: int, device: str) -> int:
+    RESULTS.clear()
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    t = time.time()
+    p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", os.path.join(root, "pytest")],
+                       capture_output=True, text=True, cwd=root)
+    tail = (p.stdout.strip().splitlines() or ["no output"])[-1]
+    _line("tests", p.returncode == 0, f"{tail} ({time.time() - t:.0f} s)" if p.returncode == 0 else
+          tail + "\n" + p.stdout[-3000:])
+
+    from modules.ffmpeg_helper import is_ffmpeg_available
+    _line("ffmpeg", bool(is_ffmpeg_available("")))
+    _line("device", None, device)
+    if device == "cuda":
+        _line("onnxruntime on CUDA in a GPU worker", *_onnx_cuda())
+
+    try:
+        from evaluation.tuning import dims_of
+        from pipeline.core import load_preset
+        load_preset(plan["config"]).validate({"audio.mix", "media"})
+        for g in plan["tuning"]["groups"]:
+            dims_of(plan["config"], g["params"])
+        from evaluation.experiments import configs
+        for spec in plan["experiments"].values():
+            configs(plan, spec)
+        _line("configuration, experiments, tuning groups", True)
+    except Exception as e:  # noqa: BLE001
+        _line("configuration, experiments, tuning groups", False, f"{type(e).__name__}: {e}")
+
+    if soak and all(RESULTS):
+        _soak(plan, soak, device)
+    ok = all(RESULTS)
+    from pipeline.log import console
+    console("\nall checks passed" if ok else "\nfix the FAIL lines first")
+    return 0 if ok else 1
+
+
+def _onnx_cuda() -> tuple[bool, str]:
+    code = ("import os, onnx; from onnx import TensorProto, helper; "
+            "from modules.onnx_session import session; "
+            "g = helper.make_graph([helper.make_node('Identity', ['x'], ['y'])], 'p', "
+            "[helper.make_tensor_value_info('x', TensorProto.FLOAT, [1])], "
+            "[helper.make_tensor_value_info('y', TensorProto.FLOAT, [1])]); "
+            "m = helper.make_model(g, opset_imports=[helper.make_opsetid('', 13)]); m.ir_version = 8; "
+            "print(session(m.SerializeToString(), 'cuda').get_providers())")
+    from modules.onnx_session import WORKER_ENV
+    src = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                       env={**os.environ, WORKER_ENV: "1", "PYTHONPATH": src})
+    active = p.stdout.strip()
+    if "CUDAExecutionProvider" in active:
+        return True, active
+    return False, (active or p.stderr[-500:]) + " (onnxruntime-gpu must match PyTorch's CUDA major version)"
+
+
+def _soak(plan: dict, n: int, device: str) -> None:
+    import psutil
+
+    from evaluation.engine import Engine, Job
+    from evaluation.songs import songs as select
+    from pipeline import workers
+    limits = plan["checks"]["soak"]
+    tmp = tempfile.mkdtemp(prefix="us_soak_")
+    try:
+        soak_plan = {**plan, "evaluation": {**plan["evaluation"], "results": os.path.join(tmp, "results"),
+                                            "work": os.path.join(tmp, "work")}}
+        eng = Engine(soak_plan, device, progress=lambda m: None)
+        ram, gpu = [], []
+        for s in select(plan, {"split": "train", "n": n}):
+            t = time.time()
+            res = eng.evaluate([Job(s, "soak", [])])[0]
+            me = psutil.Process()
+            ram.append(sum(p.memory_info().rss for p in [me] + me.children(recursive=True)) / 2**20)
+            used = workers._nvidia_smi(["--query-gpu=memory.used"]) if device == "cuda" else []
+            gpu.append(float(used[0]) if used else 0.0)
+            _line(f"soak: {s.name} ({time.time() - t:.0f} s)", res.status != "failed",
+                  f"RAM {ram[-1]:.0f} MB, GPU {gpu[-1]:.0f} MB" + (f"; {res.error.strip().splitlines()[-1]}" if res.error else ""))
+        if len(ram) > 1:
+            g, r = gpu[-1] - gpu[0], ram[-1] - ram[0]
+            _line("soak: GPU memory flat", g <= float(limits["max_gpu_growth_mb"]),
+                  f"+{g:.0f} MB over {len(gpu) - 1} songs (limit {limits['max_gpu_growth_mb']})")
+            _line("soak: RAM flat", r <= float(limits["max_ram_growth_mb"]),
+                  f"+{r:.0f} MB over {len(ram) - 1} songs (limit {limits['max_ram_growth_mb']})")
+    finally:
+        workers.shutdown()
+        shutil.rmtree(tmp, ignore_errors=True)

@@ -3,61 +3,74 @@ requires = ["hatchling", "setuptools", "wheel", "setuptools_scm"]
 build-backend = "hatchling.build"
 
 [project]
-name = "UltraSinger"
+name = "ultrasinger-ng"
 version = "0.0.13.dev16"
-description = "A tool to create UltraStar karaoke files from audio files"
+description = "UltraStar karaoke charts from songs, with an experiment engine to measure and tune the pipeline"
 requires-python = ">=3.12,<3.14"
 dependencies = [
-    "setuptools",
-    "scipy",
-    "whisperx",
-    "num2words",
-    "inputimeout",
-    "langcodes",
-    "language_data",
-    "packaging",
-    "librosa",
-    "swift-f0",
-    "pydub",
-    "demucs",
-    "ffmpeg-python",
-    "matplotlib",
-    "musicbrainzngs",
-    "python-Levenshtein",
-    "pretty-midi",
-    "unidecode",
-    "pyhyphen",
-    "pyphen",
-    "tqdm",
-    "yt-dlp[default]",
-    "deno",
-    "music21",
-    "dataclasses",
-    "dataclasses-json",
+    # pipeline
     "torch==2.8.0",
     "torchaudio==2.8.0",
     "torchvision==0.23.0",
-    "chardet<6.0.0",
-    "pyarrow>=26.0.1",
+    "demucs",
+    "whisperx",
+    "transformers",
+    "huggingface-hub",
+    "onnx",
+    "onnxruntime-gpu==1.26.*; sys_platform != 'darwin'",   # 1.26 = CUDA 12, matching PyTorch's wheels
+    "onnxruntime; sys_platform == 'darwin'",
+    "librosa",
+    "soundfile",
+    "scipy",
+    "numpy",
+    "pydub",
+    "ffmpeg-python",
+    "pyhyphen",
+    "pyphen",
+    "langcodes",
+    "language_data",     # langcodes: language names
+    "num2words",
+    "unidecode",
+    "python-Levenshtein",
+    "pretty-midi",
+    "dataclasses-json",
+    "musicbrainzngs",
+    "pillow",
+    "yt-dlp[default]",
+    "deno",              # JavaScript runtime yt-dlp needs for YouTube
+    "packaging",
+    "tqdm",
+    "pyyaml",
     "ruamel-yaml>=0.19.1",
+    "psutil",
+    # evaluation and tuning
+    "pandas",
+    "pyarrow>=26.0.1",
+    "mir-eval",
+    "jiwer",
+    "optuna",
 ]
 
+[project.scripts]
+us = "src.cli:main"
+
 [project.optional-dependencies]
-windows = []
-linux = []
-macos = []
-dev = ["pytest", "isort", "black", "pylint"]
+qwen = ["qwen-asr"]                  # stage transcribe.qwen3
+separator = ["audio-separator"]      # separate.separator_model (audio-separator models)
 
 [dependency-groups]
-dev = ["pytest", "isort", "black", "pylint"]
+dev = ["pytest", "pyflakes"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src"]
 
-[tool.isort]
-profile = "black"
 
 [tool.pytest.ini_options]
 pythonpath = [
   "src",
 ]
+
+[tool.uv]
+# faster-whisper (via whisperx) asks for onnxruntime; off macOS onnxruntime-gpu provides the same module
+# (both installed overwrite each other's files)
+override-dependencies = ["onnxruntime; sys_platform == 'darwin'"]

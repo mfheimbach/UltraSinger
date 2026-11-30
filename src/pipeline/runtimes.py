@@ -4,8 +4,7 @@ Every computed stage appends one line to a runtime log (default ~/.cache/ultrasi
 override with ULTRASINGER_RUNTIME_LOG): stage, parameters, device, CPU count, audio length, seconds,
 peak memory, code version. ``estimate()`` fits seconds = a + b * audio_seconds per stage (same
 stage, device and parameters; falls back to same stage and device) and sums a preset.
-
-  python src/pipeline/runtimes.py best --seconds 210 [--device cpu]
+(`us estimate`).
 """
 
 from __future__ import annotations
@@ -89,30 +88,3 @@ def estimate(stages, seconds: float, device: str = "cpu", records: list[dict] | 
 def _params(st) -> dict:
     import dataclasses
     return dataclasses.asdict(st.params)
-
-
-def main(argv=None):
-    import argparse
-    import sys
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    if here not in sys.path:
-        sys.path.insert(0, here)
-    from pipeline import stages  # noqa: F401
-    from pipeline.core import load_preset
-    from pipeline.run import preset_path
-    ap = argparse.ArgumentParser()
-    ap.add_argument("preset")
-    ap.add_argument("--seconds", type=float, required=True, help="audio length")
-    ap.add_argument("--device", default="cpu")
-    ap.add_argument("--set", action="append", default=[])
-    args = ap.parse_args(argv)
-    p = load_preset(preset_path(args.preset), args.set)
-    rows, total = estimate(p.stages, args.seconds, args.device)
-    for sid, est, n in rows:
-        print(f"{sid:28s} {'?' if est is None else f'{est:7.1f}s'}  ({n} records)")
-    unknown = [sid for sid, est, _ in rows if est is None]
-    print(f"{'total':28s} {total:7.1f}s" + (f"  + unknown: {', '.join(unknown)}" if unknown else ""))
-
-
-if __name__ == "__main__":
-    main()

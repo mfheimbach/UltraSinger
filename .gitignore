@@ -1,28 +1,14 @@
+# environment
+.venv
 .env
 .vscode/
-# virtual environment
-venv
-.venv
-
-# python
 **__pycache__
+.pytest_cache/
 
-# test data
-test_input
-test_output
-
-# default output folder
-output
-/UltraSinger*.spec
-/registry_path.txt
-
-# evaluation data and outputs
-eval_data/
-eval_work/
-eval_work_*
-
-# SingStar eval audio + charts (private, not redistributable)
-# private chart data (folder or symlink to it): never commit
-eval_singstar
-tune/out/
+# outputs
+output/
 results/
+eval_work*/
+
+# private song data (folder or symlink): never commit
+eval_singstar

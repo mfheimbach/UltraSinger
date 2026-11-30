@@ -25,10 +25,8 @@ from pipeline.stages.syllables_silence_split import SilenceSplit  # noqa: F401
 from pipeline.stages.syllables_trim_overlaps import TrimOverlaps  # noqa: F401
 from pipeline.stages.syllables_from_chart import SyllablesFromChart  # noqa: F401
 from pipeline.stages.pitch_rmvpe import PitchRMVPE  # noqa: F401
-from pipeline.stages.pitch_swiftf0 import PitchSwiftF0  # noqa: F401
 from pipeline.stages.segment_game import SegmentGAME  # noqa: F401
 from pipeline.stages.segment_contour import SegmentContour  # noqa: F401
-from pipeline.stages.segment_grid import SegmentGrid  # noqa: F401
 from pipeline.stages.notes_from_pitch import NotesFromPitch  # noqa: F401
 from pipeline.stages.notes_game_pitch import NotesGamePitch  # noqa: F401
 from pipeline.stages.notes_quantize_key import QuantizeKey  # noqa: F401

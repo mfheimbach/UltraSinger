@@ -17,7 +17,9 @@ os.environ["ULTRASINGER_RUNTIME_LOG"] = os.path.join(tempfile.gettempdir(), "ult
 from pipeline import stages  # noqa: F401  (registers stages)
 from pipeline import contracts
 from pipeline.core import Context, Pipeline, Stage, StepSpec, load_preset, resolve_preset, stage
-from pipeline.run import INITIAL, preset_path
+from pipeline.run import preset_path
+
+INITIAL = {"audio.mix", "media", "chart", "lyrics.text"}
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURE = os.path.join(HERE, "fixtures", "golden_tail.pkl")

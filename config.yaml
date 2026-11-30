@@ -183,11 +183,6 @@ stages:
         value: 0.03
         doc: frames with peak salience at or below this are unvoiced
         space: [0.01, 0.03, 0.1]
-  pitch.swiftf0:
-    cache: true
-    cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
-    resources: {device: cpu}
-    params: {fmin: 46.875, fmax: 2093.75, confidence_threshold: 0.9}
   segment.game:
     cache: true
     resources: {device: gpu}
@@ -229,10 +224,6 @@ stages:
       min_voiced_frames:
         value: 3
         doc: syllables with fewer voiced frames are not split
-  segment.grid:
-    cache: true
-    resources: {device: cpu}
-    params: {}
   notes.from_pitch:
     cache: false
     resources: {device: cpu}

@@ -1,83 +1,11 @@
-"""Syllable segmentation into note pieces: 16th-note grid (original) and pitch contour."""
+"""Syllable segmentation into note pieces along the pitch contour."""
 
 import copy
 
 import librosa
 
-from modules.Midi.note_length_calculator import get_sixteenth_note_second, get_thirtytwo_note_second
 from modules.Pitcher.pitched_data import PitchedData
 from modules.Speech_Recognition.TranscribedData import TranscribedData
-
-
-def split_syllables_into_segments(
-        transcribed_data: list[TranscribedData],
-        real_bpm: float) -> list[TranscribedData]:
-    """Split every syllable into sub-segments
-
-    This splits long syllables (including hyphenated ones) into smaller segments
-    to allow detect for pitch changes within a syllable (e.g., singing a scale).
-    """
-    syllable_segment_size = get_sixteenth_note_second(real_bpm)
-    thirtytwo_note = get_thirtytwo_note_second(real_bpm)
-
-    segment_size_decimal_points = len(str(syllable_segment_size).split(".")[1])
-    new_data = []
-
-    for i, data in enumerate(transcribed_data):
-        duration = data.end - data.start
-
-        # If duration is less than or equal to a 16th note, don't split
-        if duration <= syllable_segment_size:
-            new_data.append(data)
-            continue
-
-        has_space = str(data.word).endswith(" ")
-        first_segment = copy.deepcopy(data)
-        filler_words_start = data.start + syllable_segment_size
-        remainder = data.end - filler_words_start
-        first_segment.end = filler_words_start
-        if has_space:
-            first_segment.word = first_segment.word[:-1]
-
-        first_segment.is_word_end = False
-        new_data.append(first_segment)
-
-        full_segments, partial_segment = divmod(remainder, syllable_segment_size)
-
-        if full_segments >= 1:
-            first_segment.is_hyphen = True
-            for i in range(int(full_segments)):
-                segment = TranscribedData()
-                segment.word = "~"
-                segment.start = filler_words_start + round(
-                    i * syllable_segment_size, segment_size_decimal_points
-                )
-                segment.end = segment.start + syllable_segment_size
-                segment.is_hyphen = True
-                segment.is_word_end = False
-                new_data.append(segment)
-
-        # Only add a partial_segment if it's at least as long as a 32nd note
-        # Otherwise add it to the last note
-        if partial_segment >= thirtytwo_note:
-            first_segment.is_hyphen = True
-            segment = TranscribedData()
-            segment.word = "~"
-            segment.start = filler_words_start + round(
-                full_segments * syllable_segment_size, segment_size_decimal_points
-            )
-            segment.end = segment.start + partial_segment
-            segment.is_hyphen = True
-            segment.is_word_end = False
-            new_data.append(segment)
-        elif full_segments >= 1 or len(new_data) > 0:
-            # Add remaining time to the last note
-            new_data[-1].end += partial_segment
-
-        if has_space:
-            new_data[-1].word += " "
-            new_data[-1].is_word_end = True
-    return new_data
 
 
 def split_syllables_by_contour(

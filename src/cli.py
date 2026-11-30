@@ -1,61 +1,205 @@
-"""UltraSinger-ng command line.
+"""UltraSinger-ng: create UltraStar karaoke charts from songs, and measure and tune how well it does.
 
-    python src/cli.py exp <name> [--plan experiments.yaml] [--device auto|cpu|cuda] [--allow-protected]
-    python src/cli.py exp --list
-    python src/cli.py tune --groups "note timing,beat grid" | --changed     (nothing by default)
-    python src/cli.py adopt results/tuning/<time>/candidate.yaml [--note "..."]
+  us run "Artist - Title.mp3"            a chart (audio/video file, YouTube URL; a .txt chart: re-pitch)
+  us run song.mp3 --preset cpu_fullsong --set transcribe.whisper.language=de
+  us stages                              every stage, what it reads and writes, its parameters
+  us show [--set ...] [--check] [--where STEP]   effective values and where they come from
+  us estimate song.mp3                   expected runtime on this machine
+  us exp --list | us exp noise           declared experiments (experiments.yaml)
+  us tune --list | --groups "a,b" | --changed     tuning (nothing by default)
+  us adopt results/tuning/<time>/candidate.yaml   write a tuning result into config.yaml
+  us check [--soak 12]                   tests, configuration, and a soak run (memory stays flat)
+  us cache --older-than-hours 48 [--delete]      clean the evaluation stage cache
+
+Values live in config.yaml (presets/ hold overlays); experiments in experiments.yaml.
+--set: step.param=value | step.after=other | step.before=other | -step | +stage[#id][@after=step]
 """
 
 from __future__ import annotations
 
 import argparse
+import logging
 import os
+import shutil
 import sys
 
 SRC = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SRC)
-sys.path.insert(0, SRC)
+if SRC not in sys.path:
+    sys.path.insert(0, SRC)
+
+log = logging.getLogger("ultrasinger.cli")
+PLAN = os.path.join(ROOT, "experiments.yaml")
 
 
 def device(choice: str) -> str:
-    if choice != "auto":
-        return choice
+    if choice == "cpu":
+        os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+        return "cpu"
+    if choice == "cuda":
+        return "cuda"
     from pipeline.workers import _gpu_total_mb
     return "cuda" if _gpu_total_mb() else "cpu"
 
 
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="us")
+def _pipeline_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--preset", default="best", help="preset name or path (default: best = config.yaml)")
+    p.add_argument("--set", action="append", default=[], metavar="OVERRIDE", help="override (repeatable, in order)")
+
+
+def parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="us", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    from version import APP_VERSION
+    ap.add_argument("--version", action="version", version=f"UltraSinger-ng {APP_VERSION}")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    e = sub.add_parser("exp", help="run an experiment declared in experiments.yaml")
-    e.add_argument("name", nargs="?")
-    e.add_argument("--plan", default=os.path.join(ROOT, "experiments.yaml"))
-    e.add_argument("--config", help="another configuration than the plan's (e.g. a candidate)")
-    e.add_argument("--device", default="auto")
-    e.add_argument("--allow-protected", action="store_true", help="allow protected splits (final test)")
-    e.add_argument("--list", action="store_true")
+
+    r = sub.add_parser("run", help="make a chart")
+    r.add_argument("input", help="audio/video file, YouTube URL, or UltraStar txt (re-pitch)")
+    r.add_argument("-o", "--output", help="output folder (default: 'output' next to the input)")
+    _pipeline_args(r)
+    r.add_argument("--language", help="language code (skips detection), e.g. en, de")
+    r.add_argument("--midi", action="store_true", help="also write a MIDI file")
+    r.add_argument("--no-stems", action="store_true", help="don't write vocal/instrumental audio")
+    r.add_argument("--no-lookup", action="store_true", help="no MusicBrainz lookup: metadata from the file name")
+    r.add_argument("--lyrics", action="store_true", help="correct the transcription with LRCLIB lyrics")
+    r.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    r.add_argument("--cache", help="persistent cache folder (default: inside the song folder, removed at the end)")
+    r.add_argument("--keep-cache", action="store_true")
+    r.add_argument("--fresh", action="append", default=[], metavar="STEP", help="recompute STEP, ignoring its cache")
+    r.add_argument("--cookiefile", help="cookies.txt for YouTube")
+    r.add_argument("--ffmpeg", default="", help="path to ffmpeg if it is not on PATH")
+    r.add_argument("-q", "--quiet", action="store_true", help="console: warnings and errors only")
+    r.add_argument("--debug", action="store_true", help="console: everything, live")
+
+    sub.add_parser("stages", help="every stage, what it reads and writes, its parameters")
+    s = sub.add_parser("show", help="effective values and where they come from")
+    _pipeline_args(s)
+    s.add_argument("--check", action="store_true", help="validate the step order and exit")
+    s.add_argument("--where", metavar="STEP", help="every position where STEP could run")
+    s.add_argument("--chart", action="store_true", help="the input is a chart (re-pitch)")
+    e = sub.add_parser("estimate", help="expected runtime on this machine")
+    e.add_argument("input")
+    _pipeline_args(e)
+    e.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+
+    x = sub.add_parser("exp", help="run an experiment declared in experiments.yaml")
+    x.add_argument("name", nargs="?")
+    x.add_argument("--list", action="store_true")
+    x.add_argument("--allow-protected", action="store_true", help="allow protected splits (final test)")
     t = sub.add_parser("tune", help="tune named groups of experiments.yaml (nothing by default)")
     t.add_argument("--groups", default="", help="comma-separated group names")
     t.add_argument("--changed", action="store_true", help="groups whose stage code changed since the last tuning")
     t.add_argument("--list", action="store_true")
-    t.add_argument("--plan", default=os.path.join(ROOT, "experiments.yaml"))
-    t.add_argument("--config", help="another configuration than the plan's")
-    t.add_argument("--device", default="auto")
+    for p in (x, t):
+        p.add_argument("--plan", default=PLAN)
+        p.add_argument("--config", help="another configuration than the plan's (e.g. a candidate)")
+        p.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     d = sub.add_parser("adopt", help="write a tuning candidate into config.yaml with a history entry")
     d.add_argument("candidate")
     d.add_argument("--note", default="")
-    d.add_argument("--plan", default=os.path.join(ROOT, "experiments.yaml"))
-    d.add_argument("--config", help=argparse.SUPPRESS)
-    a = ap.parse_args(argv)
+    d.add_argument("--plan", default=PLAN)
+    g = sub.add_parser("cache", help="clean the evaluation stage cache")
+    g.add_argument("--older-than-hours", type=float, required=True)
+    g.add_argument("--keep", nargs="*", default=["separation_"], help="folder name prefixes never touched")
+    g.add_argument("--delete", action="store_true", help="actually delete (default: list only)")
+    g.add_argument("--plan", default=PLAN)
+    c = sub.add_parser("check", help="tests, configuration, soak run")
+    c.add_argument("--soak", type=int, default=0, metavar="N", help="also compute N songs fresh and watch memory")
+    c.add_argument("--plan", default=PLAN)
+    c.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    return ap
+
+
+def _run_overrides(a, ids: set[str]) -> list[str]:
+    extra = []
+    if a.language:
+        extra += [f"{s}.language={a.language}" for s in ("transcribe.whisper", "transcribe.qwen3", "words.align_text") if s in ids]
+    if a.no_stems and "write.ultrastar" in ids:
+        extra.append("write.ultrastar.stems=false")
+    if a.lyrics and "lyrics.lrclib" not in ids:
+        after = "words.place_untimed" if "words.place_untimed" in ids else "transcribe.whisper"
+        extra += [f"+lyrics.lrclib@after={after}", "+words.correct_lyrics@after=lyrics.lrclib"]
+    if a.midi and "write.midi" not in ids:
+        extra.append("+write.midi")
+    return extra + list(a.set)
+
+
+def cmd_run(a) -> int:
+    from modules import media_input
+    from modules.ffmpeg_helper import is_ffmpeg_available
+    from pipeline.core import load_preset
+    from pipeline.run import preset_path, run_pipeline
+    from version import APP_VERSION
+    chart = a.input.lower().endswith(".txt")
+    preset = "repitch" if chart and a.preset == "best" else a.preset
+    ids = {st.id for st in load_preset(preset_path(preset)).stages}
+    overrides = _run_overrides(a, ids)
+    pipeline = load_preset(preset_path(preset), overrides)
+    if not is_ffmpeg_available(a.ffmpeg):
+        log.error("FFmpeg is not available: install it or pass --ffmpeg PATH")
+        return 1
+    dev = device(a.device)
+    log.info(f"UltraSinger-ng {APP_VERSION} - {pipeline.name} on {dev}")
+    root = a.output or os.path.join(os.getcwd() if a.input.startswith(("http://", "https://"))
+                                    else os.path.dirname(os.path.abspath(a.input)), "output")
+    song = media_input.prepare(a.input, root, lookup=not a.no_lookup, cookiefile=a.cookiefile)
+    problems = pipeline.validate({"audio.mix", "media"} | ({"chart"} if song.chart else set()))
+    if problems:
+        log.error("the configuration needs inputs this song does not provide:\n  " + "\n  ".join(problems))
+        return 1
+    cache = a.cache or os.path.join(song.song_dir, "cache")
+    store = run_pipeline(song, preset, overrides, cache, dev, verbose=not a.quiet, debug=a.debug, fresh=tuple(a.fresh))
+    if not a.cache and not a.keep_cache:
+        shutil.rmtree(cache, ignore_errors=True)
+    log.info(f"done: {store.get('file.txt')}")
+    return 0
+
+
+def main(argv=None) -> int:
+    a = parser().parse_args(argv)
+    from pipeline import log as plog
+    plog.setup(verbose=not getattr(a, "quiet", False), debug=getattr(a, "debug", False))
+    import pipeline.stages  # noqa: F401
+    from pipeline.core import describe, load_preset, resolve_preset
+    from pipeline.run import preset_path
+
+    if a.cmd == "run":
+        return cmd_run(a)
+    if a.cmd == "stages":
+        print(describe(resolve_preset(preset_path("best"))["params"]))
+        return 0
+    if a.cmd == "show":
+        p = load_preset(preset_path(a.preset), a.set)
+        initial = {"audio.mix", "media"} | ({"chart"} if a.chart else set())
+        if a.where:
+            print(p.describe_positions(a.where, initial))
+            return 0
+        if a.check:
+            problems = p.validate(initial)
+            print("\n".join([" -> ".join(st.id for st in p.stages)] + (problems or ["ok"])
+                            + [f"note: {n}" for n in p.unused_outputs(initial)]))
+            return 1 if problems else 0
+        print(p.show_config())
+        return 0
+    if a.cmd == "estimate":
+        from pipeline import runtimes
+        secs = runtimes.audio_seconds(a.input)
+        if not secs:
+            log.error("can't read the input's duration (estimates need a local audio/video file)")
+            return 1
+        rows, total = runtimes.estimate(load_preset(preset_path(a.preset), a.set).stages, secs, device(a.device))
+        for sid, est, n in rows:
+            print(f"{sid:28s} {'?' if est is None else f'{est:7.1f}s'}  ({n} earlier runs)")
+        print(f"{'total':28s} {total:7.1f}s  for {secs:.0f} s of audio")
+        return 0
+
     from evaluation import plan as plan_mod
-    plan = plan_mod.load(a.plan, a.config)
+    plan = plan_mod.load(a.plan, getattr(a, "config", None))
     if a.cmd == "exp":
         if a.list or not a.name:
             for n, spec in plan["experiments"].items():
                 print(f"{n:16s} songs {spec['songs']}, reports {spec['report']}")
             return 0
-        from pipeline import log
-        log.setup(verbose=False)
         from evaluation import experiments
         experiments.run(plan, a.name, device(a.device), a.allow_protected)
     elif a.cmd == "tune":
@@ -69,14 +213,19 @@ def main(argv=None) -> int:
         names = [n.strip() for n in a.groups.split(",") if n.strip()]
         if a.changed:
             names += [n for n in tuning.changed_groups(plan) if n not in names]
-        from pipeline import log
-        log.setup(verbose=False)
         tuning.Tuner(plan, device(a.device)).run(names)
     elif a.cmd == "adopt":
         from evaluation import tuning
         for ov in tuning.adopt(plan, a.candidate, a.note):
             print(f"adopted {ov}")
         print(f"history entry added to {plan['config_path']}")
+    elif a.cmd == "cache":
+        from pipeline.cache_gc import clean
+        n, gb = clean(os.path.join(plan["evaluation"]["work"], "cache"), a.older_than_hours, tuple(a.keep), a.delete)
+        print(f"{n} files, {gb:.2f} GB older than {a.older_than_hours:g} h" + ("" if a.delete else " (dry run: --delete)"))
+    elif a.cmd == "check":
+        from evaluation import checks
+        return checks.run(plan, a.soak, device(a.device))
     return 0
 
 
