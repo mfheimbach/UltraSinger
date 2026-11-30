@@ -33,6 +33,7 @@ def main():
     ap.add_argument("--device", default="auto")
     ap.add_argument("--work", default="eval_work_ng")
     ap.add_argument("--no-smoke", action="store_true")
+    ap.add_argument("--soak-songs", type=int, help="override the spec's preflight.soak_songs (e.g. 12 for an acceptance soak)")
     args = ap.parse_args()
     os.chdir(ROOT)
 
@@ -164,7 +165,7 @@ def main():
         import tempfile
         work = tempfile.mkdtemp(prefix="preflight_soak_", dir=args.work)   # empty cache: real compute
         try:
-            songs = discover(spec["data"]["train"], None)[: int(soak["soak_songs"])]
+            songs = discover(spec["data"]["train"], None)[: int(args.soak_songs or soak["soak_songs"])]
             ev = tune.Evaluator(spec, work, songs)
             ev.base_overrides = list(spec.get("overrides") or [])
             gpu, ram = [], []
@@ -192,20 +193,27 @@ def main():
 
 
 def _gpu_used_mb(device: str) -> float:
-    """GPU memory in use on the card (all processes), MB; 0 without CUDA."""
+    """GPU memory in use on the card (all processes, stage workers included), MB; 0 without CUDA.
+    nvidia-smi, so this process opens no CUDA context of its own."""
     if device != "cuda":
         return 0.0
-    import torch
-    free, total = torch.cuda.mem_get_info()
-    return (total - free) / 2**20
+    from pipeline.workers import _nvidia_smi
+    rows = _nvidia_smi(["--query-gpu=memory.used"])
+    return float(rows[0]) if rows else 0.0
 
 
 def _rss_mb() -> float:
-    with open("/proc/self/status") as f:
-        for line in f:
-            if line.startswith("VmRSS:"):
-                return int(line.split()[1]) / 1024
-    return 0.0
+    """RAM of this process and every child (the stage workers), MB."""
+    import psutil
+    me = psutil.Process()
+    procs = [me] + me.children(recursive=True)
+    total = 0
+    for p in procs:
+        try:
+            total += p.memory_info().rss
+        except psutil.Error:
+            pass
+    return total / 2**20
 
 
 def finish():
