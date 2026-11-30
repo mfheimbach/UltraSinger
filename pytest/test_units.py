@@ -191,19 +191,14 @@ def test_hyphenate_pyphen_backend_offline():
         hyphenate_each_word("fr", words, "nope")
 
 
-def test_gpu_onnx_session_refused_in_long_lived_process(monkeypatch):
-    """By design: onnxruntime GPU sessions leak in long processes, so they only open in a short-lived
-    one (modules.gpu_subprocess sets the marker). A new module that forgets fails at once."""
+def test_gpu_onnx_session_refused_outside_a_gpu_worker(monkeypatch):
+    """By design: onnxruntime GPU sessions leak in long processes, so they only open in a GPU stage
+    worker (the runner sets the marker and replaces the worker on growth). A module used outside fails."""
     import pytest
     from modules import onnx_session
-    monkeypatch.delenv(onnx_session.SUBPROCESS_ENV, raising=False)
-    with pytest.raises(RuntimeError, match="gpu_subprocess"):
+    monkeypatch.delenv(onnx_session.WORKER_ENV, raising=False)
+    with pytest.raises(RuntimeError, match="GPU stage worker"):
         onnx_session.session(b"not a model", "cuda")
-
-
-def test_gpu_subprocess_marks_child_and_returns_result():
-    from modules import gpu_subprocess
-    assert gpu_subprocess.call("os", "getenv", "ULTRASINGER_GPU_SUBPROCESS") == "1"
 
 
 def test_gpu_model_stage_runs_in_a_worker_with_same_result(tmp_path):

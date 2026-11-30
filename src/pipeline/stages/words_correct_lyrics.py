@@ -19,8 +19,8 @@ class CorrectWithLyrics(Stage):
 
     @dataclass
     class Params:
-        min_match: float          # lyrics with a smaller share of matching words are ignored
-        max_length_ratio: float   # replacements longer/shorter than ratio x + 1 words keep the transcript
+        min_match: float
+        max_length_ratio: float
 
     def run(self, ctx, words, lyrics):
         from modules.Speech_Recognition import lyrics_lookup as ll

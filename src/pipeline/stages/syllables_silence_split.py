@@ -16,9 +16,9 @@ class SilenceSplit(Stage):
 
     @dataclass
     class Params:
-        silence_threshold_db: float   # quieter than this counts as silence
-        min_silence_ms: int           # shortest silence that splits a syllable
-        min_piece: float              # pieces up to this long (s) are not kept on their own
+        silence_threshold_db: float
+        min_silence_ms: int
+        min_piece: float
 
     def run(self, ctx, syllables, audio):
         from modules.Audio.silence_processing import remove_silence_from_transcription_data

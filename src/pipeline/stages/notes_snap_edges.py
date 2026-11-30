@@ -16,10 +16,10 @@ class SnapEdges(Stage):
 
     @dataclass
     class Params:
-        max_shift: float   # seconds an edge may move
-        conf: float        # pitch confidence that counts as voiced
-        min_gap: float     # seconds kept free between notes
-        min_len: float     # shortest note after snapping
+        max_shift: float
+        conf: float
+        min_gap: float
+        min_len: float
 
     def run(self, ctx, notes, pitch):
         from modules.Midi.note_ops import snap_note_edges

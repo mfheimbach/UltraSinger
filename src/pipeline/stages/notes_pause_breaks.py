@@ -17,7 +17,7 @@ class PauseBreaks(Stage):
 
     @dataclass
     class Params:
-        min_gaps: int     # with fewer gaps between notes every gap breaks
+        min_gaps: int
 
     def run(self, ctx, notes):
         from modules.Ultrastar.line_breaks import plan_pause_breaks

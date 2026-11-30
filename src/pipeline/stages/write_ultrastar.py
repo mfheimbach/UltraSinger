@@ -17,13 +17,12 @@ class WriteUltraStar(Stage):
               "vocals": "audio.vocals", "instrumental": "audio.instrumental"}
     outputs = {"txt": "file.txt"}
     optional_inputs = ("vocals", "instrumental")
-    cache = False
 
     @dataclass
     class Params:
         format_version: str
         stems: bool
-        max_bpm: float    # the chart BPM is multiplied up to just below this (finer beat grid)
+        max_bpm: float
 
     def run(self, ctx, notes, tempo, media, language, key, vocals=None, instrumental=None):
         from modules.Audio.convert_audio import convert_audio_format

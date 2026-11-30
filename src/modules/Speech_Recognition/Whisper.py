@@ -88,16 +88,6 @@ def _cached(kind: str, key: tuple, load):
     return model
 
 
-def free_models() -> None:
-    """Release the cached Whisper and alignment models (and their GPU memory)."""
-    _MODELS.clear()
-    import gc
-    gc.collect()
-    torch.cuda.empty_cache()
-
-
-from modules import gpu_memory  # noqa: E402
-gpu_memory.register(free_models)
 
 
 def transcribe_with_whisper(

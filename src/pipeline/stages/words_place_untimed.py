@@ -19,8 +19,8 @@ class PlaceUntimedWords(Stage):
 
     @dataclass
     class Params:
-        gap: float      # seconds after the previous word (or from 0 for the first word)
-        length: float   # seconds
+        gap: float
+        length: float
 
     def run(self, ctx, words):
         out, placed = [], []

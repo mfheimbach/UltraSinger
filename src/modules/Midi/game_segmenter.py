@@ -92,10 +92,8 @@ def game_notes_per_syllable(audio_path: str, transcribed_data, language: str, mo
                             seed: int, radius: int, presence_threshold: float, gpu_max_chunk_seconds: float):
     """For each syllable: list of (start, end, midi_float) voiced notes predicted by GAME.
 
-    On CUDA, GAME runs in a short-lived subprocess per song (modules.gpu_subprocess): onnxruntime's GPU memory pool only grows
-    and memory of earlier sessions was not fully returned, so a long run ran out of memory; a process
-    that exits frees everything. (A fresh model per song is needed anyway: the seeded Random ops keep
-    their state inside a session, so reusing one would make a song's notes depend on earlier songs.)"""
+    A fresh model per song: the seeded Random ops keep their state inside a session, so reusing one
+    would make a song's notes depend on earlier songs."""
     log.info(f"Segmenting notes with {blue_highlighted('GAME')} ({os.path.basename(model_dir)})")
     # Work on timings rounded to 1 ms: fresh transcriptions (float32) and cached JSON (float64)
     # differ by ~1e-7 s, which shifts chunk cuts by a sample and changes GAME's output.
@@ -103,11 +101,7 @@ def game_notes_per_syllable(audio_path: str, transcribed_data, language: str, mo
     timings = [(round(float(s.start), 3), round(float(s.end), 3)) for s in kept]
     args = (audio_path, timings, language, model_dir, device, boundary_threshold, steps, chunk_seconds,
             seed, radius, presence_threshold, gpu_max_chunk_seconds)
-    if device == "cuda":
-        from modules import gpu_subprocess
-        per_syllable, warnings = gpu_subprocess.call("modules.Midi.game_segmenter", "notes_for_timings", *args)
-    else:
-        per_syllable, warnings = notes_for_timings(*args)
+    per_syllable, warnings = notes_for_timings(*args)
     for w in warnings:
         log.warning(w)
     result = {id(s): [] for s in transcribed_data}
@@ -134,8 +128,6 @@ def notes_for_timings(audio_path, timings, language, model_dir, device, boundary
     """GAME over the audio with known syllable timings [(start, end)]. Returns (notes per timing as
     [(start, end, midi)], warnings). On CUDA, chunks longer than gpu_max_chunk_seconds run on CPU:
     decided by length only, so the notes never depend on how much GPU memory happened to be free."""
-    from modules import gpu_memory
-    gpu_memory.free_torch_cache()
     warnings = []
     model = GameModel(model_dir, device, seed)
     cpu_model, long_chunks = None, 0

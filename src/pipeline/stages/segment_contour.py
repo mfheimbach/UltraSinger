@@ -19,8 +19,8 @@ class SegmentContour(Stage):
         smooth_frames: int
         conf_threshold: float
         tuning_correction: bool
-        tuning_min_frames: int     # confident frames needed to estimate the tuning offset
-        min_voiced_frames: int     # syllables with fewer voiced frames are not split
+        tuning_min_frames: int
+        min_voiced_frames: int
 
     def run(self, ctx, syllables, pitch):
         from modules.Midi.segmentation import split_syllables_by_contour

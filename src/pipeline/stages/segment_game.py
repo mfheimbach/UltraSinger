@@ -12,7 +12,7 @@ from pipeline.core import Stage, stage
 class SegmentGAME(Stage):
     """syllables -> syllables split at GAME note boundaries (+ GAME's note pitches in aux.game)."""
     name = "segment.game"
-    version = "6"  # 2: timings rounded to 1 ms; 3: GAME's internal noise seeded (overlaps: syllables.trim_overlaps); 4: CUDA really used (was silently CPU); 5: device per chunk fixed by length; 6: drop GAME results the CPU workers cached
+    version = "1"
     inputs = {"syllables": "syllables|words", "audio": "audio.vocals", "language": "language"}
     outputs = {"syllables": "@syllables", "game": "aux.game"}
 
@@ -22,11 +22,10 @@ class SegmentGAME(Stage):
         boundary_threshold: float
         steps: int
         chunk_seconds: float
-        radius: int                  # boundary decoding radius (frames)
-        presence_threshold: float    # note presence probability
-        seed: int                    # GAME samples noise; other seeds = alternative candidates
-        gpu_max_chunk_seconds: float  # longer chunks always run on CPU (GPU memory grows with length^2;
-                                      # CPU and GPU give slightly different notes, so the split is fixed)
+        radius: int
+        presence_threshold: float
+        seed: int
+        gpu_max_chunk_seconds: float
 
     def run(self, ctx, syllables, audio, language):
         from modules.Midi.game_segmenter import game_notes_per_syllable, split_syllables_by_game

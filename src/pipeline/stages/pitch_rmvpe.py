@@ -10,13 +10,12 @@ from pipeline.core import Stage, stage
 @stage
 class PitchRMVPE(Stage):
     name = "pitch.rmvpe"
-    hash_modules = False  # expensive: keep the cache across unrelated edits, bump version instead
     inputs = {"audio": "audio.vocals"}
     outputs = {"pitch": "pitch"}
 
     @dataclass
     class Params:
-        decode_threshold: float    # frames with peak salience at or below this are unvoiced
+        decode_threshold: float
 
     def run(self, ctx, audio):
         from modules.Pitcher.alt_pitchers import get_pitch_with_rmvpe

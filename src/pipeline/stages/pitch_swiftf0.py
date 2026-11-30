@@ -10,7 +10,6 @@ from pipeline.core import Stage, stage
 @stage
 class PitchSwiftF0(Stage):
     name = "pitch.swiftf0"
-    hash_modules = False  # expensive: keep the cache across unrelated edits, bump version instead
     inputs = {"audio": "audio.processed"}
     outputs = {"pitch": "pitch"}
 

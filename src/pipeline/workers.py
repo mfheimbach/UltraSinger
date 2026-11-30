@@ -29,7 +29,7 @@ import time
 import traceback
 import uuid
 
-from modules.onnx_session import SUBPROCESS_ENV
+from modules.onnx_session import WORKER_ENV
 
 SETTINGS = ("isolate", "recycle_calls", "memory_growth", "gpu_share", "cpu_workers", "ram_share", "timeout")
 
@@ -91,7 +91,7 @@ def _rss_mb() -> float:
 def _serve(conn, gpu: bool, verbose: bool) -> None:
     _pdeathsig()
     if gpu:
-        os.environ[SUBPROCESS_ENV] = "1"     # this process may open CUDA sessions (it is isolated)
+        os.environ[WORKER_ENV] = "1"         # this process may open CUDA sessions (it is isolated)
     from pipeline import log as plog
     plog.setup(verbose=verbose)
     import pipeline.stages  # noqa: F401  (registers the stages)

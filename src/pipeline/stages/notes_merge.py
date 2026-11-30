@@ -17,9 +17,9 @@ class MergeNotes(Stage):
     @dataclass
     class Params:
         slides: bool
-        slide_max_semitones: int   # only with slides: neighbours this close merge into a slide
-        slide_max_sixteenths: float    # only with slides: pieces up to this long count as slides
-        breath_pause_sixteenths: float  # a gap longer than this keeps same-pitch syllables apart
+        slide_max_semitones: int
+        slide_max_sixteenths: float
+        breath_pause_sixteenths: float
         same_pitch_syllables: bool
 
     def run(self, ctx, notes, syllables, tempo):

@@ -15,7 +15,7 @@ class Tempo(Stage):
 
     @dataclass
     class Params:
-        scale: float          # multiply (BPM jitter for evaluation)
+        scale: float
 
     def run(self, ctx, audio):
         from modules.Audio.bpm import get_bpm_from_file

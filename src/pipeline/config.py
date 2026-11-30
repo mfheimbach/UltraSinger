@@ -6,6 +6,8 @@
       <stage>:
         resources: {device: gpu|cpu}      # gpu: runs on CUDA in its own worker process
         cache: true|false                 # keep results on disk, shared between runs and configurations
+        cache_code: modules|stage         # what code keys the cache: the shim and every module it uses
+                                          # (default), or the shim only (expensive stages; stale warning)
         chaos: {seed: <param>}            # random stage: the noise measurement re-rolls this parameter
         params:
           <param>: <value>                # short form
@@ -88,8 +90,8 @@ def to_preset(data: dict) -> dict:
 def resources(data: dict) -> dict:
     """{stage: {device, cache}}: device gpu|cpu; cache: results kept on disk and shared between runs and
     configurations (cheap stages are recomputed instead; None = the shim's own setting)."""
-    return {st: {"device": (d.get("resources") or {}).get("device", "cpu"), "cache": d.get("cache")}
-            for st, d in data["stages"].items()}
+    return {st: {"device": (d.get("resources") or {}).get("device", "cpu"), "cache": d.get("cache"),
+                 "cache_code": d.get("cache_code", "modules")} for st, d in data["stages"].items()}
 
 
 def chaos_param(data: dict, stage: str) -> str | None:

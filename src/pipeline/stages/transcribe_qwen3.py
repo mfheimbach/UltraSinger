@@ -13,7 +13,6 @@ class TranscribeQwen3(Stage):
     name = "transcribe.qwen3"
     inputs = {"audio": "audio.processed"}
     outputs = {"words": "words", "language": "language"}
-    hash_modules = False
 
     @dataclass
     class Params:
@@ -21,7 +20,7 @@ class TranscribeQwen3(Stage):
         aligner: str
         language: str | None
         batch_size: int
-        max_align_seconds: float   # audio per alignment call (the aligner takes at most 180 s)
+        max_align_seconds: float
 
     def run(self, ctx, audio):
         from modules.Speech_Recognition.Qwen3ASR import transcribe_with_qwen3

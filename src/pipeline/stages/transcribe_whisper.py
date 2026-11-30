@@ -11,8 +11,7 @@ from pipeline.core import Stage, stage
 class TranscribeWhisper(Stage):
     """audio -> words (+ detected language). Whisper via whisperX, wav2vec2 word timing."""
     name = "transcribe.whisper"
-    hash_modules = False  # expensive: keep the cache across unrelated edits, bump version instead
-    version = "3"  # 2: timings rounded to 1 ms; 3: untimed words left None (words.place_untimed)
+    version = "1"
     inputs = {"audio": "audio.processed"}
     outputs = {"words": "words", "language": "language"}
 

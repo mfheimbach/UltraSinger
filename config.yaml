@@ -2,6 +2,7 @@ name: best
 stages:
   separate:
     cache: true
+    cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
     resources: {device: gpu}
     chaos: {seed: seed}
     params:
@@ -61,6 +62,7 @@ stages:
         space: [20.0, 60.0, 120.0, 600.0]
   transcribe.whisper:
     cache: true
+    cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
     resources: {device: gpu}
     params:
       model: large-v3-turbo
@@ -73,6 +75,7 @@ stages:
       keep_numbers: false
   transcribe.qwen3:
     cache: true
+    cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
     resources: {device: gpu}
     params:
       model: Qwen/Qwen3-ASR-1.7B
@@ -84,6 +87,7 @@ stages:
         doc: audio per alignment call (the aligner takes at most 180 s)
   words.align_text:
     cache: true
+    cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
     resources: {device: gpu}
     params: {language: null, align_model: null}
   words.place_untimed:
@@ -98,6 +102,7 @@ stages:
         doc: seconds
   lyrics.lrclib:
     cache: true
+    cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
     resources: {device: cpu}
     params:
       max_duration_diff:
@@ -157,6 +162,7 @@ stages:
         doc: 'default: from the chart''s #LANGUAGE'
   pitch.rmvpe:
     cache: true
+    cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
     resources: {device: gpu}
     params:
       decode_threshold:
@@ -165,6 +171,7 @@ stages:
         space: [0.01, 0.03, 0.1]
   pitch.swiftf0:
     cache: true
+    cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
     resources: {device: cpu}
     params: {fmin: 46.875, fmax: 2093.75, confidence_threshold: 0.9}
   segment.game:

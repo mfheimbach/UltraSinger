@@ -15,7 +15,7 @@ class Key(Stage):
 
     @dataclass
     class Params:
-        analysis_seconds: float    # audio from the start used for the key
+        analysis_seconds: float
 
     def run(self, ctx, audio):
         from modules.Audio.key_detector import detect_key_from_audio

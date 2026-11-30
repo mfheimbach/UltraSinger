@@ -13,7 +13,6 @@ class StripPunctuation(Stage):
     name = "words.strip_punctuation"
     inputs = {"words": "words|syllables"}   # works on whichever text level is current
     outputs = {"words": "@words"}
-    cache = False
 
     def run(self, ctx, words):
         from modules.Speech_Recognition.text_ops import strip_punctuation

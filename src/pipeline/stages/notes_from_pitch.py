@@ -20,8 +20,8 @@ class NotesFromPitch(Stage):
         conf_threshold: float
         edge_trim: float
         tuning_correction: bool
-        tuning_min_frames: int     # confident frames needed to estimate the tuning offset
-        fmin: float                # frames outside fmin..fmax (Hz) are ignored
+        tuning_min_frames: int
+        fmin: float
         fmax: float
 
     def run(self, ctx, syllables, pitch):

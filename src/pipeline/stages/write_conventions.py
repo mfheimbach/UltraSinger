@@ -19,7 +19,6 @@ class WriteConventions(Stage):
     name = "write.conventions"
     inputs = {"txt": "file.txt"}
     outputs = {"txt": "file.txt"}
-    cache = False
 
     @dataclass
     class Params:
@@ -27,12 +26,12 @@ class WriteConventions(Stage):
         line_breaks: bool
         apostrophes: bool
         capitalise: bool
-        break_long_gap_s: float      # line-break position rules (see conventions.fix_line_break_timing)
+        break_long_gap_s: float
         break_long_offset_s: float
         break_mid_gap_s: float
         break_mid_offset_s: float
         break_touch_beats: int
-        break_beat_rules: list       # [[max_gap_beats, beats_before_next_line], ...]
+        break_beat_rules: list
         break_far_offset_beats: int
 
     def run(self, ctx, txt):

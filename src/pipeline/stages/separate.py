@@ -12,18 +12,17 @@ from pipeline.core import Stage, stage
 class SeparateVocals(Stage):
     """mix -> vocals + instrumental (Demucs, or python-audio-separator models; optional 2nd pass)."""
     name = "separate"
-    version = "2"  # 2: demucs' random shift seeded (separations were not reproducible)
-    hash_modules = False  # expensive: keep the cache across unrelated edits, bump version instead
+    version = "1"
     inputs = {"audio": "audio.mix"}
     outputs = {"vocals": "audio.vocals", "instrumental": "audio.instrumental"}
 
     @dataclass
     class Params:
-        model: str            # demucs model
-        separator_model: str | None    # audio-separator model file instead of demucs (e.g. new models)
-        seed: int                         # demucs' random time shift; other seeds = alternative candidates
-        separator_segment_size: int       # audio-separator (MDXC) segment size
-        separator_overlap: int            # audio-separator (MDXC) overlap
+        model: str
+        separator_model: str | None
+        seed: int
+        separator_segment_size: int
+        separator_overlap: int
 
     def run(self, ctx, audio):
         from modules.Audio.separation import DemucsModel, separate_vocal_from_audio

@@ -11,14 +11,13 @@ from pipeline.core import Stage, stage
 class LyricsLookupLRCLIB(Stage):
     """media + audio duration -> candidate lyrics from lrclib.net."""
     name = "lyrics.lrclib"
-    hash_modules = False  # expensive: keep the cache across unrelated edits, bump version instead
     inputs = {"media": "media", "audio": "audio.processed"}
     outputs = {"lyrics": "lyrics"}
 
     @dataclass
     class Params:
-        max_duration_diff: float   # seconds; LRCLIB entries of other versions are skipped
-        max_candidates: int        # lyrics versions kept for the correction step
+        max_duration_diff: float
+        max_candidates: int
 
     def run(self, ctx, media, audio):
         import librosa

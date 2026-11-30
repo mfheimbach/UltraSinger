@@ -18,7 +18,7 @@ class SyllablesFromChart(Stage):
 
     @dataclass
     class Params:
-        language: str | None   # default: from the chart's #LANGUAGE
+        language: str | None
 
     def run(self, ctx, chart):
         import re

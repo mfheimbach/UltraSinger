@@ -39,15 +39,34 @@ from typing import Any
 _FILE_FP: dict[tuple, str] = {}
 
 
+def code_normalized(src: str) -> str:
+    """Python source as its syntax tree without docstrings: comments, docstrings and formatting never
+    change a cache key, only code does."""
+    import ast
+    import textwrap
+    tree = ast.parse(textwrap.dedent(src))
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and body \
+                and isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], "value", None), ast.Constant) \
+                and isinstance(body[0].value.value, str):
+            node.body = body[1:] or [ast.Pass()]
+    return ast.dump(tree, annotate_fields=False, include_attributes=False)
+
+
 def _file_fingerprint(path: str) -> str:
-    """Full-content hash of a file, memoized per (path, size, mtime)."""
+    """Hash of a file (Python files: of their code, see code_normalized), memoized per (path, size, mtime)."""
     st = os.stat(path)
     key = (os.path.abspath(path), st.st_size, st.st_mtime_ns)
     if key not in _FILE_FP:
         h = hashlib.sha1()
-        with open(path, "rb") as f:
-            for block in iter(lambda: f.read(1 << 22), b""):
-                h.update(block)
+        if path.endswith(".py"):
+            with open(path, encoding="utf-8", errors="replace") as f:
+                h.update(code_normalized(f.read()).encode())
+        else:
+            with open(path, "rb") as f:
+                for block in iter(lambda: f.read(1 << 22), b""):
+                    h.update(block)
         _FILE_FP[key] = h.hexdigest()[:16]
     return _FILE_FP[key]
 
@@ -135,8 +154,8 @@ def code_fingerprint(cls: type, with_modules: bool = True) -> str:
     if key not in _CODE_FP:
         import inspect
         try:
-            src = inspect.getsource(cls)
-        except (OSError, TypeError):
+            src = code_normalized(inspect.getsource(cls))
+        except (OSError, TypeError, SyntaxError):
             src = cls.__qualname__
         h = hashlib.sha1(src.encode())
         if with_modules:
@@ -301,6 +320,7 @@ class Pipeline:
                 st.gpu_model = resources[s.use]["device"] == "gpu"
                 if resources[s.use].get("cache") is not None:
                     st.cache = bool(resources[s.use]["cache"])
+                st.hash_modules = resources[s.use].get("cache_code", "modules") == "modules"
             self.stages.append(st)
 
     def effective_config(self) -> list[dict]:

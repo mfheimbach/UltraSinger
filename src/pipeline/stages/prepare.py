@@ -19,11 +19,11 @@ class PrepareVocals(Stage):
     @dataclass
     class Params:
         denoise: bool
-        denoise_reduction_db: float   # ffmpeg afftdn noise reduction
-        denoise_floor_db: float       # ffmpeg afftdn noise floor
+        denoise_reduction_db: float
+        denoise_floor_db: float
         mute_silence: bool
-        silence_threshold_db: float   # quieter than this counts as silence (muted)
-        min_silence_ms: int           # shortest silence that is muted
+        silence_threshold_db: float
+        min_silence_ms: int
 
     def run(self, ctx, audio):
         from modules.Audio.convert_audio import convert_audio_to_mono_wav

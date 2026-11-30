@@ -14,7 +14,6 @@ class WriteMidi(Stage):
     name = "write.midi"
     inputs = {"notes": "notes", "tempo": "tempo"}
     outputs = {"midi": "file.midi"}
-    cache = False
 
     @dataclass
     class Params:

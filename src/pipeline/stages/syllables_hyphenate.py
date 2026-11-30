@@ -17,7 +17,7 @@ class Hyphenate(Stage):
     @dataclass
     class Params:
         enabled: bool
-        backend: str      # pyhyphen (downloads LibreOffice dicts; fr broken upstream) | pyphen (bundled)
+        backend: str
 
     def run(self, ctx, words, language):
         from modules.Speech_Recognition.hyphenation import hyphenate_each_word

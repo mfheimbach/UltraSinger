@@ -13,13 +13,12 @@ class Calibrate(Stage):
     name = "notes.calibrate"
     inputs = {"notes": "notes"}
     outputs = {"notes": "notes"}
-    cache = False
 
     @dataclass
     class Params:
         offset: float
         end_extension: float
-        min_len: float     # shortest note (s); the next onset still wins
+        min_len: float
 
     def run(self, ctx, notes):
         from modules.Midi.note_ops import apply_timing_calibration

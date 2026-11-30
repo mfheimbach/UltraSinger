@@ -218,3 +218,11 @@ def test_where_lists_valid_positions():
     ids = [s.id for s in p.stages if s.id != "notes.calibrate"]
     valid_after = {ids[i - 1] for i in positions if i}
     assert "notes.from_pitch" in valid_after and "transcribe.whisper" not in valid_after
+
+
+def test_cache_keys_ignore_comments_and_docstrings():
+    from pipeline.core import code_normalized
+    a = 'class A:\n    """doc"""\n    x = 1  # note\n    def f(self):\n        """more"""\n        return 2\n'
+    b = 'class A:\n    x = 1\n\n    def f(self):\n        return 2\n'
+    c = 'class A:\n    x = 2\n    def f(self):\n        return 2\n'
+    assert code_normalized(a) == code_normalized(b) != code_normalized(c)

@@ -16,22 +16,22 @@ class LineBreaks(Stage):
 
     @dataclass
     class Params:
-        model: str               # punctuation-restoration model
-        intercept: float         # break score = intercept + w_pause * log(pause + pause_floor) + w_punct * logit(p)
+        model: str
+        intercept: float
         w_pause: float
         w_punct: float
-        chars_mean: float        # line length prior (characters), from the charts
+        chars_mean: float
         chars_sd: float
         chars_max: int
-        dur_median: float        # line duration prior (seconds, log-normal)
+        dur_median: float
         dur_log_sd: float
         prior_weight: float
         max_words: int
-        pause_floor: float       # s added to pauses before the log
-        prob_floor: float        # punctuation probabilities clipped to [prob_floor, 1 - prob_floor]
-        dur_floor: float         # shortest line duration (s) for the prior
-        punct_chunk: int         # words per punctuation-model call
-        punct_context: int       # words of context on each side of a chunk
+        pause_floor: float
+        prob_floor: float
+        dur_floor: float
+        punct_chunk: int
+        punct_context: int
 
     def run(self, ctx, notes):
         from modules.Ultrastar.line_breaks import LineBreakModel, plan_line_breaks

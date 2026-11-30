@@ -14,7 +14,6 @@ class AlignText(Stage):
     name = "words.align_text"
     inputs = {"audio": "audio.processed", "text": "lyrics.text"}
     outputs = {"words": "words", "language": "language"}
-    hash_modules = False
 
     @dataclass
     class Params:

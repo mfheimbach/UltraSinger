@@ -19,8 +19,7 @@ class QuantizeKey(Stage):
 
     @dataclass
     class Params:
-        min_offset: float   # move a note only if its unrounded pitch is at least this far from the
-                            # note's centre (0 = always): a clean chromatic note stays
+        min_offset: float
 
     def run(self, ctx, notes, key):
         from modules.Midi.key_quantize import get_allowed_notes_for_key
