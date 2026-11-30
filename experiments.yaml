@@ -13,11 +13,9 @@ evaluation:               # how songs are scored and where results go (src/evalu
   flush_every: 50         # charts per store part file
   bootstrap: 2000         # resamples for report CIs
   report_seed: 0
-  report_metrics: [conpoff_f1, conp_f1, con_f1, off_f1, line_f1, lyrics_acc, usdx_medium, usdx_medium_precision,
-                   voicing_recall, voicing_precision, time_ratio, note_count_ratio, onset_f1_50ms, best_offset_ms]
-objective:                # per song: weighted sum x (floor + (1 - floor) x factor); symmetric note F1s: mirror the charts
-  sum: {conpoff_f1: 1.0, conp_f1: 0.5, line_f1: 0.25}
-  multiply: {lyrics_acc: 0.5}   # wrong words halve a chart's value; failed transcriptions still count
+  report_metrics: all     # every metric, objective and note score first (or a list)
+objective:                # per song: weighted sum (x floor + (1 - floor) x each `multiply` metric)
+  sum: {note_score: 1.0}  # notes paired one-to-one, start/end/pitch/text costs linear up to a cap (evaluation.metrics)
 checks:
   soak: {songs: 3, max_gpu_growth_mb: 300, max_ram_growth_mb: 1000}   # songs computed fresh in a row; growth after song 1
 experiments:              # us exp <name>
@@ -25,13 +23,6 @@ experiments:              # us exp <name>
     songs: {split: train, n: 50}
     replicates: {engines: [segment.game, separate], seeds: [0, 1, 2]}
     report: [noise]
-  gaming_check:           # one-off: the objective must not reward overlong notes; run once, then delete
-    songs: {split: train, n: 12}
-    configs: {current: []}
-    rescore:                # the current charts with every note end moved (seconds); no extra pipeline runs
-      end_shift: [-0.06, 0.0, 0.06, 0.15, 0.25]
-    reference: current
-    report: [paired]
 tuning:                   # us tune --groups "a,b" | --changed   (nothing by default)
   songs: {split: train, n: 50}   # one fixed, stratified subset: every group is searched on it
   holdout: {split: holdout, burned: exclude}   # scores the final combination once; adopt burns these songs

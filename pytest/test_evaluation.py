@@ -127,17 +127,3 @@ def test_burned_songs_can_be_left_out_of_a_selection(monkeypatch, tmp_path):
     hold = S.songs(plan, {"split": "holdout", "burned": "exclude"})
     assert hold and not any(s.name in burned for s in hold)
 
-
-def test_rescore_end_shift_scores_the_same_chart_with_moved_ends():
-    import os
-    from evaluation import usdx
-    from evaluation.engine import chart_metrics
-    path = os.path.join(os.path.dirname(__file__), "fixtures", "golden_tail.txt")
-    gt = usdx.read(path)
-    text = open(path, encoding="utf-8").read()
-    same = chart_metrics(gt, text)
-    assert chart_metrics(gt, text, lambda s: usdx.shift_ends(s, 0.0)) == same
-    longer = chart_metrics(gt, text, lambda s: usdx.shift_ends(s, 0.25))
-    assert longer["off_f1"] < same["off_f1"]
-    s = usdx.shift_ends(usdx.read(path), 10.0)
-    assert all(a.end <= b.start for a, b in zip(s.notes, s.notes[1:]))       # never past the next note

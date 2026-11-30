@@ -35,7 +35,7 @@ the code version that made it) and `run_log.jsonl`.
   `config.yaml`; tests are generated from the config.
 - `experiments.yaml`: how we measure. Songs are chosen automatically (seeded split by artist group,
   stratified by edition; songs tuned on before never go to test; the test split is protected), the
-  objective (symmetric note F1s, COnPOff), declared experiments and tuning groups.
+  objective (note score: notes paired one-to-one, start/end/pitch/syllable costs linear up to a cap; tests prove it cannot be gamed), declared experiments and tuning groups.
 - `data/singstar.yaml`: the song catalog (pool, exclusions, hard and burned songs; names only; the
   audio and charts are private and never in git).
 - `presets/`: small overlays of the configuration (`base: config`).

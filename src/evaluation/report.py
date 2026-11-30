@@ -33,33 +33,51 @@ def with_objective(df: pd.DataFrame, spec: dict) -> pd.DataFrame:
     return w
 
 
+FIRST = ["objective", "note_score", "note_score_start", "note_score_end", "note_score_pitch", "note_score_text",
+         "start_bias_ms", "end_bias_ms", "duration_bias_ms", "start_mae_ms", "end_mae_ms", "pitch_err_semitones",
+         "syllable_text_sim", "note_pairs", "note_missing", "note_extra", "time_pitch_iou"]
+
+
+def shown(w: pd.DataFrame, wanted) -> list[str]:
+    """Metrics for a report: 'all' = every numeric column (objective and note score first), else the list."""
+    cols = [c for c in w.columns if c not in ("song", "label") and pd.api.types.is_numeric_dtype(w[c])]
+    if wanted != "all":
+        return ["objective"] + [m for m in wanted if m in cols and m != "objective"]
+    return [m for m in FIRST if m in cols] + sorted(c for c in cols if c not in FIRST)
+
+
 def summary(w: pd.DataFrame, metrics: list[str]) -> str:
-    rows = w.groupby("label")[metrics].mean()
+    """Metrics as rows, configurations as columns: mean over songs."""
+    labels = list(w["label"].unique())
+    means = w.groupby("label")[metrics].mean()
     n = w.groupby("label")["song"].nunique()
-    lines = ["| config | songs | " + " | ".join(metrics) + " |", "|---|---|" + "---|" * len(metrics)]
-    for label, r in rows.iterrows():
-        lines.append(f"| {label} | {n[label]} | " + " | ".join(f"{r[m]:.4f}" for m in metrics) + " |")
+    lines = ["| metric | " + " | ".join(f"{lb} ({n[lb]})" for lb in labels) + " |", "|---|" + "---|" * len(labels)]
+    for m in metrics:
+        lines.append(f"| {m} | " + " | ".join(f"{means.loc[lb, m]:.4f}" for lb in labels) + " |")
     return "\n".join(lines)
 
 
 def paired(w: pd.DataFrame, reference: str, metrics: list[str], boot: int, seed: int) -> str:
+    """Metrics as rows: the reference's mean, then per configuration the paired difference
+    (configuration - reference) over songs with a bootstrap 95% CI."""
     rng = np.random.default_rng(seed)
     ref = w[w["label"] == reference].set_index("song")
-    lines = [f"Paired difference config - {reference}: mean over songs [bootstrap 95% CI].", "",
-             "| config | songs | " + " | ".join(metrics) + " |", "|---|---|" + "---|" * len(metrics),
-             f"| {reference} (mean) | {len(ref)} | " + " | ".join(f"{ref[m].mean():.4f}" for m in metrics) + " |"]
-    for label in [x for x in w["label"].unique() if x != reference]:
-        cur = w[w["label"] == label].set_index("song")
-        common = cur.index.intersection(ref.index)
+    others = [x for x in w["label"].unique() if x != reference]
+    cur = {lb: w[w["label"] == lb].set_index("song") for lb in others}
+    common = {lb: cur[lb].index.intersection(ref.index) for lb in others}
+    lines = [f"Paired difference configuration - {reference}: mean over songs [bootstrap 95% CI].", "",
+             f"| metric | {reference} ({len(ref)}) | " + " | ".join(f"{lb} ({len(common[lb])})" for lb in others) + " |",
+             "|---|---|" + "---|" * len(others)]
+    for m in metrics:
         cells = []
-        for m in metrics:
-            d = (cur.loc[common, m] - ref.loc[common, m]).dropna().to_numpy()
+        for lb in others:
+            d = (cur[lb].loc[common[lb], m] - ref.loc[common[lb], m]).dropna().to_numpy()
             if d.size == 0:
                 cells.append("-")
                 continue
             lo, hi = np.percentile(rng.choice(d, (boot, d.size)).mean(axis=1), [2.5, 97.5])
             cells.append(f"{d.mean():+.4f} [{lo:+.4f}, {hi:+.4f}]")
-        lines.append(f"| {label} | {len(common)} | " + " | ".join(cells) + " |")
+        lines.append(f"| {m} | {ref[m].mean():.4f} | " + " | ".join(cells) + " |")
     return "\n".join(lines)
 
 

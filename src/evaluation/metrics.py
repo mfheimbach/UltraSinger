@@ -1,6 +1,11 @@
 """Compare a generated UltraStar song against a ground-truth one.
 
-Three families of metrics:
+The objective is `note_score` (see note_score): notes paired one-to-one, every pair scored on start,
+end, pitch and syllable text with costs that grow linearly up to a cap, every unpaired note scored 0.
+It is 1 only for the chart itself; longer, shorter, shifted, split, merged, extra or missing notes all
+cost, and there is no tolerance edge to optimise towards.
+
+Diagnostics, reported next to it:
 
 * frame-level (10 ms grid): voicing and pitch, robust to different note
   segmentation. Pitch metrics are chroma based (octave ignored), as in
@@ -11,6 +16,7 @@ Three families of metrics:
   pitch +-50 cents (octave-folded, as USDX), offset within max(50 ms, 20% of the chart note).
   Symmetric: extra or overstretched notes cost as much as missing ones.
 * lyrics: word and character error rate.
+* time-pitch IoU: time both charts sing the same pitch class over time either sings.
 
 `usdx_medium` approximates what a singer would score on the real chart
 if they sang the generated chart perfectly (USDX medium difficulty:
@@ -27,6 +33,11 @@ import numpy as np
 from evaluation.usdx import Song
 
 HOP = 0.01
+# note_score: a pair's cost per aspect grows linearly with the error up to its cap (then 1)
+NOTE_START_CAP = 1.0     # s; notes whose starts are further apart are never paired
+NOTE_END_CAP = 1.0       # s
+NOTE_PITCH_CAP = 6.0     # semitones, octave-folded (0..6): 6 = the furthest pitch class
+NOTE_WEIGHTS = {"start": 1.0, "end": 1.0, "pitch": 1.0, "text": 1.0}
 BOUNDARY_TAU = 0.1   # s: boundary error at which a start/end counts as fully wrong (quadratic below)
 
 
@@ -292,6 +303,76 @@ def lyric_metrics(gt: Song, pred: Song) -> dict:
     return {"wer": wer, "cer": jiwer.cer(ref, hyp or "<empty>"), "lyrics_acc": max(0.0, 1.0 - wer)}
 
 
+def _syllable(text: str) -> str:
+    return _norm_words([text.replace("~", "")])
+
+
+def note_score(gt: Song, pred: Song) -> dict:
+    """Soft note F1. Pair similarity = 1 - weighted mean of the aspect costs (start, end, pitch, text;
+    each min(error / cap, 1)); pairs are chosen one-to-one to maximise total similarity (starts within
+    NOTE_START_CAP); score = 2 x total similarity / (chart notes + our notes). Pitch is skipped for the
+    chart's unpitched notes, text for languages whose charts are romanized. Also per aspect the same
+    score with only that aspect, signed mean errors of the pairs (biases) and missing / extra counts."""
+    import Levenshtein
+    from scipy.optimize import linear_sum_assignment
+    g, p = gt.notes, pred.notes
+    n, m = len(g), len(p)
+    if n == 0 or m == 0:
+        return {"note_score": 0.0} if n or m else {}
+    gs, ge = np.array([x.start for x in g]), np.array([x.end for x in g])
+    ps, pe = np.array([x.start for x in p]), np.array([x.end for x in p])
+    ds, de = ps[None, :] - gs[:, None], pe[None, :] - ge[:, None]
+    gpitch, ppitch = np.array([x.pitch for x in g]), np.array([x.pitch for x in p])
+    dp = _chroma_dist(gpitch[:, None], ppitch[None, :]).astype(float)
+    pitched = np.array([x.pitched for x in g])
+    lang = gt.language.lower()
+    use_text = not ("roman" in lang or any(x in lang for x in NON_LATIN))
+    near = np.abs(ds) < NOTE_START_CAP
+    text_cost = np.zeros((n, m))
+    if use_text:
+        gt_syl, pr_syl = [_syllable(x.text) for x in g], [_syllable(x.text) for x in p]
+        for i, j in zip(*np.nonzero(near)):
+            a, b = gt_syl[i], pr_syl[j]
+            text_cost[i, j] = 0.0 if a == b else 1.0 - Levenshtein.ratio(a, b)
+    cost = {"start": np.minimum(np.abs(ds) / NOTE_START_CAP, 1.0),
+            "end": np.minimum(np.abs(de) / NOTE_END_CAP, 1.0),
+            "pitch": np.where(pitched[:, None], np.minimum(dp / NOTE_PITCH_CAP, 1.0), 0.0),
+            "text": text_cost}
+    w = {k: v for k, v in NOTE_WEIGHTS.items() if k != "text" or use_text}
+    sim = 1.0 - sum(w[k] * cost[k] for k in w) / sum(w.values())
+    sim = np.where(near, sim, 0.0)
+    rows, cols = linear_sum_assignment(-sim)
+    keep = sim[rows, cols] > 0
+    rows, cols = rows[keep], cols[keep]
+    k = len(rows)
+    out = {"note_score": float(2 * sim[rows, cols].sum() / (n + m)),
+           "note_pairs": k, "note_missing": n - k, "note_extra": m - k}
+    for a in w:
+        out[f"note_score_{a}"] = float(2 * (1.0 - cost[a][rows, cols]).sum() / (n + m))
+    if k:
+        out["start_bias_ms"] = float(ds[rows, cols].mean() * 1000)
+        out["end_bias_ms"] = float(de[rows, cols].mean() * 1000)
+        out["duration_bias_ms"] = float((de - ds)[rows, cols].mean() * 1000)
+        out["start_mae_ms"] = float(np.abs(ds[rows, cols]).mean() * 1000)
+        out["end_mae_ms"] = float(np.abs(de[rows, cols]).mean() * 1000)
+        pr = pitched[rows]
+        if pr.any():
+            out["pitch_err_semitones"] = float(dp[rows, cols][pr].mean())
+        if use_text:
+            out["syllable_text_sim"] = float(1.0 - text_cost[rows, cols].mean())
+    return out
+
+
+def time_pitch_iou(gt: Song, pred: Song) -> dict:
+    """Time both sing the same pitch class (unpitched chart notes: any) over time either sings."""
+    t = _grid([gt, pred])
+    gv, gp, _, gpitch = _rasterize(gt, t)
+    pv, _, _, ppitch = _rasterize(pred, t)
+    same = gv & pv & (~gp | (~np.isnan(ppitch) & (_chroma_dist(np.nan_to_num(gpitch), np.nan_to_num(ppitch)) == 0)))
+    either = gv | pv
+    return {"time_pitch_iou": _safe(same.sum(), either.sum())}
+
+
 def evaluate(gt: Song, pred: Song) -> dict:
     res = {}
     res.update(frame_metrics(gt, pred))
@@ -301,4 +382,6 @@ def evaluate(gt: Song, pred: Song) -> dict:
     res.update(timing_metrics(gt, pred))
     res.update(line_metrics(gt, pred))
     res.update(lyric_metrics(gt, pred))
+    res.update(note_score(gt, pred))
+    res.update(time_pitch_iou(gt, pred))
     return res

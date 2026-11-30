@@ -1,0 +1,139 @@
+"""The objective cannot be gamed: it is 1 only for the chart itself, and every way of making a chart
+worse lowers it (and more of the same lowers it more)."""
+import copy
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+from evaluation import plan as plan_mod, report, usdx  # noqa: E402
+from evaluation.engine import chart_metrics  # noqa: E402
+
+CHART = os.path.join(os.path.dirname(__file__), "fixtures", "golden_tail.txt")
+GT = usdx.read(CHART)
+OBJECTIVE = plan_mod.load()["objective"]
+
+
+def score(edit) -> float:
+    import pandas as pd
+    pred = edit(copy.deepcopy(GT))
+    m = chart_metrics(GT, CHART, lambda s: s.notes.__setitem__(slice(None), pred.notes))
+    return float(report.objective(pd.DataFrame([m]), OBJECTIVE).iloc[0])
+
+
+def shift(seconds):
+    def f(s):
+        for n in s.notes:
+            n.start, n.end = max(0.0, n.start + seconds), max(0.0, n.end + seconds)
+        return s
+    return f
+
+
+def stretch(seconds):
+    return lambda s: usdx.shift_ends(s, seconds)
+
+
+def gap(fraction):
+    """Every note shortened to (1 - fraction) of its length."""
+    def f(s):
+        for n in s.notes:
+            n.end = n.start + (n.end - n.start) * (1 - fraction)
+        return s
+    return f
+
+
+def split_every(k):
+    def f(s):
+        out = []
+        for i, n in enumerate(s.notes):
+            if i % k == 0 and n.end - n.start > 0.1:
+                mid = (n.start + n.end) / 2
+                out += [usdx.Note(n.kind, n.start, mid, n.pitch, n.text), usdx.Note(n.kind, mid, n.end, n.pitch, "~")]
+            else:
+                out.append(n)
+        s.notes = out
+        return s
+    return f
+
+
+def merge_every(k):
+    def f(s):
+        out, i = [], 0
+        while i < len(s.notes):
+            n = s.notes[i]
+            if i % k == 0 and i + 1 < len(s.notes):
+                nxt = s.notes[i + 1]
+                out.append(usdx.Note(n.kind, n.start, nxt.end, n.pitch, n.text + nxt.text))
+                i += 2
+            else:
+                out.append(n)
+                i += 1
+        s.notes = out
+        return s
+    return f
+
+
+def drop_every(k):
+    def f(s):
+        s.notes = [n for i, n in enumerate(s.notes) if i % k]
+        return s
+    return f
+
+
+def add_after_every(k):
+    def f(s):
+        out = []
+        for i, n in enumerate(s.notes):
+            out.append(n)
+            if i % k == 0:
+                out.append(usdx.Note(n.kind, n.end, n.end + 0.05, n.pitch, "~"))
+        s.notes = out
+        return s
+    return f
+
+
+def pitch_every(k, semitones):
+    def f(s):
+        for i, n in enumerate(s.notes):
+            if i % k == 0:
+                n.pitch += semitones
+        return s
+    return f
+
+
+def text_every(k):
+    def f(s):
+        for i, n in enumerate(s.notes):
+            if i % k == 0:
+                n.text = "xq"
+        return s
+    return f
+
+
+def test_the_chart_itself_scores_1():
+    assert score(lambda s: s) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("name, edits", [
+    ("longer notes", [stretch(x) for x in (0.05, 0.2, 0.5)]),
+    ("shorter notes", [gap(x) for x in (0.1, 0.3, 0.6)]),
+    ("later", [shift(x) for x in (0.02, 0.2, 0.8)]),
+    ("earlier", [shift(-x) for x in (0.02, 0.2, 0.8)]),
+    ("split notes", [split_every(k) for k in (8, 3, 1)]),
+    ("merged notes", [merge_every(k) for k in (8, 4, 2)]),
+    ("missing notes", [drop_every(k) for k in (8, 3, 2)]),
+    ("extra notes", [add_after_every(k) for k in (8, 3, 1)]),
+    ("wrong pitch", [pitch_every(4, x) for x in (1, 3, 6)]),
+    ("wrong pitch, more notes", [pitch_every(k, 1) for k in (8, 3, 1)]),
+    ("wrong syllables", [text_every(k) for k in (8, 3, 1)]),
+])
+def test_every_degradation_lowers_the_objective_and_more_lowers_it_more(name, edits):
+    scores = [score(e) for e in edits]
+    assert scores[0] < 1.0, name
+    assert all(a > b for a, b in zip(scores, scores[1:])), (name, scores)
+
+
+def test_octaves_are_free_as_in_the_game():
+    assert score(pitch_every(1, 12)) == pytest.approx(1.0)
