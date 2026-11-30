@@ -222,12 +222,14 @@ def _capture_fds(logger: logging.Logger):
 
 
 @contextlib.contextmanager
-def stage_scope(stage_id: str, cache_key: str | None, verbose: bool):
-    """Log start/done/failed with duration and memory; route everything printed into the log."""
+def stage_scope(stage_id: str, cache_key: str | None, verbose: bool, capture: bool = True):
+    """Log start/done/failed with duration and memory; route everything printed into the log.
+    capture False: the stage runs in a worker process, which captures its own output (file descriptors
+    are process-wide, so threads of this process must not redirect them)."""
     logger = get(f"stage.{stage_id}")
     t0 = time.time()
     logger.info(f"{stage_id} ...", extra={"stage": stage_id, "event": "start", "cache_key": cache_key})
-    capture = contextlib.nullcontext() if _state["debug"] else _capture_fds(get(f"stage.{stage_id}.output"))
+    capture = contextlib.nullcontext() if _state["debug"] or not capture else _capture_fds(get(f"stage.{stage_id}.output"))
     try:
         with capture:
             yield logger

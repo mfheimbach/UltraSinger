@@ -465,8 +465,8 @@ class Pipeline:
                 from pipeline import runtimes
                 from pipeline.log import peak_rss_mb
                 t0 = time.time()
-                with stage_scope(st.id, key, ctx.verbose):
-                    from pipeline import workers
+                from pipeline import workers
+                with stage_scope(st.id, key, ctx.verbose, capture=not workers.isolated(st, ctx, self.runner)):
                     result = workers.run(st, ctx, args, self.runner)
                 meta = {"created": time.strftime("%Y-%m-%d %H:%M:%S"), "seconds": round(time.time() - t0, 2),
                         "peak_rss_mb": peak_rss_mb(), "device": ctx.device, "cpus": os.cpu_count(),

@@ -105,7 +105,10 @@ def _serve(conn, gpu: bool, verbose: bool) -> None:
             return
         st, ctx, args = msg
         try:
-            res = run_stage_here(st, ctx, args)
+            import contextlib
+            cap = contextlib.nullcontext() if plog._state["debug"] else plog._capture_fds(plog.get(f"stage.{st.id}.output"))
+            with cap:
+                res = run_stage_here(st, ctx, args)
             conn.send(("ok", res, _rss_mb()))
         except BaseException:  # noqa: BLE001  (reported to the runner, which raises it)
             conn.send(("err", traceback.format_exc(), _rss_mb()))

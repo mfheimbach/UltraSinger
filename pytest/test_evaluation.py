@@ -111,3 +111,9 @@ def test_every_experiment_is_well_formed():
         assert set(spec["report"]) <= {"summary", "paired", "noise"}, name
         if "paired" in spec["report"]:
             assert spec["reference"] in configs(PLAN, spec), name
+
+
+def test_small_editions_still_fill_every_split():
+    cat = Catalog(tuple((Song(f"A{i} - S", "t"), f"E{i}") for i in range(10)), (), frozenset())
+    parts = split(cat, {"train": 0.5, "holdout": 0.5}, 0)
+    assert len(parts["train"]) == len(parts["holdout"]) == 5

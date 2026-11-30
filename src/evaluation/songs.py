@@ -130,14 +130,21 @@ def split(cat: Catalog, fractions: dict[str, float], seed: int) -> dict[str, lis
         main = max(sorted(set(eds)), key=eds.count)
         by_edition.setdefault(main, []).append(g)
     out = {k: [] for k in fractions}
+    g_filled = {k: 0 for k in fractions}
+    g_total = 0
     for edition in sorted(by_edition):
         gs = sorted(by_edition[edition], key=lambda g: _h(seed, g))
         total = sum(len(groups[g]) for g in gs)
         filled = {k: 0 for k in fractions}
         for g in gs:
+            n = len(groups[g])
+            g_total += n
             allowed = [k for k in fractions if not (k == "test" and any(s.name in cat.burned for s, _ in groups[g]))]
-            k = max(allowed, key=lambda k: (fractions[k] * total - filled[k], -list(fractions).index(k)))
-            filled[k] += len(groups[g])
+            # the split furthest below its share in this edition; ties (small editions) by the overall share
+            k = max(allowed, key=lambda k: (round(fractions[k] * total - filled[k], 9),
+                                            fractions[k] * g_total - g_filled[k], -list(fractions).index(k)))
+            filled[k] += n
+            g_filled[k] += n
             out[k] += groups[g]
     return {k: sorted(v, key=lambda x: x[0].name) for k, v in out.items()}
 

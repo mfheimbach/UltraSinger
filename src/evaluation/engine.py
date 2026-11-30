@@ -191,6 +191,9 @@ class Engine:
 
 
 def _threads(cfg: dict) -> int:
-    """Songs driven at once: the CPU worker pool's size (the runner limits memory itself)."""
+    """Songs driven at once: the CPU worker pool's size (the runner limits memory itself). Only with
+    every stage in a worker: stages run here would share this process's file descriptors and memory."""
+    if cfg["runner"]["isolate"] != "all":
+        return 1
     n = cfg["runner"]["cpu_workers"]
     return max(1, (os.cpu_count() or 2) - 2) if n == "auto" else int(n)
