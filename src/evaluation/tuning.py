@@ -2,8 +2,8 @@
 noise, confirm the combination once on the holdout. Writes a candidate overlay; adopting it into
 config.yaml (with a history entry) is a separate, deliberate step.
 
-    python src/cli.py tune --groups "note timing,beat grid"     # named groups
-    python src/cli.py tune --changed                             # groups whose stage code changed since
+    us tune --groups "note timing,beat grid"     # named groups
+    us tune --changed                             # groups whose stage code changed since
                                                                  # the last tuning recorded in config history
 Nothing is tuned by default: a run names what to tune.
 

@@ -20,7 +20,7 @@ objective:                # per song: weighted sum x (floor + (1 - floor) x fact
   multiply: {lyrics_acc: 0.5}   # wrong words halve a chart's value; failed transcriptions still count
 checks:
   soak: {songs: 3, max_gpu_growth_mb: 300, max_ram_growth_mb: 1000}   # songs computed fresh in a row; growth after song 1
-experiments:              # python src/cli.py exp <name>
+experiments:              # us exp <name>
   noise:                  # SD of the mean objective when a random stage's seed is re-rolled
     songs: {split: train, n: 50}
     replicates: {engines: [segment.game, separate], seeds: [0, 1, 2]}
@@ -29,17 +29,16 @@ experiments:              # python src/cli.py exp <name>
     songs: {split: holdout}
     configs: {current: []}
     report: [summary]
-  gaming_check:           # one-off: no gain may come from overlong notes; run once on the tuned values, then delete
+  gaming_check:           # one-off: the objective must not reward overlong notes; run once, then delete
     songs: {split: holdout}
     configs:
       current: []
       snapping_off: [notes.snap_edges.enabled=false]
-      key_on: [notes.quantize_key.enabled=true]
     sweeps:
       notes.calibrate.end_extension: [-0.06, -0.03, 0.0, 0.03, 0.06, 0.15, 0.25]
     reference: current
     report: [paired]
-tuning:                   # python src/cli.py tune --groups "a,b" | --changed   (nothing by default)
+tuning:                   # us tune --groups "a,b" | --changed   (nothing by default)
   songs: {split: train, n: 50}   # one fixed, stratified subset: every group is searched on it
   holdout: {split: holdout}      # scores the final combination once
   noise_seeds: [0, 1, 2]         # seed replicates of the group's random stage (noise SD)

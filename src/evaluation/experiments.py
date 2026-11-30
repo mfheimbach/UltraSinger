@@ -1,6 +1,6 @@
 """Experiments: declared in experiments.yaml `experiments`, run by the engine, reported in one standard form.
 
-    python src/cli.py exp gaming_check [--device cuda] [--allow-protected]
+    us exp gaming_check [--device cuda] [--allow-protected]
 
 A spec names songs ({split, n?}: chosen by evaluation.songs), configurations (label -> overrides), sweeps (step.param ->
 values, one configuration each), replicates (re-rolled seeds of random stages) and reports. Everything
