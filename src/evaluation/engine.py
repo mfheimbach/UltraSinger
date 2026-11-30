@@ -44,9 +44,9 @@ def metrics_version() -> str:
     return h.hexdigest()[:12]
 
 
-def chart_metrics(gt, chart_path_or_text: str) -> dict:
+def chart_metrics(gt, chart_path_or_text: str, transform=None) -> dict:
     """Every metric of a chart against the reference, plus derived ones (time_ratio: our sung time over
-    the chart's, = voicing recall / precision)."""
+    the chart's, = voicing recall / precision). transform(song) edits the parsed chart before scoring."""
     if os.path.exists(chart_path_or_text):
         pred = usdx.read(chart_path_or_text)
     else:
@@ -56,6 +56,8 @@ def chart_metrics(gt, chart_path_or_text: str) -> dict:
             pred = usdx.read(f.name)
         finally:
             os.unlink(f.name)
+    if transform is not None:
+        transform(pred)
     m = dict(metrics.evaluate(gt, pred))
     r, p = m.get("voicing_recall"), m.get("voicing_precision")
     m["time_ratio"] = r / p if r is not None and p else float("nan")

@@ -27,11 +27,9 @@ experiments:              # us exp <name>
     report: [noise]
   gaming_check:           # one-off: the objective must not reward overlong notes; run once, then delete
     songs: {split: train, n: 12}
-    configs:
-      current: []
-      snapping_off: [notes.snap_edges.enabled=false]
-    sweeps:
-      notes.calibrate.end_extension: [-0.06, 0.0, 0.06, 0.15, 0.25]
+    configs: {current: []}
+    rescore:                # the current charts with every note end moved (seconds); no extra pipeline runs
+      end_shift: [-0.06, 0.0, 0.06, 0.15, 0.25]
     reference: current
     report: [paired]
 tuning:                   # us tune --groups "a,b" | --changed   (nothing by default)

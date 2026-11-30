@@ -81,6 +81,16 @@ class Song:
         return [w for w in words if w]
 
 
+def shift_ends(song: Song, seconds: float, min_len: float = 0.02) -> Song:
+    """Every note's end moved by `seconds`, never past the next note's start nor below min_len."""
+    for i, n in enumerate(song.notes):
+        end = max(n.end + seconds, n.start + min_len)
+        if i + 1 < len(song.notes):
+            end = min(end, max(n.start + min_len, song.notes[i + 1].start))
+        n.end = end
+    return song
+
+
 def _num(value: str) -> float:
     return float(value.strip().replace(",", "."))
 

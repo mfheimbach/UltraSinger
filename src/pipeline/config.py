@@ -19,7 +19,8 @@
     tuning: {name, songs: {train: {set, n, seed}, holdout: {set}}, folds, objective, ...,
              groups: [{name, params: [step.param, ...], sampler?, trials?}]}
     experiments: {<name>: {songs: {set, n?, seed?}, configs?: {label: [overrides]}, sweeps?: {step.param: [values]},
-                  replicates?: {engines: [<stage>], seeds: [...]}, reference?: label, report: [summary|paired|noise]}}
+                  replicates?: {engines: [<stage>], seeds: [...]}, rescore?: {end_shift: [seconds]},
+                  reference?: label, report: [summary|paired|noise]}}
     runner: {isolate, recycle_calls, memory_growth, gpu_share, cpu_workers, ram_share, timeout: {factor, min_s, first_call_s}}
 
 Spaces sit at the parameter; tuning groups (experiments.yaml) only name parameters. Inside a group, the parameters of a

@@ -3,7 +3,9 @@
     us exp gaming_check [--device cuda] [--allow-protected]
 
 A spec names songs ({split, n?}: chosen by evaluation.songs), configurations (label -> overrides), sweeps (step.param ->
-values, one configuration each), replicates (re-rolled seeds of random stages) and reports. Everything
+values, one configuration each), replicates (re-rolled seeds of random stages), rescores (the reference
+configuration's stored charts edited and scored again, no pipeline run: end_shift moves every note end)
+and reports. Everything
 lands in the results store; the report folder (results/reports/<name>/<time>/) holds summary.md and
 jobs.csv (song, label, key: join it with the store's Parquet tables, e.g. in R via arrow).
 """
@@ -42,6 +44,28 @@ def configs(plan: dict, spec: dict) -> dict[str, list[str]]:
     return out
 
 
+def rescores(eng: Engine, spec: dict, results: list) -> list[dict]:
+    """Rows for spec `rescore`: the reference configuration's charts, edited, scored again."""
+    from evaluation import usdx
+    from evaluation.engine import chart_metrics
+    edits = {"end_shift": usdx.shift_ends}
+    rows = []
+    for kind, values in (spec.get("rescore") or {}).items():
+        if kind not in edits:
+            raise ValueError(f"unknown rescore {kind!r} ({sorted(edits)})")
+        for r in results:
+            if r.job.label != spec["reference"] or r.key is None:
+                continue
+            chart = eng.store.chart(r.job.song.name, r.job.song.gt_sha(), r.key)
+            if chart is None:
+                continue
+            for v in values:
+                m = chart_metrics(eng.gt(r.job.song), chart, lambda s, v=v: edits[kind](s, float(v)))
+                rows += [{"song": r.job.song.name, "label": f"{kind}={float(v):+g}", "metric": k, "value": x}
+                         for k, x in m.items()]
+    return rows
+
+
 def run(plan: dict, name: str, device: str, allow_protected: bool = False, progress=None) -> str:
     from pipeline.log import console
     progress = progress or console
@@ -57,6 +81,7 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
     results = eng.evaluate(jobs)
     rows = [{"song": r.job.song.name, "label": r.job.label, "metric": m, "value": v}
             for r in results if r.values for m, v in r.values.items()]
+    rows += rescores(eng, spec, results)
     df = pd.DataFrame(rows, columns=["song", "label", "metric", "value"])
     failed = [r for r in results if r.status == "failed"]
 
