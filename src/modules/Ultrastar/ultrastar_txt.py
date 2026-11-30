@@ -17,12 +17,12 @@ class UltrastarTxtTag(str, Enum):
     MP3 = 'MP3'  # Removed in v2.0.0
     GAP = 'GAP'
     BPM = 'BPM'
-    LANGUAGE = 'LANGUAGE'  # Multi-language support since v1.1.0
-    GENRE = 'GENRE'  # Multi-language support since v1.1.0
-    YEAR = 'YEAR'  # Multi-language support since v1.1.0
+    LANGUAGE = 'LANGUAGE'
+    GENRE = 'GENRE'
+    YEAR = 'YEAR'
     COVER = 'COVER'  # Path to cover. Should end with `*[CO].jpg`
     BACKGROUND = 'BACKGROUND'  # Path to background. Is shown when there is no video. Should end with `*[BG].jpg`
-    CREATOR = 'CREATOR'  # Multi-language support since v1.1.0
+    CREATOR = 'CREATOR'
     COMMENT = 'COMMENT'
     VIDEO = 'VIDEO'
     VIDEOGAP = 'VIDEOGAP'
@@ -39,7 +39,7 @@ class UltrastarTxtTag(str, Enum):
     VIDEOURL = 'VIDEOURL'  # URL to the video file
 
     # Unused 0.2.0
-    EDITION = 'EDITION'  # Multi-language support since v1.1.0
+    EDITION = 'EDITION'
     START = 'START'
     END = 'END'
     PREVIEWSTART = 'PREVIEWSTART'

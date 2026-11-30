@@ -1,5 +1,5 @@
-# Fill holdout_gain / holdout_ci from `us exp v2_candidate` before `us adopt`.
-name: candidate_v2
+# Fill holdout_gain / holdout_ci from `us exp candidate_check` before `us adopt`.
+name: candidate_tuned
 base: ../config.yaml
 overrides:
 - notes.merge.breath_pause_sixteenths=3.8967570415327373
@@ -12,7 +12,7 @@ overrides:
 - notes.snap_edges.min_gap=0.010299789202997381
 - notes.snap_edges.min_len=0.028189719278098803
 evidence:
-  source: staged_singstar_v2 (old tuner, CV on 50 train songs of the old split)
+  source: tuning 2026-11-30, cross-validated gains on 50 train songs
   groups:
     note merging: 0.0027
     key quantization: 0.0047

@@ -15,7 +15,7 @@ evaluation:               # how songs are scored and where results go (src/evalu
   report_seed: 0
   report_metrics: [conpoff_f1, conp_f1, con_f1, off_f1, line_f1, lyrics_acc, usdx_medium, usdx_medium_precision,
                    voicing_recall, voicing_precision, time_ratio, note_count_ratio, onset_f1_50ms, best_offset_ms]
-objective:                # per song: weighted sum x (floor + (1 - floor) x factor); v2 2026-11-28: mirror the charts (symmetric note F1s)
+objective:                # per song: weighted sum x (floor + (1 - floor) x factor); symmetric note F1s: mirror the charts
   sum: {conpoff_f1: 1.0, conp_f1: 0.5, line_f1: 0.25}
   multiply: {lyrics_acc: 0.5}   # wrong words halve a chart's value; failed transcriptions still count
 checks:
@@ -29,7 +29,7 @@ experiments:              # python src/cli.py exp <name>
     songs: {split: holdout}
     configs: {current: []}
     report: [summary]
-  gaming_check:           # one-off after the v1 metric rewarded overlong notes: check the v2 run once, then delete
+  gaming_check:           # one-off: no gain may come from overlong notes; run once on the tuned values, then delete
     songs: {split: holdout}
     configs:
       current: []
@@ -39,12 +39,12 @@ experiments:              # python src/cli.py exp <name>
       notes.calibrate.end_extension: [-0.06, -0.03, 0.0, 0.03, 0.06, 0.15, 0.25]
     reference: current
     report: [paired]
-  v2_candidate:           # one-off: the 2026-11-30 v2 tuning (old tuner, old split) against the current config
+  candidate_check:          # one-off: the 2026-11-30 tuning result against the current config
     songs: {split: holdout, burned: exclude}   # only songs no tuning was fitted on
     configs:
       current: []
-      v2: [notes.merge.breath_pause_sixteenths=3.8967570415327373, notes.merge.same_pitch_syllables=false, notes.quantize_key.enabled=true, notes.quantize_key.min_offset=0.2153780049860512, key.analysis_seconds=600.0, notes.snap_edges.max_shift=0.6960839240032941, notes.snap_edges.conf=0.38404780910406944, notes.snap_edges.min_gap=0.010299789202997381, notes.snap_edges.min_len=0.028189719278098803]
-      v2_steps4: [notes.merge.breath_pause_sixteenths=3.8967570415327373, notes.merge.same_pitch_syllables=false, notes.quantize_key.enabled=true, notes.quantize_key.min_offset=0.2153780049860512, key.analysis_seconds=600.0, notes.snap_edges.max_shift=0.6960839240032941, notes.snap_edges.conf=0.38404780910406944, notes.snap_edges.min_gap=0.010299789202997381, notes.snap_edges.min_len=0.028189719278098803, segment.game.steps=4]   # GAME 4 steps tied (+0.0006): faster wins ties
+      tuned: [notes.merge.breath_pause_sixteenths=3.8967570415327373, notes.merge.same_pitch_syllables=false, notes.quantize_key.enabled=true, notes.quantize_key.min_offset=0.2153780049860512, key.analysis_seconds=600.0, notes.snap_edges.max_shift=0.6960839240032941, notes.snap_edges.conf=0.38404780910406944, notes.snap_edges.min_gap=0.010299789202997381, notes.snap_edges.min_len=0.028189719278098803]
+      tuned_steps4: [notes.merge.breath_pause_sixteenths=3.8967570415327373, notes.merge.same_pitch_syllables=false, notes.quantize_key.enabled=true, notes.quantize_key.min_offset=0.2153780049860512, key.analysis_seconds=600.0, notes.snap_edges.max_shift=0.6960839240032941, notes.snap_edges.conf=0.38404780910406944, notes.snap_edges.min_gap=0.010299789202997381, notes.snap_edges.min_len=0.028189719278098803, segment.game.steps=4]   # GAME 4 steps tied (+0.0006): faster wins ties
     reference: current
     report: [paired]
 tuning:                   # python src/cli.py tune --groups "a,b" | --changed   (nothing by default)

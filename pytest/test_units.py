@@ -94,7 +94,7 @@ def test_bpm_multiplier_stays_below_max_and_is_at_least_one():
     from modules.Ultrastar.writer import get_multiplier
     assert get_multiplier(100.0, 400.0) == 3
     assert get_multiplier(150.0, 400.0) == 2
-    assert get_multiplier(500.0, 400.0) == 1     # the old code returned 0 here
+    assert get_multiplier(500.0, 400.0) == 1
 
 
 def test_line_break_rules_come_from_parameters():

@@ -10,7 +10,7 @@ from src.modules.Ultrastar.line_breaks import pause_threshold
 
 
 def deviation(gaps):
-    return pause_threshold(gaps, 5)   # min_gaps as in presets/best.yaml (notes.pause_breaks)
+    return pause_threshold(gaps, 5)   # min_gaps as in config.yaml (notes.pause_breaks)
 from src.modules.Midi.MidiSegment import MidiSegment
 from src.modules.Ultrastar.ultrastar_txt import UltrastarTxtValue, UltrastarTxtTag
 

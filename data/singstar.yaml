@@ -2,8 +2,8 @@
 # pool: one folder per edition, one folder per song (Artist - Title).
 # exclude: never evaluated (duplicate cuts, Hindi outliers). hard: kept apart as the 'hard' set (live,
 # crowd, rap, novelty), never in train/holdout/test.
-# burned: songs the 2026-11-28 tuning (and earlier bench/selection work) was fitted on; never put in the
-# test split, so the test stays unseen by every adopted value.
+# burned: songs earlier tuning was fitted on; never put in the test split, so the test stays unseen by
+# every adopted value.
 pool: eval_singstar/raw
 exclude:
   A.R. Rahman & The Pussycat Dolls feat. Nicole Scherzinger - Jai Ho! (You Are My Destiny): Hindi (outlier)

@@ -12,7 +12,7 @@ CHART = "\n".join([
 
 
 def _best_rules() -> dict:
-    """The line-break rules as the preset sets them (values live in presets/best.yaml)."""
+    """The line-break rules as the preset sets them (values live in config.yaml)."""
     from pipeline.core import resolve_preset
     from pipeline.run import preset_path
     p = resolve_preset(preset_path("best"))["params"]["write.conventions"]

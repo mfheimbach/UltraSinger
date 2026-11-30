@@ -46,4 +46,3 @@ def strip_punctuation(transcribed_data: list[TranscribedData]) -> None:
 
 
 
-remove_unecessary_punctuations = strip_punctuation  # old name
