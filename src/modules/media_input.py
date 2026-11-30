@@ -54,7 +54,7 @@ def _new_song_dir(output_root: str, basename: str, reuse: bool) -> str:
     return path
 
 
-def from_file(path: str, output_root: str, lookup: bool = True, reuse_dir: bool = False) -> SongInput:
+def from_file(path: str, output_root: str, lookup: bool = False, reuse_dir: bool = False) -> SongInput:
     """Audio or video file. Video is split into audio + silent video next to the output."""
     from modules.ffmpeg_helper import is_video_file, separate_audio_video
     stem, ext = os.path.splitext(os.path.basename(path))
@@ -113,7 +113,7 @@ def from_chart(path: str, output_root: str, reuse_dir: bool = False) -> SongInpu
     return SongInput(basename, song_dir, audio, media, chart=os.path.abspath(path))
 
 
-def prepare(input_path: str, output_root: str, lookup: bool = True, cookiefile: str | None = None,
+def prepare(input_path: str, output_root: str, lookup: bool = False, cookiefile: str | None = None,
             reuse_dir: bool = False) -> SongInput:
     if input_path.startswith(("http://", "https://")):
         return from_youtube(input_path, output_root, cookiefile)

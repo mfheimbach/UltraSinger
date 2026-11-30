@@ -144,3 +144,11 @@ def test_one_run_at_a_time_and_a_dead_runs_lock_is_taken_over(tmp_path):
     (tmp_path / "run.lock").write_text(json.dumps({"pid": 2 ** 22 + 12345, "command": ["tune"], "started": "x"}))
     with jobs.lock(str(tmp_path), ["exp", "noise"]):                   # dead pid: taken over
         pass
+
+
+def test_error_summary_finds_the_inner_exception_of_a_worker_traceback():
+    from evaluation.engine import error_summary
+    text = ("Traceback (most recent call last):\n  File x\nRuntimeError: transcribe.whisper failed in its worker:\n"
+            "Traceback (most recent call last):\n  File y\ntorch.OutOfMemoryError: CUDA out of memory\n\n")
+    assert error_summary(text) == "torch.OutOfMemoryError: CUDA out of memory"
+    assert error_summary("") == "(no message)"

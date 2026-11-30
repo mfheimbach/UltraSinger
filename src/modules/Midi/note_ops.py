@@ -9,16 +9,45 @@ from modules.Pitcher.pitched_data import PitchedData
 from modules.Speech_Recognition.TranscribedData import TranscribedData
 
 
+MIN_ITEM_SECONDS = 0.01   # shorter items after trimming are merged into a neighbour
+
+
 def trim_overlaps(items):
     """Shallow copies of time-sorted items (syllables or notes) with each end cut back to the next start.
     Onsets are the reliable edge (on the bench: median onset error 46 ms vs 115 ms for ends, ends biased
-    late), so where two items overlap the earlier one gives way."""
+    late), so where two items overlap the earlier one gives way. An item left shorter than
+    MIN_ITEM_SECONDS (two items with the same onset, or one without length) is merged into the next
+    one (the last into the previous): its text stays, no zero-length note is made."""
     import copy
     out = [copy.copy(x) for x in items]
     for a, b in zip(out, out[1:]):
         if a.end > b.start:
             a.end = b.start
-    return out
+    merged = []
+    for i, x in enumerate(out):
+        if x.end - x.start >= MIN_ITEM_SECONDS:
+            merged.append(x)
+        elif i + 1 < len(out):
+            nxt = out[i + 1]
+            nxt.start = min(nxt.start, x.start)
+            nxt.word = _join(x, nxt.word)
+        elif merged:
+            merged[-1].end = max(merged[-1].end, x.end)
+            merged[-1].word = _join(merged[-1], x.word)
+            if hasattr(x, "is_word_end"):
+                merged[-1].is_word_end = x.is_word_end
+        else:
+            merged.append(x)
+    return merged
+
+
+def _join(first, second_text: str) -> str:
+    """Text of `first` followed by `second_text`, with a space when `first` ends a word."""
+    a = getattr(first, "word", "")
+    word_like = any(ch.isalnum() for ch in second_text)
+    if getattr(first, "is_word_end", False) and a.strip() and word_like:
+        return a.rstrip() + " " + second_text.lstrip()
+    return a + second_text
 
 
 def apply_game_pitches(midi_segments, game_pitches) -> None:

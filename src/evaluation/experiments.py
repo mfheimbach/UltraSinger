@@ -18,7 +18,7 @@ import time
 import pandas as pd
 
 from evaluation import report
-from evaluation.engine import Engine, Job
+from evaluation.engine import Engine, Job, error_summary
 from evaluation.songs import songs as select
 
 
@@ -67,7 +67,7 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
         w.writerow(["song", "label", "key", "status", "seconds", "error"])
         for r in results:
             w.writerow([r.job.song.name, r.job.label, r.key, r.status, round(r.seconds, 1),
-                        (r.error or "").strip().splitlines()[-1] if r.error else ""])
+                        error_summary(r.error) if r.error else ""])
     ev = plan["evaluation"]
     lines = [f"# Experiment {name}", "", f"{len(songs)} songs ({spec['songs']}), {len(labels)} configurations, "
              f"device {device}, {(time.time() - t0) / 60:.0f} min; {len(failed)} failed jobs.", "",
@@ -89,7 +89,7 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
                 raise ValueError(f"unknown report {kind!r} (summary | paired | noise)")
     if failed:
         lines += ["## Failed jobs", ""] + [f"- {r.job.label} | {r.job.song.name}: "
-                                          f"{(r.error or '').strip().splitlines()[-1]}" for r in failed] + [""]
+                                          f"{error_summary(r.error)}" for r in failed] + [""]
     text = "\n".join(lines)
     with open(os.path.join(out, "summary.md"), "w", encoding="utf-8") as f:
         f.write(text + "\n")

@@ -19,6 +19,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import re
 import os
 import shutil
 import tempfile
@@ -42,6 +43,13 @@ def metrics_version() -> str:
         with open(os.path.join(HERE, f), "rb") as fh:
             h.update(fh.read())
     return h.hexdigest()[:12]
+
+
+def error_summary(text: str | None) -> str:
+    """The innermost exception line of a traceback (worker tracebacks are nested in the message)."""
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    exc = [ln for ln in lines if re.match(r"^[\w.]+(Error|Exception|Crash|Timeout|Interrupt|Exit)\b", ln)]
+    return (exc or lines or ["(no message)"])[-1]
 
 
 def chart_metrics(gt, chart_path_or_text: str, transform=None) -> dict:
@@ -146,7 +154,11 @@ class Engine:
                     results.append(res)
                     done += 1
                     eta = (time.time() - t0) / done * (len(jobs) - done) / 60
-                    extra = f": {res.error.splitlines()[-1]}" if res.error else ""
+                    extra = f": {error_summary(res.error)}" if res.error else ""
+                    if res.error:
+                        import logging
+                        logging.getLogger("ultrasinger.engine").error(
+                            f"{res.job.label} | {res.job.song.name} failed:\n{res.error.strip()}")
                     self.progress(f"  [{done}/{len(jobs)}] {res.status:9s} {res.job.label} | {res.job.song.name}"
                                   f"  ({res.seconds:.0f} s; ETA {eta:.0f} min){extra}")
         finally:
@@ -182,7 +194,8 @@ class Engine:
         out = tempfile.mkdtemp(prefix="engine_")
         try:
             ctx = Context(cache_dir=os.path.join(self.work, "cache", slug(song.name)), output_dir=out,
-                          device=self.device, basename=f"{gt.artist} - {gt.title}", verbose=self.verbose)
+                          device=self.device, basename=f"{gt.artist} - {gt.title}", verbose=self.verbose,
+                          extra={"strict": True})    # a broken stage output fails the job, never scores
             store = {"audio.mix": os.path.abspath(gt.audio_path()),
                      "media": media_from_filename(gt.audio_path(), gt.artist, gt.title)}
             res = p.run(ctx, store)

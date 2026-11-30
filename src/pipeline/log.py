@@ -76,6 +76,28 @@ def repeats_summary(clear: bool = True) -> list[str]:
     return out
 
 
+SEEN_ENV = "ULTRASINGER_SEEN_WARNINGS"     # folder shared by the main process and its workers
+
+
+def _first_time(key: str, seen: set) -> bool:
+    """True the first time a warning kind shows in this run, across the main process and every worker
+    (workers are replaced, so a per-process memory would repeat warnings for every song)."""
+    if key in seen:
+        return False
+    seen.add(key)
+    folder = os.environ.get(SEEN_ENV)
+    if not folder:
+        return True
+    import hashlib
+    try:
+        os.close(os.open(os.path.join(folder, hashlib.sha1(key.encode()).hexdigest()), os.O_CREAT | os.O_EXCL))
+        return True
+    except FileExistsError:
+        return False
+    except OSError:
+        return True
+
+
 class _ConsoleFilter(logging.Filter):
     """Our records by level, but contract warnings and fallbacks once per kind (then counted, see
     repeats_summary); third-party records: errors always, warnings once per distinct text.
@@ -92,20 +114,15 @@ class _ConsoleFilter(logging.Filter):
             if record.levelno == logging.WARNING and (getattr(record, "event", None) in ("contract", "stale_code")
                                                       or record.getMessage().startswith("FALLBACK")):
                 key = _kind(record)
-                if key in self.seen:
+                if not _first_time(key, self.seen):
                     _repeats[key] = _repeats.get(key, 0) + 1
                     return False
-                self.seen.add(key)
                 _repeats.setdefault(key, 0)
             return record.levelno >= (logging.INFO if _state["verbose"] else logging.WARNING)
         if record.levelno >= logging.ERROR:
             return True
         if record.levelno >= logging.WARNING:
-            key = _short(record.getMessage())
-            if key in self.seen:
-                return False
-            self.seen.add(key)
-            return True
+            return _first_time(_short(record.getMessage()), self.seen)
         return False
 
 
@@ -142,6 +159,14 @@ def setup(verbose: bool = True, debug: bool = False) -> None:
     _state["verbose"], _state["debug"] = verbose, debug
     if _state["configured"]:
         return
+    if not os.environ.get(SEEN_ENV):        # the main process: one folder for this run, inherited by workers
+        import atexit
+        import shutil
+        import tempfile
+        folder = tempfile.mkdtemp(prefix="us_warnings_")
+        os.environ[SEEN_ENV] = folder
+        pid = os.getpid()
+        atexit.register(lambda: os.getpid() == pid and shutil.rmtree(folder, ignore_errors=True))
     root = logging.getLogger()
     stream = os.fdopen(os.dup(sys.__stdout__.fileno()), "w", buffering=1, encoding="utf-8", errors="replace")
     h = logging.StreamHandler(stream)

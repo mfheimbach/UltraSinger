@@ -6,6 +6,9 @@
   - soak (--soak N): N songs computed fresh, one after another, as experiments do; RAM (this process
     and every worker) and GPU memory must not keep growing after the first song (experiments.yaml
     checks.soak limits)
+  - values (--values): every value declared in a search space runs once on an excerpt of one train
+    song, with output contracts enforced, so a value that crashes a stage or breaks its output
+    fails here instead of hours into a tuning run (optional extras not installed: INFO)
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ def _line(name: str, ok: bool | None, detail: str = "") -> None:
     console(f"[{tag}] {name}" + (f": {detail}" if detail else ""))
 
 
-def run(plan: dict, soak: int, device: str) -> int:
+def run(plan: dict, soak: int, device: str, values: bool = False) -> int:
     RESULTS.clear()
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     t = time.time()
@@ -56,6 +59,8 @@ def run(plan: dict, soak: int, device: str) -> int:
     except Exception as e:  # noqa: BLE001
         _line("configuration, experiments, tuning groups", False, f"{type(e).__name__}: {e}")
 
+    if values and all(RESULTS):
+        _values(plan, device)
     if soak and all(RESULTS):
         _soak(plan, soak, device)
     ok = all(RESULTS)
@@ -80,6 +85,51 @@ def _onnx_cuda() -> tuple[bool, str]:
     if "CUDAExecutionProvider" in active:
         return True, active
     return False, (active or p.stderr[-500:]) + " (onnxruntime-gpu must match PyTorch's CUDA major version)"
+
+
+def _values(plan: dict, device: str, seconds: float = 40.0) -> None:
+    import traceback
+
+    from evaluation import usdx
+    from evaluation.songs import LANGUAGE_STEPS, language_code, songs as select
+    from pipeline import config, workers
+    from pipeline.core import Context, load_preset
+    from pipeline.run import media_from_filename
+    song = select(plan, {"split": "train", "n": 1})[0]
+    gt = usdx.read(song.txt)
+    tmp = tempfile.mkdtemp(prefix="us_values_")
+    os.environ["ULTRASINGER_STRICT"] = "1"
+    try:
+        clip = os.path.join(tmp, "clip.wav")      # an excerpt from the middle: singing, and quick to run
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "30", "-t", str(seconds), "-i", gt.audio_path(), clip],
+                       check=True)
+        lang = language_code(gt.language)
+        base = list(plan["evaluation"]["overrides"])
+        ids = {st.id for st in load_preset(plan["config"], base).stages}
+        base = [f"{s}.language={lang}" for s in LANGUAGE_STEPS if s in ids] + base
+        cases = config.space_values(plan["config"])
+        failed, missing = [], set()
+        for i, (key, value, overrides) in enumerate(cases, 1):
+            ctx = Context(cache_dir=os.path.join(tmp, "cache"), output_dir=os.path.join(tmp, f"out{i}"),
+                          device=device, basename="clip", verbose=False)
+            os.makedirs(ctx.output_dir, exist_ok=True)
+            try:
+                load_preset(plan["config"], base + overrides).run(
+                    ctx, {"audio.mix": clip, "media": media_from_filename(clip, gt.artist, gt.title)})
+            except Exception as e:  # noqa: BLE001
+                text = traceback.format_exc()
+                if "ModuleNotFoundError" in text or isinstance(e, ModuleNotFoundError):
+                    missing.add(key)
+                else:
+                    failed.append(f"{key}={value}: {text.strip().splitlines()[-1]}")
+        _line(f"values: {len(cases)} declared values on a {seconds:.0f} s excerpt of {song.name}", not failed,
+              "\n  ".join([""] + failed) if failed else "")
+        if missing:
+            _line("values: optional extras not installed", None, ", ".join(sorted(missing)))
+    finally:
+        os.environ.pop("ULTRASINGER_STRICT", None)
+        workers.shutdown()
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _soak(plan: dict, n: int, device: str) -> None:

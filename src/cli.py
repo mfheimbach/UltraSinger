@@ -8,7 +8,7 @@
   us exp --list | us exp noise           declared experiments (experiments.yaml)
   us tune --list | --groups "a,b" | --changed     tuning (nothing by default)
   us adopt results/tuning/<time>/candidate.yaml   write a tuning result into config.yaml
-  us check [--soak 12]                   tests, configuration, and a soak run (memory stays flat)
+  us check [--values] [--soak 12]        tests, configuration, every search value once, a soak run
   us exp|tune|check ... --detach         run in the background (one run at a time; rerun = resume)
   us cache --older-than-hours 48 [--delete]      clean the evaluation stage cache
 
@@ -61,7 +61,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--language", help="language code (skips detection), e.g. en, de")
     r.add_argument("--midi", action="store_true", help="also write a MIDI file")
     r.add_argument("--no-stems", action="store_true", help="don't write vocal/instrumental audio")
-    r.add_argument("--no-lookup", action="store_true", help="no MusicBrainz lookup: metadata from the file name")
+    r.add_argument("--lookup", action="store_true", help="metadata and cover from MusicBrainz (network); default: the file name")
     r.add_argument("--lyrics", action="store_true", help="correct the transcription with LRCLIB lyrics")
     r.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     r.add_argument("--cache", help="persistent cache folder (default: inside the song folder, removed at the end)")
@@ -106,6 +106,7 @@ def parser() -> argparse.ArgumentParser:
     g.add_argument("--plan", default=PLAN)
     c = sub.add_parser("check", help="tests, configuration, soak run")
     c.add_argument("--soak", type=int, default=0, metavar="N", help="also compute N songs fresh and watch memory")
+    c.add_argument("--values", action="store_true", help="also run every declared search value once on an excerpt")
     c.add_argument("--plan", default=PLAN)
     c.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     for p in (x, t, c):
@@ -146,7 +147,7 @@ def cmd_run(a) -> int:
     log.info(f"UltraSinger-ng {APP_VERSION} - {pipeline.name} on {dev}")
     root = a.output or os.path.join(os.getcwd() if a.input.startswith(("http://", "https://"))
                                     else os.path.dirname(os.path.abspath(a.input)), "output")
-    song = media_input.prepare(a.input, root, lookup=not a.no_lookup, cookiefile=a.cookiefile)
+    song = media_input.prepare(a.input, root, lookup=a.lookup, cookiefile=a.cookiefile)
     problems = pipeline.validate({"audio.mix", "media"} | ({"chart"} if song.chart else set()))
     if problems:
         log.error("the configuration needs inputs this song does not provide:\n  " + "\n  ".join(problems))
@@ -201,7 +202,7 @@ def main(argv=None) -> int:
     from evaluation import jobs, plan as plan_mod
     plan = plan_mod.load(a.plan, getattr(a, "config", None))
     listing = getattr(a, "list", False) or (a.cmd == "exp" and not a.name)
-    long_run = a.cmd in ("exp", "tune") and not listing or (a.cmd == "check" and a.soak)
+    long_run = a.cmd in ("exp", "tune") and not listing or (a.cmd == "check" and (a.soak or a.values))
     if getattr(a, "detach", False) and not listing:
         return jobs.detach(plan["evaluation"]["results"], argv)
     if long_run:
@@ -241,7 +242,7 @@ def _evaluation(a, plan) -> int:
         print(f"{n} files, {gb:.2f} GB older than {a.older_than_hours:g} h" + ("" if a.delete else " (dry run: --delete)"))
     elif a.cmd == "check":
         from evaluation import checks
-        return checks.run(plan, a.soak, device(a.device))
+        return checks.run(plan, a.soak, device(a.device), a.values)
     return 0
 
 

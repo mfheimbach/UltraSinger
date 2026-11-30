@@ -4,6 +4,9 @@
 name: config
 history:                  # what changed in the effective configuration, and the evidence
   - date: 2026-11-30
+    change: syllables.hyphenate.backend pyphen (runs offline; pyhyphen downloads dictionaries during a run and has no French)
+    evidence: none yet; the 'hyphenation' tuning group compares both
+  - date: 2026-11-30
     change: edge snapping, note merging, key quantization on; steps=4 gave the same gain with 10% more notes, not taken
     evidence: tuning holdout gain +0.0209 (95% CI +0.0084 .. +0.0351)
     overrides:
@@ -186,8 +189,8 @@ stages:
         value: true
         space: [true, false]
       backend:
-        value: pyhyphen
-        doc: pyhyphen (downloads LibreOffice dicts; French broken) | pyphen (bundled)
+        value: pyphen
+        doc: pyphen (dictionaries bundled, offline) | pyhyphen (downloads LibreOffice dictionaries at run time; no French)
         space: [pyhyphen, pyphen]
   syllables.silence_split:
     cache: true

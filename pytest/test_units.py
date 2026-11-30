@@ -255,3 +255,12 @@ def test_runtime_log_is_read_once_then_incrementally_and_compacted(tmp_path, mon
     runtimes.compact()
     assert sum(1 for _ in open(log)) == runtimes.KEEP                   # only what the fit uses
     assert runtimes.estimate([st], 100, "cpu")[0][0][1] == 2.0
+
+
+def test_trim_overlaps_merges_items_left_without_length():
+    from modules.Midi.note_ops import trim_overlaps
+    from modules.Speech_Recognition.TranscribedData import TranscribedData as T
+    out = trim_overlaps([T(word="I", start=1.0, end=1.5), T(word="love ", start=1.0, end=1.4),
+                         T(word="you", start=1.4, end=1.8), T(word="!", start=1.8, end=1.8)])
+    assert [(t.word, t.start, t.end) for t in out] == [("I love ", 1.0, 1.4), ("you!", 1.4, 1.8)]
+    assert all(t.end - t.start >= 0.01 for t in out)
