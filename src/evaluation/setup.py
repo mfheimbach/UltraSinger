@@ -21,7 +21,9 @@ ROSVOT_GIT = "https://github.com/RickyL-2000/ROSVOT.git"
 ROSVOT_CHECKPOINTS = "1JNtNT37KiLq9uFQqHk7JFs-3trxd3bRh"       # checkpoints.zip (README)
 ROSVOT_TORCH = ["torch==2.1.1", "torchaudio==2.1.1"]
 ROSVOT_TORCH_INDEX = "https://download.pytorch.org/whl/cu118"
-ROSVOT_PACKAGES = ["librosa", "tqdm", "matplotlib==3.5", "pyyaml", "pretty_midi", "pyworld==0.2.12", "numpy<2"]
+# its README pins pyworld 0.2.12, which no longer builds; 0.3.x has wheels and the same API (needs pkg_resources)
+ROSVOT_PACKAGES = ["librosa", "tqdm", "matplotlib==3.5.*", "pyyaml", "pretty_midi", "pyworld>=0.3.4,<0.4",
+                   "setuptools<70", "numpy<2"]
 
 
 def venv_python(root: str) -> str:

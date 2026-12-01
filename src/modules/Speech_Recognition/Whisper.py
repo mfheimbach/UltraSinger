@@ -1,7 +1,6 @@
 """Whisper transcription (whisperX) with wav2vec2 word alignment. Models stay loaded in the worker
 process across songs (one ASR model and one aligner); the runner replaces the worker when it grows."""
 
-import ast
 import contextlib
 import logging
 import re
@@ -49,13 +48,11 @@ def number_to_words(line: str, language: str = "en") -> str:
     """Numbers as words: the aligner has no characters for digits, so "2014" would get no timing."""
     out = []
     for token in _TOKENS.findall(line):
-        try:
-            num = ast.literal_eval(token)
-        except (ValueError, SyntaxError):
+        if not token.isdecimal():          # only digit runs ("..." would be Python's Ellipsis to literal_eval)
             out.append(token)
             continue
         try:
-            out.append(num2words(num, lang=language))
+            out.append(num2words(int(token), lang=language))
         except NotImplementedError:
             log.warning(f"num2words does not know language {language!r}: keeping {token!r}")
             out.append(token)
