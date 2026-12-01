@@ -137,3 +137,27 @@ def test_every_degradation_lowers_the_objective_and_more_lowers_it_more(name, ed
 
 def test_octaves_are_free_as_in_the_game():
     assert score(pitch_every(1, 12)) == pytest.approx(1.0)
+
+
+def kind_every(k, kind):
+    def f(s):
+        for i, n in enumerate(s.notes):
+            if i % k == 0:
+                n.kind = kind
+        return s
+    return f
+
+
+def test_freestyle_must_meet_freestyle():
+    """Our freestyle over a pitched chart note costs; a chart's freestyle note met by freestyle is free."""
+    worse = [score(kind_every(k, "F")) for k in (8, 3, 1)]
+    assert 1.0 > worse[0] > worse[1] > worse[2]
+    ref = kind_every(4, "F")(copy.deepcopy(GT))
+
+    def against(edit):
+        import pandas as pd
+        pred = edit(copy.deepcopy(ref))
+        m = chart_metrics(ref, CHART, lambda s: s.notes.__setitem__(slice(None), pred.notes))
+        return float(report.objective(pd.DataFrame([m]), OBJECTIVE).iloc[0])
+    assert against(lambda s: s) == pytest.approx(1.0)
+    assert against(kind_every(4, ":")) < 1.0                 # pitched where the chart has freestyle

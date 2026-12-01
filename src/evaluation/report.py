@@ -35,7 +35,7 @@ def with_objective(df: pd.DataFrame, spec: dict) -> pd.DataFrame:
 
 FIRST = ["objective", "note_score", "note_score_start", "note_score_end", "note_score_pitch", "note_score_text",
          "start_bias_ms", "end_bias_ms", "duration_bias_ms", "start_mae_ms", "end_mae_ms", "pitch_err_semitones",
-         "syllable_text_sim", "note_pairs", "note_missing", "note_extra", "time_pitch_iou"]
+         "syllable_text_sim", "note_pairs", "note_missing", "note_extra", "kind_mismatch", "time_pitch_iou"]
 
 
 def shown(w: pd.DataFrame, wanted) -> list[str]:

@@ -310,9 +310,10 @@ def _syllable(text: str) -> str:
 def note_score(gt: Song, pred: Song) -> dict:
     """Soft note F1. Pair similarity = 1 - weighted mean of the aspect costs (start, end, pitch, text;
     each min(error / cap, 1)); pairs are chosen one-to-one to maximise total similarity (starts within
-    NOTE_START_CAP); score = 2 x total similarity / (chart notes + our notes). Pitch is skipped for the
-    chart's unpitched notes, text for languages whose charts are romanized. Also per aspect the same
-    score with only that aspect, signed mean errors of the pairs (biases) and missing / extra counts."""
+    NOTE_START_CAP); score = 2 x total similarity / (chart notes + our notes). Unpitched notes
+    (freestyle, rap) meet unpitched at no pitch cost and pitched at full cost; text is skipped for
+    languages whose charts are romanized. Also per aspect the same score with only that aspect, signed
+    mean errors of the pairs (biases), missing / extra counts and pitched-unpitched pairs."""
     import Levenshtein
     from scipy.optimize import linear_sum_assignment
     g, p = gt.notes, pred.notes
@@ -325,6 +326,8 @@ def note_score(gt: Song, pred: Song) -> dict:
     gpitch, ppitch = np.array([x.pitch for x in g]), np.array([x.pitch for x in p])
     dp = _chroma_dist(gpitch[:, None], ppitch[None, :]).astype(float)
     pitched = np.array([x.pitched for x in g])
+    p_pitched = np.array([x.pitched for x in p])
+    both = pitched[:, None] & p_pitched[None, :]
     lang = gt.language.lower()
     use_text = not ("roman" in lang or any(x in lang for x in NON_LATIN))
     near = np.abs(ds) < NOTE_START_CAP
@@ -336,7 +339,9 @@ def note_score(gt: Song, pred: Song) -> dict:
             text_cost[i, j] = 0.0 if a == b else 1.0 - Levenshtein.ratio(a, b)
     cost = {"start": np.minimum(np.abs(ds) / NOTE_START_CAP, 1.0),
             "end": np.minimum(np.abs(de) / NOTE_END_CAP, 1.0),
-            "pitch": np.where(pitched[:, None], np.minimum(dp / NOTE_PITCH_CAP, 1.0), 0.0),
+            # pitched vs pitched: pitch-class distance; unpitched (freestyle, rap) must meet unpitched
+            "pitch": np.where(both, np.minimum(dp / NOTE_PITCH_CAP, 1.0),
+                              np.where(pitched[:, None] == p_pitched[None, :], 0.0, 1.0)),
             "text": text_cost}
     w = {k: v for k, v in NOTE_WEIGHTS.items() if k != "text" or use_text}
     sim = 1.0 - sum(w[k] * cost[k] for k in w) / sum(w.values())
@@ -355,20 +360,22 @@ def note_score(gt: Song, pred: Song) -> dict:
         out["duration_bias_ms"] = float((de - ds)[rows, cols].mean() * 1000)
         out["start_mae_ms"] = float(np.abs(ds[rows, cols]).mean() * 1000)
         out["end_mae_ms"] = float(np.abs(de[rows, cols]).mean() * 1000)
-        pr = pitched[rows]
+        pr = both[rows, cols]
         if pr.any():
             out["pitch_err_semitones"] = float(dp[rows, cols][pr].mean())
+        out["kind_mismatch"] = int((pitched[rows] != p_pitched[cols]).sum())   # pitched paired with unpitched
         if use_text:
             out["syllable_text_sim"] = float(1.0 - text_cost[rows, cols].mean())
     return out
 
 
 def time_pitch_iou(gt: Song, pred: Song) -> dict:
-    """Time both sing the same pitch class (unpitched chart notes: any) over time either sings."""
+    """Time both sing the same pitch class (or both unpitched: freestyle, rap) over time either sings."""
     t = _grid([gt, pred])
     gv, gp, _, gpitch = _rasterize(gt, t)
-    pv, _, _, ppitch = _rasterize(pred, t)
-    same = gv & pv & (~gp | (~np.isnan(ppitch) & (_chroma_dist(np.nan_to_num(gpitch), np.nan_to_num(ppitch)) == 0)))
+    pv, pp, _, ppitch = _rasterize(pred, t)
+    same_pitch = gp & pp & (_chroma_dist(np.nan_to_num(gpitch), np.nan_to_num(ppitch)) == 0)
+    same = gv & pv & (same_pitch | (~gp & ~pp))
     either = gv | pv
     return {"time_pitch_iou": _safe(same.sum(), either.sum())}
 
