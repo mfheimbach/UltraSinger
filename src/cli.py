@@ -63,6 +63,7 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--midi", action="store_true", help="also write a MIDI file")
     r.add_argument("--no-stems", action="store_true", help="don't write vocal/instrumental audio")
     r.add_argument("--lookup", action="store_true", help="metadata and cover from MusicBrainz (network); default: the file name")
+    r.add_argument("--progress", action="store_true", help="report long steps while they run (on in experiments)")
     r.add_argument("--lyrics", action="store_true", help="correct the transcription with LRCLIB lyrics")
     r.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     r.add_argument("--cache", help="persistent cache folder (default: inside the song folder, removed at the end)")
@@ -144,6 +145,9 @@ def cmd_run(a) -> int:
     ids = {st.id for st in load_preset(preset_path(preset)).stages}
     overrides = _run_overrides(a, ids)
     pipeline = load_preset(preset_path(preset), overrides)
+    if a.progress:
+        from pipeline import progress
+        progress.enable()
     if not is_ffmpeg_available(a.ffmpeg):
         log.error("FFmpeg is not available: install it or pass --ffmpeg PATH")
         return 1

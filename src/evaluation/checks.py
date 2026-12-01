@@ -59,6 +59,9 @@ def run(plan: dict, soak: int, device: str, values: bool = False) -> int:
     except Exception as e:  # noqa: BLE001
         _line("configuration, experiments, tuning groups", False, f"{type(e).__name__}: {e}")
 
+    if (values or soak) and all(RESULTS):
+        from pipeline import progress
+        progress.enable()
     if values and all(RESULTS):
         _values(plan, device)
     if soak and all(RESULTS):

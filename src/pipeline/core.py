@@ -492,7 +492,11 @@ class Pipeline:
                 from pipeline.log import peak_rss_mb
                 t0 = time.time()
                 from pipeline import workers
-                with stage_scope(st.id, key, ctx.verbose, capture=not workers.isolated(st, ctx, self.runner)) as info:
+                from pipeline import progress
+                expected = _expected_seconds(st, ctx) if progress.enabled() else None
+                with stage_scope(st.id, key, ctx.verbose, capture=not workers.isolated(st, ctx, self.runner)) as info, \
+                        progress.heartbeat(f"{ctx.basename} | {st.id}", expected,
+                                           f"step {self.stages.index(st) + 1} of {len(self.stages)}"):
                     result = workers.run(st, ctx, args, self.runner)
                     info["compute"] = workers.last_compute_seconds()
                 wall = time.time() - t0
@@ -562,6 +566,15 @@ def _code_changed(pkl_path: str, current: dict[str, str]) -> list[str]:
     except (OSError, ValueError, AttributeError):
         return []
     return sorted(k for k in set(then) | set(current) if then.get(k) != current.get(k))
+
+
+def _expected_seconds(st, ctx) -> float | None:
+    """This stage's expected seconds on this song (runtime records of this machine), if known."""
+    from pipeline import runtimes
+    secs = ctx.extra.get("audio_seconds")
+    if not secs:
+        return None
+    return runtimes.estimate([st], secs, ctx.device)[0][0][1]
 
 
 LINEAGE_KEEP = 20     # distinct histories kept per cache entry (the sidecar is read on every stage call)

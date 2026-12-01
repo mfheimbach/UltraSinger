@@ -294,3 +294,22 @@ def test_rosvot_pieces_cover_every_syllable_are_short_and_never_cut_one():
         assert sum(1 for c0, c1 in parts if c0 <= a and b <= c1) == 1
     assert parts[0][0] == 69.0 and parts[-1][1] == 420.5                 # silence around the singing left out
     assert rosvot.pieces([(0.0, 90.0)], 95.0, 60.0) == [(0.0, 91.0)]     # one long syllable stays whole
+
+
+def test_progress_reports_only_when_enabled_with_estimates(monkeypatch, caplog):
+    import logging
+    import time
+    from pipeline import progress
+    monkeypatch.delenv(progress.ENV, raising=False)
+    caplog.set_level(logging.INFO, logger="ultrasinger.progress")
+    s = progress.Steps("x", 4, every=0)
+    s.step()
+    assert not caplog.records                                    # off for a single song
+    monkeypatch.setenv(progress.ENV, "1")
+    s = progress.Steps("GAME", 4, " chunks", every=0)
+    s.step()
+    assert "GAME: 1/4 chunks (25%)" in caplog.text and "left" in caplog.text
+    with progress.heartbeat("song | separate", expected=100.0, context="step 1 of 21", first=0.05, every=10):
+        time.sleep(0.2)
+    assert "song | separate: running, 0s of ~1m40s expected, ~1m40s left; step 1 of 21" in caplog.text
+    assert progress.fmt(3725) == "1h02m" and progress.fmt(303) == "5m03s" and progress.fmt(None) == "?"

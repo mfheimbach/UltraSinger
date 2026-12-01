@@ -98,6 +98,8 @@ class Engine:
         self.verbose = verbose
         from pipeline.log import console
         self.progress = progress or console
+        from pipeline import progress as prog
+        prog.enable()            # long stage calls report while they run (workers inherit it)
         ev = plan["evaluation"]
         self.store = Store(ev["results"], int(ev["flush_every"]))
         self.work = os.path.abspath(ev["work"])
@@ -146,8 +148,13 @@ class Engine:
         def locked(job):
             with locks[job.song.name]:
                 return self._one(job)
+        from pipeline import progress as prog
+
+        def overall():
+            left = (time.time() - t0) / done * (len(jobs) - done) if done else None
+            return f"{done}/{len(jobs)} jobs done, ~{prog.fmt(left)} left in this run"
         try:
-            with ThreadPoolExecutor(n) as ex:
+            with ThreadPoolExecutor(n) as ex, prog.heartbeat("run", None, overall, first=300, every=300, force=True):
                 futs = {ex.submit(locked, j): j for j in ordered}
                 for fut in as_completed(futs):
                     res = fut.result()
