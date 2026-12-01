@@ -90,14 +90,12 @@ class Result:
 
 
 class Engine:
-    def __init__(self, plan: dict, device: str = "cpu", verbose: bool = False, progress=None):
+    def __init__(self, plan: dict, device: str = "cpu", verbose: bool = False):
         import pipeline.stages  # noqa: F401  (registers the stages)
         self.plan = plan
         self.cfg = plan["config"]
         self.device = device
         self.verbose = verbose
-        from pipeline.log import console
-        self.progress = progress or console
         from pipeline import progress as prog
         prog.enable()            # long stage calls report while they run (workers inherit it)
         ev = plan["evaluation"]
@@ -147,8 +145,14 @@ class Engine:
 
         def locked(job):
             with locks[job.song.name]:
+                bars.song_started(f"{job.label} | {job.song.name}")
                 return self._one(job)
+        import logging
+
+        from pipeline import bars
         from pipeline import progress as prog
+        log = logging.getLogger("ultrasinger.engine")
+        bars.songs(len(jobs))
 
         def overall():
             left = (time.time() - t0) / done * (len(jobs) - done) if done else None
@@ -160,14 +164,14 @@ class Engine:
                     res = fut.result()
                     results.append(res)
                     done += 1
-                    eta = (time.time() - t0) / done * (len(jobs) - done) / 60
-                    extra = f": {error_summary(res.error)}" if res.error else ""
+                    bars.song_done(res.status == "failed")
+                    left = (time.time() - t0) / done * (len(jobs) - done)
                     if res.error:
-                        import logging
-                        logging.getLogger("ultrasinger.engine").error(
-                            f"{res.job.label} | {res.job.song.name} failed:\n{res.error.strip()}")
-                    self.progress(f"  [{done}/{len(jobs)}] {res.status:9s} {res.job.label} | {res.job.song.name}"
-                                  f"  ({res.seconds:.0f} s; ETA {eta:.0f} min){extra}")
+                        log.error(f"{res.job.label} | {res.job.song.name} failed: {error_summary(res.error)}\n"
+                                  f"{res.error.strip()}")
+                    else:
+                        log.info(f"[{done}/{len(jobs)}] {res.status} {res.job.label} | {res.job.song.name} "
+                                 f"({res.seconds:.0f} s; ~{prog.fmt(left)} left)")
         finally:
             self.store.flush()
         order = {id(j): i for i, j in enumerate(jobs)}

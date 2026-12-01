@@ -9,13 +9,20 @@ Sources and where they go:
 
 Console (stdout): our INFO messages (WARNING with --quiet), each distinct third-party warning
 once per run in one line, and errors. ``debug`` mode shows everything live instead.
-Per run: ``run_log.jsonl`` with every record (third-party included), plus structured stage
+Per pipeline run: ``run_log.jsonl`` with every record (third-party included), plus structured stage
 events (``stage``, ``event`` = start|cached|done|failed|contract, ``seconds``, ``peak_rss_mb``).
+
+Long runs (us exp | tune | check, see long_run) keep a log file in the usual line format:
+``2026-12-01T19:51:00.123+01:00 INFO    ultrasinger.engine: message`` (ISO 8601 time with offset,
+level, logger, message; tracebacks and multi-line messages continue on the following lines). In a
+terminal the screen shows the progress bars (pipeline.bars) with warnings and errors above them;
+in the background the process's output is the log itself. Worker processes follow (ULTRASINGER_LOG).
 """
 
 from __future__ import annotations
 
 import contextlib
+import datetime
 import json
 import logging
 import os
@@ -26,7 +33,8 @@ import time
 
 ROOT = "ultrasinger"
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
-_state = {"configured": False, "verbose": True, "debug": False, "console": None}
+_state = {"configured": False, "verbose": True, "debug": False, "console": None, "mode": "interactive"}
+LOG_ENV = "ULTRASINGER_LOG"      # for workers of a long run: "file:<path>" (the main process draws bars) | "plain"
 
 
 def get(name: str) -> logging.Logger:
@@ -101,35 +109,54 @@ def _first_time(key: str, seen: set) -> bool:
 class _ConsoleFilter(logging.Filter):
     """Our records by level, but contract warnings and fallbacks once per kind (then counted, see
     repeats_summary); third-party records: errors always, warnings once per distinct text.
-    Captured stage output (ultrasinger.stage.*.output, DEBUG) only shows in debug mode."""
+    Captured stage output (ultrasinger.stage.*.output, DEBUG) only shows in debug mode.
+    min_level: a fixed level for our records (else INFO, WARNING with --quiet); ns: which output the
+    once-per-kind memory is for (the screen and the log file each show a kind once)."""
 
-    def __init__(self):
+    def __init__(self, min_level: int | None = None, ns: str = "console"):
         super().__init__()
         self.seen = set()
+        self.min_level, self.ns = min_level, ns
 
     def filter(self, record):
+        if self.ns == "console" and getattr(record, "screen_shown", False):
+            return False
         if _state["debug"]:
             return True
         if _ours(record):
             if record.levelno == logging.WARNING and (getattr(record, "event", None) in ("contract", "stale_code")
                                                       or record.getMessage().startswith("FALLBACK")):
                 key = _kind(record)
-                if not _first_time(key, self.seen):
+                if not _first_time(f"{self.ns}:{key}", self.seen):
                     _repeats[key] = _repeats.get(key, 0) + 1
                     return False
                 _repeats.setdefault(key, 0)
-            return record.levelno >= (logging.INFO if _state["verbose"] else logging.WARNING)
+            level = self.min_level or (logging.INFO if _state["verbose"] else logging.WARNING)
+            return record.levelno >= level
         if record.levelno >= logging.ERROR:
             return True
         if record.levelno >= logging.WARNING:
-            return _first_time(_short(record.getMessage()), self.seen)
+            return _first_time(f"{self.ns}:{_short(record.getMessage())}", self.seen)
         return False
+
+
+class PlainFormatter(logging.Formatter):
+    """The log file's line: ISO 8601 time with offset, level, logger, message (+ traceback lines)."""
+
+    def format(self, record):
+        stamp = datetime.datetime.fromtimestamp(record.created).astimezone().isoformat(timespec="milliseconds")
+        out = f"{stamp} {record.levelname:<7} {record.name}: {_ANSI.sub('', record.getMessage())}"
+        if record.exc_info:
+            out += "\n" + self.formatException(record.exc_info)
+        return out
 
 
 class _ConsoleFormatter(logging.Formatter):
     def format(self, record):
         from modules.console_colors import ULTRASINGER_HEAD
         msg = record.getMessage() if (_ours(record) or _state["debug"]) else _short(record.getMessage())
+        if _state["mode"] == "live" and "\n" in msg.strip():      # above the bars: the first line only
+            msg = msg.strip().split("\n", 1)[0] + " (details in the log)"
         if not _ours(record) and record.name != "py.warnings":
             msg = f"[{record.name}] {msg}"
         elif record.levelno >= logging.WARNING:
@@ -169,10 +196,20 @@ def setup(verbose: bool = True, debug: bool = False) -> None:
         atexit.register(lambda: os.getpid() == pid and shutil.rmtree(folder, ignore_errors=True))
     root = logging.getLogger()
     stream = os.fdopen(os.dup(sys.__stdout__.fileno()), "w", buffering=1, encoding="utf-8", errors="replace")
-    h = logging.StreamHandler(stream)
+    mode = os.environ.get(LOG_ENV, "")
+    if mode.startswith("file:"):             # a worker of a run drawing bars: nothing on the screen
+        h = logging.FileHandler(mode[5:], mode="a", encoding="utf-8")
+        h.addFilter(_ConsoleFilter(logging.INFO, ns="file"))
+        h.setFormatter(PlainFormatter())
+    else:
+        h = logging.StreamHandler(stream)
+        if mode == "plain":                  # a worker of a run whose output is its log
+            h.addFilter(_ConsoleFilter(logging.INFO))
+            h.setFormatter(PlainFormatter())
+        else:
+            h.addFilter(_ConsoleFilter())
+            h.setFormatter(_ConsoleFormatter())
     h.set_name("ultrasinger-console")
-    h.addFilter(_ConsoleFilter())
-    h.setFormatter(_ConsoleFormatter())
     root.addHandler(h)
     root.setLevel(logging.INFO)
     logging.getLogger(ROOT).setLevel(logging.DEBUG)
@@ -181,11 +218,81 @@ def setup(verbose: bool = True, debug: bool = False) -> None:
     _state["configured"], _state["console"] = True, stream
 
 
+def _console_handler() -> logging.Handler:
+    return next(h for h in logging.getLogger().handlers if h.get_name() == "ultrasinger-console")
+
+
+class _AboveBars:
+    """A stream for the console handler while bars are drawn: each record goes above them."""
+
+    def __init__(self):
+        self.buf = ""
+
+    def write(self, s: str) -> None:
+        self.buf += s
+
+    def flush(self) -> None:
+        from pipeline import bars
+        text, self.buf = self.buf.rstrip("\n"), ""
+        if text and not bars.print(text):
+            (_state.get("console") or sys.__stdout__).write(text + "\n")
+
+
+@contextlib.contextmanager
+def long_run(log_path: str, live: bool, own_file: bool = True):
+    """Logging of a long run. live (a terminal): the screen shows warnings and errors (above the bars),
+    `log_path` gets every record in the log line format. Not live: the console handler writes log
+    lines (the process's output is the log, or is captured as one); own_file: also write log_path.
+    Worker processes started inside follow the same rule."""
+    setup(_state["verbose"], _state["debug"])
+    h = _console_handler()
+    saved = h.stream if isinstance(h, logging.StreamHandler) else None, h.formatter, list(h.filters), _state["mode"]
+    extra: logging.Handler | None = None
+    if live:
+        _state["mode"] = "live"
+        os.environ[LOG_ENV] = f"file:{log_path}"
+        h.setStream(_AboveBars())
+        h.filters = [_ConsoleFilter(logging.WARNING)]
+    else:
+        _state["mode"] = "plain"
+        os.environ[LOG_ENV] = "plain"
+        h.setFormatter(PlainFormatter())
+        h.filters = [_ConsoleFilter(logging.INFO)]
+    if live or own_file:
+        extra = logging.FileHandler(log_path, mode="a", encoding="utf-8")
+        extra.set_name("ultrasinger-runlog")
+        extra.addFilter(_ConsoleFilter(logging.INFO, ns="file"))
+        extra.setFormatter(PlainFormatter())
+        logging.getLogger().addHandler(extra)
+    try:
+        yield
+    finally:
+        if extra is not None:
+            logging.getLogger().removeHandler(extra)
+            extra.close()
+        if saved[0] is not None:
+            h.setStream(saved[0])
+        h.setFormatter(saved[1])
+        h.filters = saved[2]
+        _state["mode"] = saved[3]
+        os.environ.pop(LOG_ENV, None)
+
+
 def console(msg: str) -> None:
-    """A line straight to the console (progress); visible while stages capture stdout."""
-    stream = _state.get("console") or sys.__stdout__
-    stream.write(msg + "\n")
-    stream.flush()
+    """Text for the user (progress, summaries); visible while stages capture stdout. In a long run it
+    is also a log record (ultrasinger.report): above the bars on the screen, and in the log."""
+    if _state["mode"] == "interactive":
+        stream = _state.get("console") or sys.__stdout__
+        stream.write(msg + "\n")
+        stream.flush()
+        return
+    from pipeline import bars
+    shown = _state["mode"] == "live" and bars.print(msg)
+    rec = get("report")
+    if shown:                                  # already on the screen: the log file only
+        rec.info(msg, extra={"screen_shown": True})
+    else:
+        rec.info(msg)
 
 
 @contextlib.contextmanager

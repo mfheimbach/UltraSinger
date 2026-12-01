@@ -191,3 +191,49 @@ def test_every_evaluation_command_parses_and_follow_runs(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(jobs, "follow", lambda results: seen.append(results) or 0)
     assert cli.main(["follow"]) == 0 and seen
+
+
+def test_a_long_run_logs_in_line_format_and_keeps_a_status_file(tmp_path, monkeypatch):
+    import json
+    import logging
+
+    import cli
+    from evaluation import jobs
+    from evaluation import plan as plan_mod
+    from pipeline import bars
+
+    plan = plan_mod.load()
+    plan["evaluation"] = {**plan["evaluation"], "results": str(tmp_path)}
+    monkeypatch.setattr(plan_mod, "load", lambda *a, **k: plan)
+
+    def fake(a, p):
+        bars.run("exp fake", total=2, done=1, detail="half")
+        logging.getLogger("ultrasinger.engine").info("a job")
+        logging.getLogger("ultrasinger.engine").warning("a warning\nwith detail")
+        raise RuntimeError("boom")
+    monkeypatch.setattr(cli, "_evaluation", fake)
+    assert cli.main(["exp", "fake"]) == 1                   # a crash is logged, not raised
+    assert not os.environ.get(jobs.RUN_LOG_ENV)
+    log = jobs.latest_log(str(tmp_path))
+    text = open(log, encoding="utf-8").read()
+    heads = [ln for ln in text.splitlines() if jobs._HEAD.match(ln)]
+    assert any(" INFO    ultrasinger.engine: a job" in ln for ln in heads)
+    assert any(" ERROR   ultrasinger: us exp fake failed" in ln for ln in heads)
+    assert "RuntimeError: boom" in text                     # the traceback follows its record
+    status = json.load(open(bars.status_path(log), encoding="utf-8"))
+    assert status["finished"] and status["run"]["title"] == "exp fake" and status["run"]["done"] == 1
+    assert not bars.active()
+
+
+def test_follow_shows_reports_in_full_and_problems_in_one_line():
+    from evaluation.jobs import Records
+    r = Records()
+    t = "2026-12-01T19:51:00.123+01:00"
+    out = r.feed(f"{t} INFO    ultrasinger.engine: [1/2] computed\n"
+                 f"{t} WARNING ultrasinger.stage.x: FALLBACK: something\n"
+                 f"{t} ERROR   ultrasinger.engine: job failed: KeyError\nTraceback (most recent call last):\n  x\n"
+                 f"{t} INFO    ultrasinger.report: # Experiment\n\n| a | b |\n"
+                 f"{t} INFO    ultrasinger.engine: half a li")
+    assert out == ["warning: FALLBACK: something", "error: job failed: KeyError (details in the log)"]
+    assert r.feed("ne\n") == ["# Experiment\n\n| a | b |"]
+    assert r.flush() == []

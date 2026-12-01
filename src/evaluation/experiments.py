@@ -52,9 +52,12 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
     labels = configs(plan, spec)
     jobs = [Job(s, label, ov) for s in songs for label, ov in labels.items()]
     progress(f"experiment {name}: {len(songs)} songs x {len(labels)} configurations = {len(jobs)} jobs on {device}")
-    eng = Engine(plan, device, progress=progress)
+    from pipeline import bars
+    bars.run(f"exp {name}", total=1, done=0, detail=f"{len(songs)} songs × {len(labels)} configurations")
+    eng = Engine(plan, device)
     t0 = time.time()
     results = eng.evaluate(jobs)
+    bars.run(done=1, detail="report")
     rows = [{"song": r.job.song.name, "label": r.job.label, "metric": m, "value": v}
             for r in results if r.values for m, v in r.values.items()]
     df = pd.DataFrame(rows, columns=["song", "label", "metric", "value"])

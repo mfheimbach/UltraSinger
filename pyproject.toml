@@ -48,6 +48,7 @@ dependencies = [
     "mir-eval",
     "jiwer",
     "optuna",
+    "rich>=14.3.3",      # progress bars of long runs
 ]
 
 [project.scripts]

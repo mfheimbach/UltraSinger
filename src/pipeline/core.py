@@ -492,14 +492,18 @@ class Pipeline:
                 from pipeline import runtimes
                 from pipeline.log import peak_rss_mb
                 t0 = time.time()
-                from pipeline import workers
-                from pipeline import progress
-                expected = _expected_seconds(st, ctx) if progress.enabled() else None
-                with stage_scope(st.id, key, ctx.verbose, capture=not workers.isolated(st, ctx, self.runner)) as info, \
-                        progress.heartbeat(f"{ctx.basename} | {st.id}", expected,
-                                           f"step {self.stages.index(st) + 1} of {len(self.stages)}"):
-                    result = workers.run(st, ctx, args, self.runner)
-                    info["compute"] = workers.last_compute_seconds()
+                from pipeline import bars, progress, workers
+                expected = _expected_seconds(st, ctx) if progress.enabled() or bars.active() else None
+                step = f"step {self.stages.index(st) + 1} of {len(self.stages)}"
+                token = f"{id(ctx)}:{st.id}:{t0}"
+                bars.stage_started(token, f"{ctx.basename} | {st.id} · {step}", expected)
+                try:
+                    with stage_scope(st.id, key, ctx.verbose, capture=not workers.isolated(st, ctx, self.runner)) as info, \
+                            progress.heartbeat(f"{ctx.basename} | {st.id}", expected, step):
+                        result = workers.run(st, ctx, args, self.runner)
+                        info["compute"] = workers.last_compute_seconds()
+                finally:
+                    bars.stage_finished(token)
                 wall = time.time() - t0
                 compute = workers.last_compute_seconds()
                 meta = {"created": time.strftime("%Y-%m-%d %H:%M:%S"),

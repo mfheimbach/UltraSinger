@@ -225,9 +225,39 @@ def main(argv=None) -> int:
     if getattr(a, "detach", False) and not listing:
         return jobs.detach(plan["evaluation"]["results"], argv)
     if long_run:
-        with jobs.lock(plan["evaluation"]["results"], argv):
-            return _evaluation(a, plan)
+        return _long_run(a, plan, argv)
     return _evaluation(a, plan)
+
+
+def _long_run(a, plan, argv) -> int:
+    """One run at a time; a log file in results/runs/; progress bars in a terminal (or, in the
+    background, a status file that `us follow` draws)."""
+    import logging
+
+    from evaluation import jobs
+    from pipeline import bars
+    from pipeline import log as plog
+    results = plan["evaluation"]["results"]
+    detached = bool(os.environ.get(jobs.RUN_LOG_ENV))       # started by --detach: the output is the log
+    log_path = os.environ.get(jobs.RUN_LOG_ENV) or jobs.new_log(results, argv)
+    os.environ[jobs.RUN_LOG_ENV] = log_path
+    live = not detached and not getattr(a, "debug", False) and plog._state["console"].isatty()
+    if live:
+        plog.console(f"log: {log_path}")
+    try:
+        with jobs.lock(results, argv), plog.long_run(log_path, live, own_file=not detached), \
+                bars.session(bars.status_path(log_path), plog._state["console"] if live else None):
+            try:
+                rc = _evaluation(a, plan)
+            except Exception:  # noqa: BLE001  (into the log, with its traceback; the screen gets one line)
+                logging.getLogger("ultrasinger").exception(f"us {' '.join(argv)} failed")
+                rc = 1
+    finally:
+        if not detached:
+            os.environ.pop(jobs.RUN_LOG_ENV, None)
+    if live:
+        plog.console(f"log: {log_path}")
+    return rc
 
 
 def _evaluation(a, plan) -> int:

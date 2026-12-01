@@ -34,8 +34,12 @@ def run(plan: dict, soak: int, device: str, values: bool = False) -> int:
     RESULTS.clear()
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     t = time.time()
+    from pipeline import bars
+    bars.run("check · tests")
+    run_vars = ("ULTRASINGER_LOG", "ULTRASINGER_RUN_LOG", "ULTRASINGER_SEEN_WARNINGS", "ULTRASINGER_PROGRESS")
+    env = {k: v for k, v in os.environ.items() if k not in run_vars}      # the tests start outside this run
     p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", os.path.join(root, "pytest")],
-                       capture_output=True, text=True, cwd=root)
+                       capture_output=True, text=True, cwd=root, env=env)
     tail = (p.stdout.strip().splitlines() or ["no output"])[-1]
     _line("tests", p.returncode == 0, f"{tail} ({time.time() - t:.0f} s)" if p.returncode == 0 else
           tail + "\n" + p.stdout[-3000:])
@@ -114,7 +118,9 @@ def _values(plan: dict, device: str, seconds: float = 40.0) -> None:
         base = [f"{s}.language={lang}" for s in LANGUAGE_STEPS if s in ids] + base
         cases = config.space_values(plan["config"])
         failed, missing = [], set()
+        from pipeline import bars
         for i, (key, value, overrides) in enumerate(cases, 1):
+            bars.run("check · values", total=len(cases), done=i - 1, detail=f"{key}={value}")
             ctx = Context(cache_dir=os.path.join(tmp, "cache"), output_dir=os.path.join(tmp, f"out{i}"),
                           device=device, basename="clip", verbose=False)
             os.makedirs(ctx.output_dir, exist_ok=True)
@@ -148,9 +154,11 @@ def _soak(plan: dict, n: int, device: str) -> None:
     try:
         soak_plan = {**plan, "evaluation": {**plan["evaluation"], "results": os.path.join(tmp, "results"),
                                             "work": os.path.join(tmp, "work")}}
-        eng = Engine(soak_plan, device, progress=lambda m: None)
+        eng = Engine(soak_plan, device)
         ram, gpu = [], []
-        for s in select(plan, {"split": "train", "n": n}):
+        from pipeline import bars
+        for k, s in enumerate(select(plan, {"split": "train", "n": n})):
+            bars.run("check · soak", total=n, done=k, detail=s.name)
             t = time.time()
             res = eng.evaluate([Job(s, "soak", [])])[0]
             me = psutil.Process()

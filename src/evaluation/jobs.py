@@ -2,7 +2,9 @@
 
     us exp noise --detach        runs in the background (own session, no terminal input), logs to
                                  results/runs/<time>-exp-noise.log, survives closing the terminal
-    us exp noise                 the same in the foreground
+    us exp noise                 the same in the foreground (progress bars at the bottom, log as above)
+    us follow                    the bars of the run in the background, its warnings, errors and
+                                 reports above them; returns when it ends
 
 Only one experiment, tuning or soak runs at a time (results/run.lock; a lock left by a dead process
 is taken over). Resuming is running the same command again: the results store keeps every finished
@@ -16,9 +18,12 @@ import contextlib
 import datetime
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+
+RUN_LOG_ENV = "ULTRASINGER_RUN_LOG"     # the run's log file (set for a background run's process)
 
 
 def _alive(pid: int) -> bool:
@@ -55,13 +60,22 @@ def lock(results: str, command: list[str]):
     os.makedirs(results, exist_ok=True)
     path = os.path.join(results, "run.lock")
     with open(path, "w", encoding="utf-8") as f:
-        json.dump({"pid": os.getpid(), "command": command, "log": os.environ.get("ULTRASINGER_RUN_LOG"),
+        json.dump({"pid": os.getpid(), "command": command, "log": os.environ.get(RUN_LOG_ENV),
                    "started": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}, f)
     try:
         yield
     finally:
         with contextlib.suppress(OSError):
             os.remove(path)
+
+
+def new_log(results: str, args: list[str]) -> str:
+    """results/runs/<time>-<command>.log for a run of `us <args>`."""
+    runs = os.path.join(results, "runs")
+    os.makedirs(runs, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    name = "-".join(a for a in args[:2] if not a.startswith("-"))
+    return os.path.join(runs, f"{stamp}-{name}.log")
 
 
 def _can_inhibit() -> bool:
@@ -80,15 +94,11 @@ def detach(results: str, argv: list[str]) -> int:
     if held:
         raise SystemExit(f"another run is active (pid {held['pid']}): us {' '.join(held['command'])}")
     args = [a for a in argv if a != "--detach"]
-    runs = os.path.join(results, "runs")
-    os.makedirs(runs, exist_ok=True)
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    name = "-".join(a for a in args[:2] if not a.startswith("-"))
-    log = os.path.join(runs, f"{stamp}-{name}.log")
+    log = new_log(results, args)
     cmd = [sys.executable, "-m", "cli", *args]
     if _can_inhibit():                         # keep the machine awake while it runs (where available)
         cmd = ["systemd-inhibit", "--what=sleep:idle", f"--why=us {' '.join(args)}", *cmd]
-    env = {**os.environ, "ULTRASINGER_RUN_LOG": log,
+    env = {**os.environ, RUN_LOG_ENV: log,
            "PYTHONPATH": os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.pathsep
            + os.environ.get("PYTHONPATH", "")}
     with open(log, "w", encoding="utf-8") as out:
@@ -108,8 +118,78 @@ def latest_log(results: str) -> str | None:
     return os.path.join(runs, logs[-1]) if logs else None
 
 
+_HEAD = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+[+-]\d\d:\d\d (DEBUG|INFO|WARNING|ERROR|CRITICAL) +(\S+): (.*)$")
+
+
+class Records:
+    """A run log read as it grows -> what the screen shows above the bars: reports (summaries) in full,
+    warnings and errors as one line; output that isn't a log record (a crash) as it is."""
+
+    def __init__(self):
+        self.partial, self.cur = "", None
+
+    def feed(self, chunk: str) -> list[str]:
+        lines = (self.partial + chunk).split("\n")
+        self.partial = lines.pop()
+        out: list[str] = []
+        for ln in lines:
+            m = _HEAD.match(ln)
+            if m:
+                out += self._emit()
+                self.cur = (m.group(1), m.group(2), [m.group(3)])
+            elif self.cur:
+                self.cur[2].append(ln)
+            elif ln.strip():
+                out.append(ln)
+        return out
+
+    def flush(self) -> list[str]:
+        rest = self.feed(self.partial + "\n") if self.partial else []
+        return rest + self._emit()
+
+    def _emit(self) -> list[str]:
+        cur, self.cur = self.cur, None
+        if cur is None:
+            return []
+        level, name, lines = cur
+        if name == "ultrasinger.report":
+            return ["\n".join(lines).rstrip()]
+        if level in ("WARNING", "ERROR", "CRITICAL"):
+            more = " (details in the log)" if any(ln.strip() for ln in lines[1:]) else ""
+            return [f"{level.lower()}: {lines[0]}{more}"]
+        return []
+
+
+def _follow_bars(held: dict, log: str, poll: float, out) -> int:
+    import time
+
+    from rich.console import Console
+    from rich.live import Live
+
+    from pipeline import bars
+    status = bars.status_path(log)
+    rec = Records()
+    console = Console(file=out)
+    with open(log, encoding="utf-8", errors="replace") as f, \
+            Live(get_renderable=lambda: bars.table(bars.read_status(status) or bars.snapshot()), console=console,
+                 refresh_per_second=4, transient=False, redirect_stdout=False, redirect_stderr=False) as live:
+        while True:
+            chunk = f.read()
+            for text in rec.feed(chunk):
+                live.console.print(text, markup=False, highlight=False, soft_wrap=True)
+            if not chunk:
+                if not _alive(int(held["pid"])):
+                    break
+                time.sleep(poll)
+        for text in rec.feed(f.read()) + rec.flush():
+            live.console.print(text, markup=False, highlight=False, soft_wrap=True)
+    console.print(f"run finished: {log}", markup=False, highlight=False)
+    return 0
+
+
 def follow(results: str, poll: float = 1.0, out=sys.stdout) -> int:
-    """Show the log of the running (or else the last) background run; return when that run ends."""
+    """Watch the running run (bars in a terminal, else its log as it grows) until it ends; with no
+    run active, show the end of the last log."""
     import time
     held = active(results)
     log = (held or {}).get("log") or latest_log(results)
@@ -120,6 +200,8 @@ def follow(results: str, poll: float = 1.0, out=sys.stdout) -> int:
         print(f"following pid {held['pid']}: us {' '.join(held['command'])} (since {held['started']})", file=out)
     else:
         print(f"no run active; the last one: {log}", file=out)
+    if held and out.isatty():
+        return _follow_bars(held, log, poll, out)
     with open(log, encoding="utf-8", errors="replace") as f:
         if not held:
             out.write("".join(f.readlines()[-40:]))

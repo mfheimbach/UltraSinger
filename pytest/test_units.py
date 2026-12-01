@@ -313,3 +313,33 @@ def test_progress_reports_only_when_enabled_with_estimates(monkeypatch, caplog):
         time.sleep(0.2)
     assert "song | separate: running, 0s of ~1m40s expected, ~1m40s left; step 1 of 21" in caplog.text
     assert progress.fmt(3725) == "1h02m" and progress.fmt(303) == "5m03s" and progress.fmt(None) == "?"
+
+
+def test_bars_three_lines_and_no_ops_outside_a_session(tmp_path):
+    import json
+
+    from rich.console import Console
+
+    from pipeline import bars
+    bars.run("ignored")                                      # outside a session: nothing happens
+    assert not bars.active()
+    path = str(tmp_path / "x.status.json")
+    with bars.session(path):
+        bars.run("tune · ROSVOT settings", total=6, done=2, detail="trial 3/6")
+        bars.songs(50)
+        for i in range(3):
+            bars.song_started(f"song {i}")
+        bars.song_done(failed=True)
+        bars.stage_started("a", "song 0 | segment.rosvot · step 12 of 21", expected=60.0)
+        bars.stage_started("b", "song 1 | pitch.rmvpe · step 11 of 21", expected=None)
+        snap = bars.snapshot()
+        (f1, n1, t1), (f2, n2, t2), (f3, n3, t3) = bars.lines(snap)
+        assert (f1, t1) == (2 / 6, "tune · ROSVOT settings · trial 3/6") and n1.startswith("2/6")
+        assert f2 == 1 / 50 and "1 failed" in n2 and t2 == "songs · song 2 (+1)"
+        assert t3 == "song 0 | segment.rosvot · step 12 of 21 (+1 running)" and 0 <= f3 < 0.1
+        con = Console(record=True, width=140, file=open(os.devnull, "w"))
+        con.print(bars.table(snap))
+        assert "songs · song 2" in con.export_text()
+        assert bars.lines({**snap, "stages": {"b": snap["stages"]["b"]}})[2][0] is None   # unknown: moving bar
+    assert not bars.active()
+    assert json.load(open(path, encoding="utf-8"))["finished"]

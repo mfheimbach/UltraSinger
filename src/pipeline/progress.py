@@ -1,7 +1,8 @@
-"""Progress for long work: timestamped lines with elapsed time and estimates.
+"""Progress records for long work: log lines with elapsed time and estimates.
 
 Off for a single song (`us run`, unless --progress), on for experiments, tuning and checks (they set
-it before any worker starts; workers inherit it). Three forms:
+it before any worker starts; workers inherit it). In a long run these lines go to the run's log; the
+screen shows the bars (pipeline.bars). Three forms:
 
   heartbeat(label, expected)  around a call that cannot report steps (a model call, a subprocess):
                               a line every `every` seconds once it has run `first` seconds

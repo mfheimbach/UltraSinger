@@ -42,7 +42,7 @@ import yaml
 from evaluation import report
 from evaluation.engine import Engine, Job
 from evaluation.songs import songs as select
-from pipeline import config
+from pipeline import bars, config
 
 
 @dataclass
@@ -144,7 +144,7 @@ class Tuner:
         self.cfg = config.with_steps(plan["config"], self.with_)   # what the groups search over
         self.t = plan["tuning"]
         self.progress = progress or console
-        self.eng = Engine(plan, device, progress=lambda m: None)
+        self.eng = Engine(plan, device)
         self.songs = select(plan, self.t["songs"])
         self.base: list[str] = list(self.with_)   # the run's configuration + overrides adopted so far
         self.lines: list[str] = []
@@ -175,7 +175,10 @@ class Tuner:
             if seed is None:
                 continue
             seeds = self.t["noise_seeds"]
-            ys = [self.score([f"{st.id}.{seed}={s}"], label=f"noise {st.name} {s}")[1] for s in seeds]
+            ys = []
+            for s in seeds:
+                bars.run(detail=f"noise: {st.name} seed {s}")
+                ys.append(self.score([f"{st.id}.{seed}={s}"], label=f"noise {st.name} {s}")[1])
             y = np.vstack(ys).T                       # songs x seeds
             return float(np.sqrt(y.var(axis=1, ddof=1).mean() / len(y))), st.name
         return 0.0, "deterministic downstream"
@@ -190,6 +193,7 @@ class Tuner:
             pre = [f"{d.parent[0]}={config._fmt(d.parent[1])}"] if d.parent else []
             keys = set()
             for v in vals:
+                bars.run(detail=f"effect probe: {d.key}={config._fmt(v)}")
                 res = self.eng.evaluate([Job(s, "probe", self.base + pre + [f"{d.key}={config._fmt(v)}"]) for s in songs])
                 keys.add(tuple(self.eng.store.chart(r.job.song.name, r.job.song.gt_sha(), r.key) for r in res))
             if len(keys) > 1:
@@ -209,12 +213,16 @@ class Tuner:
                 self.lines += ["no dimension changes a chart", ""]
                 return {"name": g["name"], "adopted": []}
         sd, src = self.noise_sd(dims)
+        bars.run(detail="base")
         base_mean, base_y, _ = self.score([], label="base")
         sampler = g.get("sampler", self.t["sampler"])
         pts = grid(dims)
         trials = int(g.get("trials", self.t["trials"]))
         if sampler == "grid" or (sampler == "auto" and pts and len(pts) <= trials):
-            cand = [(p, *self.score(overrides(p, dims))[:2]) for p in pts]
+            cand = []
+            for i, p in enumerate(pts, 1):
+                bars.run(detail=f"candidate {i}/{len(pts)}: {' '.join(overrides(p, dims))}")
+                cand.append((p, *self.score(overrides(p, dims))[:2]))
         else:
             cand = self.tpe(dims, trials, base_mean)
         k = max(2, len(cand))
@@ -238,7 +246,7 @@ class Tuner:
         optuna.logging.set_verbosity(optuna.logging.WARNING)
         study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=int(self.t["seed"])))
         cand, best, since = [], -1e9, 0
-        for _ in range(trials):
+        for i in range(1, trials + 1):
             tr = study.ask()
             point = {}
             for d in dims:
@@ -250,6 +258,7 @@ class Tuner:
                     point[d.key] = tr.suggest_int(d.key, int(d.low), int(d.high), log=d.log)
                 else:
                     point[d.key] = tr.suggest_float(d.key, float(d.low), float(d.high), log=d.log)
+            bars.run(detail=f"trial {i}/{trials} (TPE, stops early without gains): {' '.join(overrides(point, dims))}")
             m, y, _ = self.score(overrides(point, dims))
             study.tell(tr, m)
             cand.append((point, m, y))
@@ -259,6 +268,7 @@ class Tuner:
                 break
         surf = _surface_optimum(cand, dims)
         if surf is not None:
+            bars.run(detail=f"response surface optimum: {' '.join(overrides(surf, dims))}")
             m, y, _ = self.score(overrides(surf, dims))
             cand.append((surf, m, y))
         return cand
@@ -279,12 +289,18 @@ class Tuner:
                       f"device {self.device}, objective {self.plan['objective']}", ""]
         if self.with_:
             self.lines += [f"configuration: current with {self.with_}", ""]
-        results = [self.group(groups[n]) for n in names]
+        results = []
+        for k, n in enumerate(names):
+            bars.run(f"tune · {n}", total=len(names) + 1, done=k, detail="")
+            results.append(self.group(groups[n]))
         hold = select(self.plan, self.t["holdout"], allow_protected=True)   # the one decision it is for
+        bars.run("tune · holdout", done=len(names), detail="current configuration")
         saved, self.base = self.base, []
         cur_m, cur_y, _ = self.score([], hold, "holdout current")
         self.base = saved
+        bars.run(detail="candidate")
         new_m, new_y, _ = self.score([], hold, "holdout candidate")
+        bars.run(done=len(names) + 1)
         d = new_y - cur_y
         rng = np.random.default_rng(int(self.t["seed"]))
         lo, hi = np.percentile(rng.choice(d, (int(self.plan["evaluation"]["bootstrap"]), d.size)).mean(axis=1), [2.5, 97.5])
