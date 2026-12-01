@@ -75,3 +75,11 @@ pythonpath = [
 # faster-whisper (via whisperx) asks for onnxruntime; off macOS onnxruntime-gpu provides the same module
 # (both installed overwrite each other's files)
 override-dependencies = ["onnxruntime; sys_platform == 'darwin'"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E9", "F", "B"]   # syntax errors, pyflakes (unused/undefined names), bugbear
+ignore = ["B905"]           # zip(strict=): lengths are checked where they matter

@@ -247,7 +247,7 @@ def test_runtime_log_is_read_once_then_incrementally_and_compacted(tmp_path, mon
     class P:
         a: int = 1
     st = SimpleNamespace(name="x", id="x", params=P())
-    for i in range(120):
+    for _ in range(120):
         runtimes.record({"stage": "x", "params": {"a": 1}, "device": "cpu", "audio_seconds": 100, "seconds": 2.0})
     assert runtimes.estimate([st], 100, "cpu")[0][0][1:] == (2.0, 120)
     runtimes.record({"stage": "x", "params": {"a": 1}, "device": "cpu", "audio_seconds": 100, "seconds": 2.0})
@@ -302,13 +302,10 @@ def test_progress_reports_only_when_enabled_with_estimates(monkeypatch, caplog):
     from pipeline import progress
     monkeypatch.delenv(progress.ENV, raising=False)
     caplog.set_level(logging.INFO, logger="ultrasinger.progress")
-    s = progress.Steps("x", 4, every=0)
-    s.step()
+    with progress.heartbeat("x", expected=1.0, first=0.01, every=10):
+        time.sleep(0.1)
     assert not caplog.records                                    # off for a single song
     monkeypatch.setenv(progress.ENV, "1")
-    s = progress.Steps("GAME", 4, " chunks", every=0)
-    s.step()
-    assert "GAME: 1/4 chunks (25%)" in caplog.text and "left" in caplog.text
     with progress.heartbeat("song | separate", expected=100.0, context="step 1 of 21", first=0.05, every=10):
         time.sleep(0.2)
     assert "song | separate: running, 0s of ~1m40s expected, ~1m40s left; step 1 of 21" in caplog.text

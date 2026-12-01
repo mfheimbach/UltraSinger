@@ -37,7 +37,7 @@ def __clean_string(s: str) -> str:
 
 
 def __musicbrainz_request(func):
-    for i in range(MAX_RETRIES):
+    for i in range(MAX_RETRIES):  # noqa: B007
         try:
             return func()
         except musicbrainzngs.musicbrainz.NetworkError:
@@ -179,11 +179,11 @@ def __get_image(recording) -> (bytes, str):
     if 'release-list' in recording:
         for release in recording['release-list']:
             try:
-                image_data = __musicbrainz_request(lambda: musicbrainzngs.get_image_front(release['id']))
+                image_data = __musicbrainz_request(lambda: musicbrainzngs.get_image_front(release['id']))  # noqa: B023  (called at once)
                 if image_data is None:
                     continue
 
-                image_list = __musicbrainz_request(lambda: musicbrainzngs.get_image_list(release['id']))
+                image_list = __musicbrainz_request(lambda: musicbrainzngs.get_image_list(release['id']))  # noqa: B023
                 if image_list is None:
                     continue
 

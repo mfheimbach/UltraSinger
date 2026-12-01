@@ -2,12 +2,10 @@
 
 Off for a single song (`us run`, unless --progress), on for experiments, tuning and checks (they set
 it before any worker starts; workers inherit it). In a long run these lines go to the run's log; the
-screen shows the bars (pipeline.bars). Three forms:
+screen shows the bars (pipeline.bars).
 
   heartbeat(label, expected)  around a call that cannot report steps (a model call, a subprocess):
                               a line every `every` seconds once it has run `first` seconds
-  Steps(label, total)         inside a loop with known steps (chunks, pieces): a line per step at most
-                              every `every` seconds, with the estimate for the rest of the loop
   fmt(seconds)                1h02m / 5m03s / 42s
 """
 
@@ -74,25 +72,3 @@ def heartbeat(label: str, expected: float | None = None, context: str = "", firs
         yield
     finally:
         stop.set()
-
-
-class Steps:
-    """A loop of `total` steps: step() after each one logs progress and the estimate for the rest."""
-
-    def __init__(self, label: str, total: int, unit: str = "", every: float = 30.0):
-        self.label, self.total, self.unit, self.every = label, max(1, int(total)), unit, every
-        self.i, self.t0, self.last = 0, time.time(), 0.0
-        self.on = enabled()
-
-    def step(self, note: str = "") -> None:
-        self.i += 1
-        if not self.on:
-            return
-        now = time.time()
-        if self.i < self.total and now - self.last < self.every:
-            return
-        self.last = now
-        elapsed = now - self.t0
-        left = elapsed / self.i * (self.total - self.i)
-        log.info(f"{self.label}: {self.i}/{self.total}{self.unit} ({100 * self.i // self.total}%), "
-                 f"{fmt(elapsed)} elapsed, ~{fmt(left)} left" + (f"; {note}" if note else ""))

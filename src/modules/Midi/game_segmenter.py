@@ -208,7 +208,7 @@ def split_syllables_by_game(transcribed_data, notes_per_syllable):
             pitches.append(notes[0][2] if notes else None)
             continue
         has_space = str(data.word).endswith(" ")
-        for n, (n0, n1, sc) in enumerate(notes):
+        for n, (n0, n1, sc) in enumerate(notes):  # noqa: B007
             seg = copy.deepcopy(data) if n == 0 else TranscribedData()
             seg.start = data.start if n == 0 else n0
             seg.end = data.end if n == len(notes) - 1 else notes[n + 1][0]

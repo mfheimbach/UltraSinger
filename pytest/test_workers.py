@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import worker_stages  # noqa: E402,F401
 from pipeline import workers  # noqa: E402
-from pipeline.core import Context, Pipeline, StepSpec, load_preset  # noqa: E402
+from pipeline.core import Context, Pipeline, StepSpec  # noqa: E402
 
 S = {"isolate": "all", "recycle_calls": 3, "memory_growth": 1.5, "gpu_share": 0.9, "cpu_workers": 1, "ram_share": 0.8,
      "timeout": {"factor": 20, "min_s": 1, "first_call_s": 2}}
@@ -79,19 +79,35 @@ def test_cpu_pool_is_capped_by_measured_worker_memory(monkeypatch):
     assert r.cpu_cap() == 4
 
 
-def test_a_worker_outlives_the_thread_that_started_it():
-    """The engine drives songs from a thread pool that ends with each batch; the workers those threads
-    started must keep serving the next batch (they used to get SIGTERM when their thread ended)."""
+def test_workers_serve_batch_after_batch_like_the_engine():
+    """Regression (2026-12-01): the engine drives each batch of songs from a thread pool that ends with
+    the batch. Workers were tied to the thread that started them (PR_SET_PDEATHSIG) and got SIGTERM
+    when it ended, so the next batch failed with 'worker died (exit code -15)'."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    two = {**S, "recycle_calls": 100, "cpu_workers": 2}
+    with tempfile.TemporaryDirectory() as tmp:
+        batches = []
+        for _ in range(3):
+            with ThreadPoolExecutor(2) as ex:                 # ends with the batch, as in Engine.evaluate
+                batches.append(set(ex.map(lambda _: _run("test.w.pid", tmp, two), range(4))))
+            time.sleep(0.3)                                   # the batch's threads are gone
+        used = set().union(*batches)
+        assert len(used) <= 2                                 # the same (at most 2) workers throughout
+        assert all(os.path.exists(f"/proc/{p}") for p in used)
+
+
+def test_other_runner_settings_never_stop_busy_workers():
     import threading
     import time
-    many = {**S, "recycle_calls": 100}
     with tempfile.TemporaryDirectory() as tmp:
-        got = []
-        th = threading.Thread(target=lambda: got.append(_run("test.w.pid", tmp, many)))
+        th = threading.Thread(target=_run, args=("test.w.sleep", tmp), kwargs={"seconds": 1.0})
         th.start()
+        time.sleep(0.5)                                       # the call is running in a worker
+        with pytest.raises(RuntimeError, match="runner settings changed"):
+            workers._runner({**S, "recycle_calls": 7})
         th.join()
-        time.sleep(0.5)                                  # the starting thread is gone
-        assert _run("test.w.pid", tmp, many) == got[0]   # same worker, still alive
+        assert workers._runner({**S, "recycle_calls": 7})     # idle: replacing is fine
 
 
 def test_workers_end_when_the_runner_process_dies():

@@ -253,6 +253,8 @@ def _long_run(a, plan, argv) -> int:
                 logging.getLogger("ultrasinger").exception(f"us {' '.join(argv)} failed")
                 rc = 1
     finally:
+        from pipeline import workers
+        workers.shutdown()                       # every worker of this run stops with it
         if not detached:
             os.environ.pop(jobs.RUN_LOG_ENV, None)
     if live:

@@ -1,5 +1,10 @@
 """Stage workers: stages run in persistent, isolated worker processes owned by one runner.
 
+Ownership: stages never start processes; they are plugged into workers. One Runner per process owns
+every worker: it starts them on demand (from whichever thread first needs one: the engine drives songs
+from threads), replaces and stops them, and stops all of them at shutdown(). A worker also ends by
+itself when the runner's process is gone.
+
 Every stage that the config isolates (runner.isolate: gpu = stages with resources.device gpu when the
 run is on CUDA; all = every stage; none) runs in a worker process: a GPU stage in its own, CPU stages in
 a pool of general workers (see Runner). Workers keep their models loaded between calls, so a model
@@ -241,13 +246,17 @@ class Runner:
             w.stop()
 
     # --- CPU
-    def _cpu_acquire(self, ctx) -> Worker:
+    def _cpu_acquire(self, ctx, fresh: bool = False) -> Worker:
+        """An idle worker, else a new one when the cap allows, else wait. fresh: always a new worker
+        (a retry after a crash), making room by stopping an idle one."""
         with self.lock:
             while True:
                 self.cpu_idle = [w for w in self.cpu_idle if w.proc.is_alive() or w.stop(kill=True)]
-                if self.cpu_idle:
+                if self.cpu_idle and not fresh:
                     w = self.cpu_idle.pop()
                     break
+                if fresh and self.cpu_idle and len(self.cpu_busy) + len(self.cpu_idle) >= self.cpu_cap():
+                    self.cpu_idle.pop(0).stop()
                 if len(self.cpu_busy) < self.cpu_cap():
                     w = Worker(f"cpu#{uuid.uuid4().hex[:6]}", False, ctx.verbose)
                     break
@@ -286,7 +295,7 @@ class Runner:
                         self.gpu.pop(w.key, None)
                         w.stop()
             else:
-                w = self._cpu_acquire(ctx)
+                w = self._cpu_acquire(ctx, fresh=attempt == 2)
                 out = _RETRY
                 try:
                     out = self._call_on(w, st, ctx, args, timeout, attempt)
@@ -338,15 +347,23 @@ _RETRY = object()
 
 
 _RUNNER: Runner | None = None
+_RUNNER_LOCK = threading.Lock()
 
 
 def _runner(settings: dict) -> Runner:
+    """This process's runner. Other settings replace it only while none of its workers is busy:
+    replacing it would stop workers that other threads are using."""
     global _RUNNER
-    if _RUNNER is None or _RUNNER.s != settings or _RUNNER.pid != os.getpid():
-        if _RUNNER is not None:
+    with _RUNNER_LOCK:
+        if _RUNNER is not None and _RUNNER.pid == os.getpid() and _RUNNER.s != settings:
+            if _RUNNER.cpu_busy or _RUNNER.gpu_lock.locked():
+                raise RuntimeError("runner settings changed while stage calls are running "
+                                   "(one runner per process: run pipelines with other settings one after another)")
             _RUNNER.shutdown()
-        _RUNNER = Runner(settings)
-    return _RUNNER
+            _RUNNER = None
+        if _RUNNER is None or _RUNNER.pid != os.getpid():
+            _RUNNER = Runner(settings)
+        return _RUNNER
 
 
 def shutdown() -> None:
