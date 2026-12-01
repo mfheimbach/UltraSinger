@@ -77,3 +77,37 @@ def test_cpu_pool_is_capped_by_measured_worker_memory(monkeypatch):
     monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(total=8 * 2**30))
     r.cpu_idle = [SimpleNamespace(base_rss=1024.0)]   # 1 GB per worker, 4 GB allowed
     assert r.cpu_cap() == 4
+
+
+def test_a_worker_outlives_the_thread_that_started_it():
+    """The engine drives songs from a thread pool that ends with each batch; the workers those threads
+    started must keep serving the next batch (they used to get SIGTERM when their thread ended)."""
+    import threading
+    import time
+    many = {**S, "recycle_calls": 100}
+    with tempfile.TemporaryDirectory() as tmp:
+        got = []
+        th = threading.Thread(target=lambda: got.append(_run("test.w.pid", tmp, many)))
+        th.start()
+        th.join()
+        time.sleep(0.5)                                  # the starting thread is gone
+        assert _run("test.w.pid", tmp, many) == got[0]   # same worker, still alive
+
+
+def test_workers_end_when_the_runner_process_dies():
+    import subprocess
+    import time
+    here = os.path.dirname(os.path.abspath(__file__))
+    code = ("import os, sys, tempfile; sys.path[:0] = [%r, %r]\n"
+            "import worker_stages\nfrom pipeline.core import Context, Pipeline, StepSpec\n"
+            "S = %r\nt = tempfile.mkdtemp()\n"
+            "p = Pipeline([StepSpec(use='test.w.pid')], runner=S)\n"
+            "print(p.run(Context(cache_dir=t, output_dir=t, verbose=False), {'text': 'x'})['pid'], flush=True)\n"
+            "os._exit(0)\n") % (here, os.path.join(os.path.dirname(here), "src"), {**S, "recycle_calls": 100})
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    pid = int(out.stdout.strip().splitlines()[-1])
+    from evaluation.jobs import _alive
+    deadline = time.time() + 5                            # no atexit ran: the worker notices by itself
+    while _alive(pid) and time.time() < deadline:
+        time.sleep(0.1)
+    assert not _alive(pid)

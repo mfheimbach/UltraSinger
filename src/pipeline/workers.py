@@ -85,13 +85,15 @@ def run(st, ctx, args: dict, runner: dict | None) -> dict:
 
 # ----------------------------------------------------------------------------- worker side
 
-def _pdeathsig() -> None:
-    try:   # die with the parent (Linux); elsewhere the runner's atexit stops workers
-        import ctypes
-        import signal
-        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)
-    except Exception:  # noqa: BLE001
-        pass
+def _die_with(parent: int) -> None:
+    """End this worker when the runner's process is gone (also mid-stage; idle workers also end on the
+    closed pipe). Not prctl(PR_SET_PDEATHSIG): that signal comes when the *thread* that started the
+    worker ends, and the engine starts workers from song threads that end with every batch."""
+    def watch():
+        while os.getppid() == parent:
+            time.sleep(1.0)
+        os._exit(1)
+    threading.Thread(target=watch, daemon=True, name="parent watch").start()
 
 
 def _rss_mb() -> float:
@@ -99,8 +101,8 @@ def _rss_mb() -> float:
     return psutil.Process().memory_info().rss / 2**20
 
 
-def _serve(conn, gpu: bool, verbose: bool) -> None:
-    _pdeathsig()
+def _serve(conn, gpu: bool, verbose: bool, parent: int) -> None:
+    _die_with(parent)
     if gpu:
         os.environ[WORKER_ENV] = "1"         # this process may open CUDA sessions (it is isolated)
     from pipeline import log as plog
@@ -133,7 +135,8 @@ class Worker:
         self.key, self.gpu = key, gpu
         parent, child = mp.get_context("spawn").Pipe()
         self.conn = parent
-        self.proc = mp.get_context("spawn").Process(target=_serve, args=(child, gpu, verbose), name=f"stage:{key}")
+        self.proc = mp.get_context("spawn").Process(target=_serve, args=(child, gpu, verbose, os.getpid()),
+                                                   name=f"stage:{key}")
         self.proc.start()
         child.close()
         self.calls, self.base_rss, self.base_gpu, self.gpu_mb, self.last_used = 0, None, None, None, 0.0
