@@ -282,3 +282,15 @@ def test_rosvot_word_durations_and_notes_in_syllables():
     # contiguous notes from 0: rest 1.0, C4 0.7, D4 0.3, rest ...
     notes = rosvot.notes_in_syllables([(1.0, 1.5), (1.5, 2.0)], [0, 60, 62, 0], [1.0, 0.7, 0.3, 2.0])
     assert notes == [[(1.0, 1.5, 60.0)], [(1.5, 1.7, 60.0), (1.7, 2.0, 62.0)]]
+
+
+def test_rosvot_pieces_cover_every_syllable_are_short_and_never_cut_one():
+    from modules.Midi import rosvot
+    timings = [(i * 2.0 + 70, i * 2.0 + 71.5) for i in range(60)]       # 70 s intro, 120 s of singing
+    timings += [(400.0 + i * 2, 401.5 + i * 2) for i in range(10)]     # after a 210 s instrumental part
+    parts = rosvot.pieces(timings, 500.0, 60.0)
+    assert all(b - a <= 60.0 for a, b in parts)
+    for a, b in timings:                                                 # each syllable inside one piece
+        assert sum(1 for c0, c1 in parts if c0 <= a and b <= c1) == 1
+    assert parts[0][0] == 69.0 and parts[-1][1] == 420.5                 # silence around the singing left out
+    assert rosvot.pieces([(0.0, 90.0)], 95.0, 60.0) == [(0.0, 91.0)]     # one long syllable stays whole

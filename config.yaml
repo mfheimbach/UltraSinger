@@ -310,6 +310,9 @@ stages:
       word_bounds:
         value: true
         doc: pass our syllable timings as word boundaries (false = ROSVOT predicts its own)
+      max_seconds:
+        value: 60.0
+        doc: audio goes to ROSVOT in pieces of at most this length, cut between syllables (it has a fixed maximum input length)
   segment.contour:
     cache: true
     resources: {device: cpu}
