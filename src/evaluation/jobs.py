@@ -28,7 +28,11 @@ def _alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True
-    return True
+    try:                                   # a finished process not yet reaped counts as finished
+        with open(f"/proc/{pid}/stat", encoding="ascii", errors="replace") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return True
 
 
 def active(results: str) -> dict | None:
@@ -93,3 +97,41 @@ def detach(results: str, argv: list[str]) -> int:
     print(f"started in the background (pid {proc.pid}): us {' '.join(args)}\n"
           f"log: {log}\nfollow: tail -f '{log}'\nto resume after a stop, run the same command again")
     return 0
+
+
+def latest_log(results: str) -> str | None:
+    runs = os.path.join(results, "runs")
+    try:
+        logs = sorted(f for f in os.listdir(runs) if f.endswith(".log"))
+    except OSError:
+        return None
+    return os.path.join(runs, logs[-1]) if logs else None
+
+
+def follow(results: str, poll: float = 1.0, out=sys.stdout) -> int:
+    """Show the log of the running (or else the last) background run; return when that run ends."""
+    import time
+    held = active(results)
+    log = (held or {}).get("log") or latest_log(results)
+    if not log or not os.path.exists(log):
+        print("no background run (start one with --detach)", file=out)
+        return 1
+    if held:
+        print(f"following pid {held['pid']}: us {' '.join(held['command'])} (since {held['started']})", file=out)
+    else:
+        print(f"no run active; the last one: {log}", file=out)
+    with open(log, encoding="utf-8", errors="replace") as f:
+        if not held:
+            out.write("".join(f.readlines()[-40:]))
+            return 0
+        while True:
+            chunk = f.read()
+            if chunk:
+                out.write(chunk)
+                out.flush()
+            elif not _alive(int(held["pid"])):
+                out.write(f.read())
+                print(f"\nrun finished: {log}", file=out)
+                return 0
+            else:
+                time.sleep(poll)

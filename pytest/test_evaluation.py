@@ -162,3 +162,21 @@ def test_report_by_group_shows_paired_differences_per_subgroup():
                        ("c", "ref", 0.3), ("c", "new", 0.2)]])
     text = report.by_group(w, {"a": "German", "b": "German", "c": "English"}, "language", "ref", 200, 0)
     assert "| German | 2 | 0.4500 | +0.0500" in text and "| English | 1 | 0.3000 | -0.1000" in text
+
+
+def test_follow_returns_when_the_run_has_finished(tmp_path):
+    import io
+    import json
+    import subprocess
+    import sys
+    from evaluation import jobs
+    (tmp_path / "runs").mkdir()
+    log = tmp_path / "runs" / "20261201-000000-exp-x.log"
+    log.write_text("line 1\n")
+    proc = subprocess.Popen([sys.executable, "-c", f"import time; time.sleep(0.5); open({str(log)!r}, 'a').write('done\\n')"])
+    (tmp_path / "run.lock").write_text(json.dumps({"pid": proc.pid, "command": ["exp", "x"], "started": "now",
+                                                   "log": str(log)}))
+    out = io.StringIO()
+    assert jobs.follow(str(tmp_path), poll=0.05, out=out) == 0
+    proc.wait()
+    assert "line 1" in out.getvalue() and "done" in out.getvalue() and "run finished" in out.getvalue()

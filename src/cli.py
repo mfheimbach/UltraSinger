@@ -10,6 +10,7 @@
   us adopt results/tuning/<time>/candidate.yaml   write a tuning result into config.yaml
   us check [--values] [--soak 12]        tests, configuration, every search value once, a soak run
   us exp|tune|check ... --detach         run in the background (one run at a time; rerun = resume)
+  us follow                              watch the background run; returns when it has finished
   us cache --older-than-hours 48 [--delete]      clean the evaluation stage cache
   us setup rosvot                        install an engine that runs outside this environment
 
@@ -101,6 +102,7 @@ def parser() -> argparse.ArgumentParser:
     d.add_argument("candidate")
     d.add_argument("--note", default="")
     d.add_argument("--plan", default=PLAN)
+    sub.add_parser("follow", help="show the background run's log until it ends (or the last run's end)")
     g = sub.add_parser("cache", help="clean the evaluation stage cache")
     g.add_argument("--older-than-hours", type=float, required=True)
     g.add_argument("--keep", nargs="*", default=["separation_"], help="folder name prefixes never touched")
@@ -212,6 +214,8 @@ def main(argv=None) -> int:
 
     from evaluation import jobs, plan as plan_mod
     plan = plan_mod.load(a.plan, getattr(a, "config", None))
+    if a.cmd == "follow":
+        return jobs.follow(plan["evaluation"]["results"])
     listing = getattr(a, "list", False) or (a.cmd == "exp" and not a.name)
     long_run = a.cmd in ("exp", "tune") and not listing or (a.cmd == "check" and (a.soak or a.values))
     if getattr(a, "detach", False) and not listing:
