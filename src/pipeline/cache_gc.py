@@ -1,7 +1,7 @@
 """Clean a stage cache (`us cache`): remove entries not written or used since a cut-off.
 
-Cache files are only ever written (a hit doesn't touch them), so "old" means: produced by code or
-settings that no current run asked for since the cut-off. Separation folders (separation_*) are kept
+A cache hit touches the entry and the files it points to, so "old" means: not written or used by
+any run since the cut-off. Separation folders (separation_*) are kept
 by default: they are content-addressed, expensive to recompute and reused across settings.
 """
 

@@ -478,6 +478,7 @@ class Pipeline:
                                                       f"recomputing", extra={"stage": st.id, "event": "cache_stale"})
                     result = None
             if result is not None:
+                _touch([path, *_result_files(result)])   # `us cache` removes what no run used since a cut-off
                 get_logger(f"stage.{st.id}").info(f"{st.id}: cached",
                                                   extra={"stage": st.id, "event": "cached", "cache_key": key})
                 if not st.hash_modules:
@@ -534,12 +535,24 @@ class Pipeline:
         return store
 
 
-def _missing_files(result) -> list[str]:
-    """Absolute file paths in a stage result (top-level string values) that no longer exist."""
+def _result_files(result) -> list[str]:
+    """Absolute file paths in a stage result (top-level string values)."""
     if not isinstance(result, dict):
         return []
-    return [v for v in result.values() if isinstance(v, str) and os.path.isabs(v)
-            and os.path.splitext(v)[1] and not os.path.exists(v)]
+    return [v for v in result.values() if isinstance(v, str) and os.path.isabs(v) and os.path.splitext(v)[1]]
+
+
+def _missing_files(result) -> list[str]:
+    """Files a stage result points to that no longer exist."""
+    return [v for v in _result_files(result) if not os.path.exists(v)]
+
+
+def _touch(paths: list[str]) -> None:
+    for p in paths:
+        try:
+            os.utime(p)
+        except OSError:
+            pass
 
 
 def _atomic_pickle(path: str, obj) -> None:

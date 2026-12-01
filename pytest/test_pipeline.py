@@ -246,3 +246,17 @@ def test_wrong_value_types_stop_at_construction():
         load_preset(preset_path("config"), ["notes.line_breaks.prob_floor=abc"])
     p = load_preset(preset_path("config"), ["notes.calibrate.offset=0"])      # int for float: fine
     assert isinstance(next(s for s in p.stages if s.id == "notes.calibrate").params.offset, float)
+
+
+def test_cache_hit_keeps_entry_from_age_cleanup():
+    import glob, time
+    from pipeline.cache_gc import clean
+    with tempfile.TemporaryDirectory() as tmp:
+        run = lambda: Pipeline([StepSpec(use="test.upper")]).run(_ctx(tmp), {"text": "ab"})
+        run()
+        old = time.time() - 10 * 3600
+        for p in glob.glob(os.path.join(tmp, "**", "*.pkl"), recursive=True):
+            os.utime(p, (old, old))
+        run()                                              # a hit: the entry is in use
+        n, _ = clean(tmp, older_than_hours=5, keep=(), delete=False)
+        assert n == 0
