@@ -180,3 +180,14 @@ def test_follow_returns_when_the_run_has_finished(tmp_path):
     assert jobs.follow(str(tmp_path), poll=0.05, out=out) == 0
     proc.wait()
     assert "line 1" in out.getvalue() and "done" in out.getvalue() and "run finished" in out.getvalue()
+
+
+def test_every_evaluation_command_parses_and_follow_runs(tmp_path, monkeypatch):
+    import cli
+    from evaluation import jobs
+    for argv in (["exp", "noise"], ["tune", "--list"], ["adopt", "x.yaml"], ["follow"],
+                 ["cache", "--older-than-hours", "1"], ["check"]):
+        assert cli.parser().parse_args(argv).plan, argv
+    seen = []
+    monkeypatch.setattr(jobs, "follow", lambda results: seen.append(results) or 0)
+    assert cli.main(["follow"]) == 0 and seen

@@ -95,7 +95,7 @@ def detach(results: str, argv: list[str]) -> int:
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                                 start_new_session=True, env=env, cwd=os.getcwd())
     print(f"started in the background (pid {proc.pid}): us {' '.join(args)}\n"
-          f"log: {log}\nfollow: tail -f '{log}'\nto resume after a stop, run the same command again")
+          f"log: {log}\nwatch it: us follow (returns when the run ends)\nto resume after a stop, run the same command again")
     return 0
 
 
