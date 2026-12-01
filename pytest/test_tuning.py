@@ -113,3 +113,19 @@ def test_a_with_group_needs_its_configuration():
     t.t, t.with_ = PLAN["tuning"], []
     with pytest.raises(SystemExit, match="only with --with segment.game.use=segment.rosvot"):
         t.run(["ROSVOT settings"])
+
+
+def test_noise_starts_at_the_swapped_step_not_at_the_top():
+    from pipeline.core import load_preset
+
+    class Eng:
+        def pipeline(self, song, ov):
+            return load_preset(config.ROOT, ov)
+
+    t = tuning.Tuner.__new__(tuning.Tuner)
+    t.with_ = ["segment.game.use=segment.rosvot"]
+    t.cfg, t.base, t.songs, t.eng, t.t = config.with_steps(CFG, t.with_), list(t.with_), [None], Eng(), PLAN["tuning"]
+    t.plan = PLAN
+    t.score = lambda *a, **k: (_ for _ in ()).throw(AssertionError(f"re-rolled a seed upstream: {a}"))
+    sd, src = t.noise_sd(tuning.dims_of(t.cfg, ["segment.game.threshold"]))
+    assert (sd, src) == (0.0, "deterministic downstream")

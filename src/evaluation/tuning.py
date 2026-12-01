@@ -164,8 +164,12 @@ class Tuner:
         """SD of the mean objective for the first random stage at or after the group's earliest step."""
         p = self.eng.pipeline(self.songs[0], self.base)
         ids = [st.id for st in p.stages]
-        steps = [d.key.rsplit(".", 1)[0] for d in dims]
-        first = min((ids.index(s) for s in steps if s in ids), default=0)
+        steps = {d.key.rsplit(".", 1)[0] for d in dims}
+        names = steps | {config._step(self.cfg, s)["use"] for s in steps}   # a swapped step runs under its stage's name
+        pos = [i for i, sid in enumerate(ids) if sid in names]
+        if not pos:
+            raise RuntimeError(f"tuning: none of the group's steps {sorted(steps)} is in the pipeline {ids}")
+        first = min(pos)
         for st in p.stages[first:]:
             seed = config.chaos_param(self.plan["config"], st.name)
             if seed is None:
