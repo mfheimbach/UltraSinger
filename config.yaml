@@ -307,9 +307,11 @@ stages:
       threshold:
         value: 0.85
         doc: ROSVOT note boundary threshold
+        space: [0.75, 0.85, 0.95]
       word_bounds:
         value: true
         doc: pass our syllable timings as word boundaries (false = ROSVOT predicts its own)
+        space: [true, false]
       max_seconds:
         value: 60.0
         doc: audio goes to ROSVOT in pieces of at most this length, cut between syllables (it has a fixed maximum input length)
@@ -428,6 +430,7 @@ stages:
       max_shift:
         value: 0.06
         doc: s; a note start moves to an onset at most this far away
+        space: {low: 0.02, high: 0.15}
       min_len:
         value: 0.05
         doc: s; a moved note keeps at least this length
@@ -440,6 +443,7 @@ stages:
       delta:
         value: 0.07
         doc: peak picking threshold on the onset strength
+        space: {low: 0.02, high: 0.2}
   notes.calibrate:
     cache: false
     resources: {device: cpu}
@@ -560,6 +564,8 @@ pipeline:
     - prepare
     - use: separate.lead
       enabled: false
+      space:
+        enabled: [false, true]
     - tempo
     - key
     - transcribe.whisper
@@ -589,6 +595,8 @@ pipeline:
         enabled: [true, false]
     - use: notes.snap_onsets
       enabled: false
+      space:
+        enabled: [false, true]
     - notes.calibrate
     - notes.line_breaks
     - write.ultrastar

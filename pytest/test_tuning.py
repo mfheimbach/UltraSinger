@@ -5,6 +5,7 @@ import os
 import shutil
 import sys
 
+import pytest
 import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,7 +31,7 @@ def test_dims_and_grid_respect_conditionals():
 
 def test_every_group_has_dims_and_prefer_is_read():
     for g in PLAN["tuning"]["groups"]:
-        assert tuning.dims_of(CFG, g["params"]), g["name"]
+        assert tuning.dims_of(config.with_steps(CFG, g.get("with")), g["params"]), g["name"]
     d = tuning.dims_of(CFG, ["segment.game.steps"])[0]
     assert d.prefer == 4
 
@@ -94,3 +95,21 @@ def test_stability_reports_halves_and_editions():
     text = tuning.stability([bad, good], good, base, songs, 0)
     assert "rank 1/2" in text and "gains in 2 of 2 editions" in text
     assert tuning.patience({"patience": 20, "patience_per_dim": 8}, 4) == 32
+
+
+def test_with_steps_swaps_the_engine_the_groups_search_over():
+    c = config.with_steps(CFG, ["segment.game.use=segment.rosvot", "separate.lead.enabled=true",
+                                "notes.calibrate.offset=0.0"])
+    assert config._step(c, "segment.game")["use"] == "segment.rosvot"
+    assert config._step(c, "separate.lead")["enabled"] is True
+    assert config._step(CFG, "segment.game")["use"] == "segment.game"      # the original is untouched
+    assert [d.key for d in tuning.dims_of(c, ["segment.game.threshold"])] == ["segment.game.threshold"]
+    with pytest.raises(KeyError):
+        config.with_steps(CFG, ["segment.nothing.use=segment.rosvot"])
+
+
+def test_a_with_group_needs_its_configuration():
+    t = tuning.Tuner.__new__(tuning.Tuner)
+    t.t, t.with_ = PLAN["tuning"], []
+    with pytest.raises(SystemExit, match="only with --with segment.game.use=segment.rosvot"):
+        t.run(["ROSVOT settings"])

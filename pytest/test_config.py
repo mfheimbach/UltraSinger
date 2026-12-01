@@ -58,7 +58,7 @@ def test_every_tuning_group_resolves_to_valid_values(group):
     """Dry run of a tuning group (experiments.yaml): its parameters have spaces in the config, the
     conditional search builds, and every value (with what it depends on) builds a valid pipeline."""
     g = next(x for x in PLAN["tuning"]["groups"] if x["name"] == group)
-    tree = config.search(CFG, g["params"])
+    tree = config.search(config.with_steps(CFG, g.get("with")), g["params"])
     assert tree
 
     def walk(node, pre):
@@ -69,7 +69,7 @@ def test_every_tuning_group_resolves_to_valid_values(group):
                 load_preset(config.ROOT, ov).validate(INITIAL)
                 if isinstance(sp, dict) and not ({"low", "high"} & set(sp)) and isinstance(sp[v], dict):
                     walk(sp[v], ov)
-    walk(tree, [])
+    walk(tree, list(g.get("with") or []))
 
 
 def test_overlay_deep_merges(tmp_path):

@@ -107,6 +107,29 @@ def resources(data: dict) -> dict:
                  "cache_code": d.get("cache_code", "modules")} for st, d in data["stages"].items()}
 
 
+def with_steps(data: dict, overrides: list[str] | None) -> dict:
+    """A copy of the configuration with the step swaps and switches among the overrides applied
+    (step.use=stage, step.enabled=bool): what a tuning run in that configuration searches over."""
+    out = copy.deepcopy(data)
+    steps = out["pipeline"]["steps"]
+    for ov in overrides or []:
+        key, _, value = ov.partition("=")
+        step_id, attr = key.rsplit(".", 1) if "." in key else (key, "")
+        if attr not in ("use", "enabled"):
+            continue
+        for i, s in enumerate(steps):
+            s = {"use": s} if isinstance(s, str) else s
+            if (s.get("id") or s["use"]) == step_id:
+                if attr == "use" and "id" not in s:
+                    s["id"] = step_id
+                s[attr] = value if attr == "use" else yaml.safe_load(value)
+                steps[i] = s
+                break
+        else:
+            raise KeyError(f"config: no step '{step_id}' in pipeline.steps ({ov})")
+    return out
+
+
 def chaos_param(data: dict, stage: str) -> str | None:
     return ((data["stages"].get(stage) or {}).get("chaos") or {}).get("seed")
 

@@ -7,6 +7,7 @@
   us estimate song.mp3                   expected runtime on this machine
   us exp --list | us exp noise           declared experiments (experiments.yaml)
   us tune --list | --groups "a,b" | --changed     tuning (nothing by default)
+  us tune --with step.use=stage --groups "a,b"    tuning in a configuration with an engine swapped in
   us adopt results/tuning/<time>/candidate.yaml   write a tuning result into config.yaml
   us check [--values] [--soak 12]        tests, configuration, every search value once, a soak run
   us exp|tune|check ... --detach         run in the background (one run at a time; rerun = resume)
@@ -93,6 +94,8 @@ def parser() -> argparse.ArgumentParser:
     t = sub.add_parser("tune", help="tune named groups of experiments.yaml (nothing by default)")
     t.add_argument("--groups", default="", help="comma-separated group names")
     t.add_argument("--changed", action="store_true", help="groups whose stage code changed since the last tuning")
+    t.add_argument("--with", dest="with_", nargs="+", default=[], metavar="OVERRIDE",
+                   help="tune in the current configuration with these overrides (e.g. an engine swapped in)")
     t.add_argument("--list", action="store_true")
     for p in (x, t):
         p.add_argument("--plan", default=PLAN)
@@ -239,13 +242,16 @@ def _evaluation(a, plan) -> int:
         if a.list:
             changed = set(tuning.changed_groups(plan))
             for g in plan["tuning"]["groups"]:
-                print(f"{'*' if g['name'] in changed else ' '} {g['name']:28s} {g['params']}")
+                need = f"  (with {' '.join(g['with'])})" if g.get("with") else ""
+                print(f"{'*' if g['name'] in changed else ' '} {g['name']:28s} {g['params']}{need}")
             print("(* code changed since the last tuning in config history)")
             return 0
         names = [n.strip() for n in a.groups.split(",") if n.strip()]
         if a.changed:
-            names += [n for n in tuning.changed_groups(plan) if n not in names]
-        tuning.Tuner(plan, device(a.device)).run(names)
+            groups = {g["name"]: g for g in plan["tuning"]["groups"]}
+            names += [n for n in tuning.changed_groups(plan) if n not in names
+                      and set(groups[n].get("with") or []) <= set(a.with_)]
+        tuning.Tuner(plan, device(a.device), with_=a.with_).run(names)
     elif a.cmd == "adopt":
         from evaluation import tuning
         for ov in tuning.adopt(plan, a.candidate, a.note):

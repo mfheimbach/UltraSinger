@@ -59,6 +59,14 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     params: [syllables.hyphenate.enabled, syllables.hyphenate.backend]
   - name: segmentation module
     params: [segment.game.use]
+  - name: ROSVOT settings          # ROSVOT in place of GAME; with the steps after it: tuned against tuned
+    with: [segment.game.use=segment.rosvot]
+    params: [segment.game.threshold, segment.game.word_bounds]
+  - name: lead vocal
+    params: [separate.lead.enabled]
+  - name: onset snapping
+    trials: 30
+    params: [notes.snap_onsets.enabled, notes.snap_onsets.max_shift, notes.snap_onsets.delta]
   - name: GAME boundary threshold
     params: [segment.game.boundary_threshold]
   - name: GAME presence threshold

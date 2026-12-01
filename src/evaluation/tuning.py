@@ -5,7 +5,13 @@ config.yaml (with a history entry) is a separate, deliberate step.
     us tune --groups "note timing,beat grid"     # named groups
     us tune --changed                             # groups whose stage code changed since
                                                                  # the last tuning recorded in config history
-Nothing is tuned by default: a run names what to tune.
+    us tune --with segment.game.use=segment.rosvot --groups "ROSVOT settings,note timing"
+                                                  # search in another configuration (an engine swapped
+                                                  # in): its own settings and the steps after it, so a
+                                                  # candidate engine is compared tuned against tuned
+Nothing is tuned by default: a run names what to tune. A group with `with:` is searched only in a run
+with those overrides. The holdout compares the current configuration with the run's
+(--with + adopted) once.
 
 Method (experiments.yaml tuning):
   - no cross-validation: each group is searched on all tuning songs (one fixed, stratified subset);
@@ -131,14 +137,16 @@ def grid(dims: list[Dim]) -> list[dict]:
 
 
 class Tuner:
-    def __init__(self, plan: dict, device: str, progress=None):
+    def __init__(self, plan: dict, device: str, progress=None, with_: list[str] | None = None):
         from pipeline.log import console
         self.plan, self.device = plan, device
+        self.with_ = list(with_ or [])
+        self.cfg = config.with_steps(plan["config"], self.with_)   # what the groups search over
         self.t = plan["tuning"]
         self.progress = progress or console
         self.eng = Engine(plan, device, progress=lambda m: None)
         self.songs = select(plan, self.t["songs"])
-        self.base: list[str] = []          # overrides adopted so far in this run
+        self.base: list[str] = list(self.with_)   # the run's configuration + overrides adopted so far
         self.lines: list[str] = []
 
     # --- scoring
@@ -188,8 +196,7 @@ class Tuner:
 
     # --- one group
     def group(self, g: dict) -> dict:
-        cfg = self.plan["config"]
-        dims = dims_of(cfg, g["params"])
+        dims = dims_of(self.cfg, g["params"])
         self.progress(f"\n=== {g['name']}: {[d.key for d in dims]}")
         self.lines += [f"## {g['name']}", ""]
         if self.t["effect_probe"]:
@@ -260,8 +267,14 @@ class Tuner:
             raise SystemExit(f"unknown tuning groups {unknown} (experiments.yaml tuning.groups: {list(groups)})")
         if not names:
             raise SystemExit("nothing to tune: name groups (--groups) or use --changed")
+        for n in names:
+            need = [o for o in groups[n].get("with") or [] if o not in self.with_]
+            if need:
+                raise SystemExit(f"group '{n}' is searched only with --with {' '.join(need)}")
         self.lines = [f"# Tuning {datetime.date.today()}", "", f"{len(self.songs)} songs ({self.t['songs']}), "
                       f"device {self.device}, objective {self.plan['objective']}", ""]
+        if self.with_:
+            self.lines += [f"configuration: current with {self.with_}", ""]
         results = [self.group(groups[n]) for n in names]
         hold = select(self.plan, self.t["holdout"], allow_protected=True)   # the one decision it is for
         saved, self.base = self.base, []
@@ -330,7 +343,8 @@ def changed_groups(plan: dict) -> list[str]:
         return [g["name"] for g in plan["tuning"]["groups"]]
     out = []
     for g in plan["tuning"]["groups"]:
-        stages = {config._step(cfg, k.rsplit(".", 1)[0])["use"] for k in g["params"]}
+        c = config.with_steps(cfg, g.get("with"))
+        stages = {config._step(c, k.rsplit(".", 1)[0])["use"] for k in g["params"]}
         if any(last["code"].get(s) != code_fingerprint(REGISTRY[s], True) for s in stages):
             out.append(g["name"])
     return out
