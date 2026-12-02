@@ -1,8 +1,15 @@
 # UltraSinger-ng
 
-UltraStar karaoke charts from songs (audio, video, YouTube), and an experiment engine that measures and
-tunes every step against reference charts. A rework of [UltraSinger](https://github.com/rakuri255/UltraSinger)
+A test bench for making UltraStar karaoke charts automatically: a pipeline of swappable steps (separation,
+transcription, syllables, pitch, notes), an experiment engine that measures every step against reference
+charts and tunes it, and a local workbench (`us ui`) to rearrange the pipeline, run and tune it, and see
+line by line where a chart loses points. A rework of [UltraSinger](https://github.com/rakuri255/UltraSinger)
 by Vadim Rangnau (MIT).
+
+**Status: a test bench, not yet a finished tool.** Most of the work so far went into measuring well: the
+note score and its terms, staged runs, the workbench. Charts can be made (`us run`), but their quality is
+what the bench is for: transcription, syllables and the metric itself are still being worked on, and
+defaults change as results come in. Expect rough edges outside the bench.
 
 ## Install
 
