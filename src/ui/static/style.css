@@ -235,3 +235,19 @@ pre.log .w { color: var(--warn); } pre.log .e { color: var(--bad); }
 
 .inspector .where { margin: 4px 0 2px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 12px; }
 .inspector .where i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--dc); margin-right: 5px; }
+
+/* checkpoints: where a step's result can be compared to the chart */
+.ck-legend { gap: 18px; margin-top: -2px; }
+.ck-legend i.ckd { flex: none; width: 8px; height: 8px; border-radius: 1px; transform: rotate(45deg); border: 2px solid var(--ink); background: var(--panel); margin: 0 3px; }
+.ck-legend i.ckd.measured { background: var(--ink); }
+.ck-legend i.ckj { flex: none; width: 18px; height: 11px; border: 1.5px dashed var(--signal); border-radius: 6px; background: none; }
+.step.ck-alone .node { border-radius: 2px; transform: rotate(45deg); width: 10px; height: 10px; background: var(--panel);
+  border: 2.5px solid var(--dc, var(--ink)); box-sizing: content-box; }
+.step.ck-alone.ck-measured .node { background: var(--dc, var(--ink)); }
+.ckpill { font-size: 11px; border: 1px dashed var(--muted); color: var(--muted); border-radius: 9px; padding: 0 7px; margin-right: 6px; }
+.ckpill.measured { border-style: solid; border-color: var(--ink); color: var(--ink); }
+.ckpill.joint { border-style: dashed; border-color: var(--signal); color: var(--signal); }
+.ckpill.unseen { border-style: dotted; }
+.step.ck-with { outline: 1.5px dashed var(--signal); outline-offset: -3px; }
+.chain.placing .step.ck-alone:not(.sel) .node { background: var(--panel); border-color: var(--muted); }
+.step.ck-with.far, .step.ck-with.near { opacity: 1; }

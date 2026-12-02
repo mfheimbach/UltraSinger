@@ -206,3 +206,18 @@ def test_tuning_ranges_and_stops_go_to_the_plan(ui, plan_copy):
     g = next(x for x in bench.plan["tuning"]["groups"] if x["name"] == "note timing")
     assert "spaces" not in g and "trials" not in g and "patience" not in g
     assert len(os.listdir(os.path.join(bench.results, "plans"))) == 2                                    # every save kept the old file
+
+
+def test_checkpoints_say_where_a_step_is_compared_to_the_chart(ui):
+    base, _ = ui
+    code, out = _post(base + "/api/pipeline", {"overrides": []})
+    ck = out["checkpoints"]["steps"]
+    assert ck["notes.calibrate"] == {"direct": ["notes"], "via": [], "mode": "alone"}       # tune alone
+    assert ck["tempo"]["mode"] == "together" and ck["tempo"]["via"][0] == {"step": "notes.merge", "artifact": "notes"}
+    assert ck["key"]["via"][0]["step"] == "notes.quantize_key"                             # explore with it
+    assert ck["separate"]["mode"] == "together" and {"step": "pitch.rmvpe", "artifact": "pitch"} in ck["separate"]["via"]
+    markers = {(m["after"], m["artifact"]): m["measured"] for m in out["checkpoints"]["markers"]}
+    assert markers[("write.conventions", "file.txt")] is True and markers[("pitch.rmvpe", "pitch")] is False
+    assert "separate.lead" not in ck                                                       # switched off: not analysed
+    code, out = _post(base + "/api/pipeline", {"overrides": ["+lyrics.lrclib@after=prepare"]})
+    assert out["checkpoints"]["steps"]["lyrics.lrclib"]["mode"] == "alone"                 # lyrics vs the chart's text

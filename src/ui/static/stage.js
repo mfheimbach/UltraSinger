@@ -30,6 +30,21 @@ export async function saveGroup(name) {
   catch (e) { toast(e.message); return false; }
 }
 
+function optimisation(s) {                          // how to tune it: alone against a checkpoint, or jointly
+  const CK = ui.layout.checkpoints, c = CK.steps[s.id]; if (!c || !s.enabled) return "";
+  const mk = a => CK.markers.find(m => m.artifact === a);
+  if (c.mode === "alone") {
+    const m = c.direct.map(mk), now = m.some(x => x.measured);
+    return `<h3>Optimisation: alone</h3><p class="hint">Its result can be compared to the chart right after it:
+      ${m.map(x => esc(x.compare)).join("; ")}. Tune it on its own, one value group at a time.
+      ${now ? "Measured today." : "Not measured yet: today only the written chart is scored, so its effect shows in the final note score."}</p>`;
+  }
+  if (c.mode === "together") return `<h3>Optimisation: together (grid)</h3><p class="hint">It writes nothing comparable to the chart
+      (${esc(Object.values(s.outputs).join(", "))}). Its effect shows first at ${c.via.map(v => `<b>${esc(v.artifact)}</b> after ${esc(v.step)}`).join(", ")}:
+      explore it together with those steps (the steps with a dashed outline).</p>`;
+  return `<h3>Optimisation</h3><p class="hint">Nothing it writes reaches a comparison with the chart in this pipeline.</p>`;
+}
+
 export function renderStep(s) {
   const el = $("#inspector"), d = ui.layout.defaults[s.id] || {enabled: true, use: s.use};
   const groups = S.plan.groups.filter(g => g.params.some(p => p.startsWith(s.id + ".")) || g.with.some(w => w.startsWith(s.id + ".")));
@@ -60,6 +75,7 @@ export function renderStep(s) {
       ${s.use !== d.use ? " A swapped engine takes its values from config.yaml." : ""}</p>
     ${[...s.problems.map(p => `<div class="alert bad">${esc(p)}</div>`), ...s.notes.map(p => `<div class="alert warn">${esc(p)}</div>`)].join("")}
     <dl class="io"><dt>reads</dt><dd>${kv(s.inputs)}</dd><dt>writes</dt><dd>${kv(s.outputs)}</dd></dl>
+    ${optimisation(s)}
 
     <h3>Values</h3>
     ${s.params.length ? `<table class="params">${s.params.map(p => {

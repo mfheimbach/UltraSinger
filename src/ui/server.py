@@ -212,6 +212,8 @@ class Workbench:
             raise BadRequest(str(e).strip('"')) from None
         out = p.layout(INITIAL, config.declared_engines(cfg))
         out["domains"] = list(DOMAINS)
+        from evaluation.checkpoints import analyse
+        out["checkpoints"] = analyse(p, INITIAL)     # where a step's result can be compared to the chart
         for row in out["steps"]:                 # the search space and doc of each value (config.yaml)
             entry = (cfg.get("stages") or {}).get(row["use"]) or {}
             table = entry.get("params") or {}

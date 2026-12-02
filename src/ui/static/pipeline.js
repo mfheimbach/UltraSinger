@@ -43,14 +43,26 @@ export function renderChain() {
     } });
   const tok = o => Object.values(o).map(a => `<span class="tok">${esc(a)}</span>`).join(", ");
   const moving = id => mv && ((mv.kind === "step" && mv.key === id) || (mv.kind === "group" && L.groups[mv.key].members.includes(id)));
+  const CK = L.checkpoints, ckOn = ui.checkpoints;
+  const selCk = ui.sel && CK.steps[ui.sel];
+  const withSel = new Set(selCk && selCk.mode === "together" ? selCk.via.map(v => v.step) : []);
+  const measured = a => (CK.markers.find(m => m.artifact === a) || {}).measured;
+  const ckPill = s => {                              // where the step's result meets the chart, or where its effect first does
+    const c = CK.steps[s.id]; if (!ckOn || !c || !s.enabled) return "";
+    if (c.mode === "alone") return `<span class="ckpill${c.direct.some(measured) ? " measured" : ""}" title="${esc(c.direct.map(a => CK.markers.find(m => m.artifact === a).compare).join("; "))}">vs chart: ${esc(c.direct.join(", "))}</span>`;
+    if (c.mode === "together") return `<span class="ckpill joint" title="Seen first at: ${esc(c.via.map(v => `${v.artifact} after ${v.step}`).join(", "))}">with ${esc(c.via[0].step)}${c.via.length > 1 ? ` +${c.via.length - 1}` : ""}</span>`;
+    return `<span class="ckpill unseen" title="Nothing it writes reaches a comparison with the chart">never compared</span>`;
+  };
+  const ckClass = s => { const c = CK.steps[s.id]; if (!ckOn || !c || !s.enabled) return "";
+    return ` ck-${c.mode}${c.mode === "alone" && c.direct.some(measured) ? " ck-measured" : ""}${withSel.has(s.id) ? " ck-with" : ""}`; };
   const row = s => {
     const set = ui.overrides.some(o => slotOf(o)[0] === s.id);
     const range = !mv ? "" : moving(s.id) ? " moving" : near[s.id] ? ` near ${near[s.id]}` : " far";
-    return `<li class="step d-${s.domain}${s.enabled ? "" : " off"}${s.id === ui.sel ? " sel" : ""}${s.problems.length ? " bad" : ""}${range}" data-id="${esc(s.id)}">
+    return `<li class="step d-${s.domain}${ckClass(s)}${s.enabled ? "" : " off"}${s.id === ui.sel ? " sel" : ""}${s.problems.length ? " bad" : ""}${range}" data-id="${esc(s.id)}">
       <span class="node"></span>
       <span class="name">${esc(s.id)}${s.use !== s.id ? ` <span class="swap">${esc(s.use)}</span>` : ""}</span>
       <span class="flow">${s.problems.length ? `<span class="tag bad">input missing</span>` : ""}${s.notes.length ? `<span class="tag warn">no effect</span>` : ""}
-        ${overrideFor(s.id, "insert") ? `<span class="tag set">added</span>` : set ? `<span class="tag set">changed</span>` : ""}${s.enabled ? "" : `<span class="tag">off</span>`}
+        ${ckPill(s)}${overrideFor(s.id, "insert") ? `<span class="tag set">added</span>` : set ? `<span class="tag set">changed</span>` : ""}${s.enabled ? "" : `<span class="tag">off</span>`}
         ${tok(s.inputs) || "<span class='tok'>–</span>"}<span class="to">→</span>${tok(s.outputs)}</span></li>`;
   };
   let html = "", i = 0;
@@ -67,6 +79,11 @@ export function renderChain() {
   $("#chain").innerHTML = html;
   $("#chain").classList.toggle("placing", !!mv);
   $("#domains").innerHTML = L.domains.map(d => `<span class="d-${d}"><i></i>${d}</span>`).join("");
+  $("#ck-legend").hidden = !ckOn;
+  $("#ck-legend").innerHTML = `<span><i class="ckd"></i>result comparable to the chart: tune alone</span>
+    <span><i class="ckd measured"></i>compared today</span>
+    <span><i class="ckj"></i>seen only further on: explore with those steps (grid)</span>`;
+  $("#toggle-ck").setAttribute("aria-pressed", String(ckOn));
   $$("#chain .step").forEach(li => li.addEventListener("pointerdown", e => pointerDown(e, {kind: "step", key: li.dataset.id, el: li})));
   $$("#chain .ghead").forEach(h => h.addEventListener("pointerdown", e => pointerDown(e, {kind: "group", key: +h.parentElement.dataset.g, el: h.parentElement})));
   placeSlots();
@@ -182,3 +199,5 @@ export function cancelDrag() {
 }
 window.addEventListener("resize", () => ui.layout && placeSlots());
 $(".chain-pane").addEventListener("scroll", () => ui.layout && placeSlots());
+
+$("#toggle-ck").onclick = () => { ui.checkpoints = !ui.checkpoints; renderChain(); };

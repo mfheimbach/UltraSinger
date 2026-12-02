@@ -13,6 +13,7 @@
   <label class="base">Configuration <select id="base"></select></label>
   <span id="changes" class="muted"></span>
   <span class="grow"></span>
+  <button class="quiet" id="toggle-ck" aria-pressed="true" title="Where a step's result can be compared to the chart">Checkpoints</button>
   <button class="quiet" id="open-results">Results</button>
   <button class="quiet" id="open-plan">Edit plan</button>
 </header>
@@ -21,6 +22,7 @@
   <section class="chain-pane" aria-label="Pipeline">
     <div id="alerts"></div>
     <div id="domains" class="domains" aria-label="Colours: what a step works on"></div>
+    <div id="ck-legend" class="domains ck-legend"></div>
     <div class="chain-wrap">
       <ol id="chain" class="chain"></ol>
       <div id="slots" class="slots" aria-hidden="true"></div>
