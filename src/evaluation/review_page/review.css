@@ -56,9 +56,15 @@ section.song { margin:26px 0 0; }
 .worst button { border:1px solid var(--grid); background:var(--surface-1); color:var(--text-primary); border-radius:12px; padding:1px 9px;
   font:inherit; cursor:pointer; font-variant-numeric:tabular-nums; }
 .worst button:hover { border-color:var(--text-primary); }
+.worst button i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:6px; vertical-align:-1px; }
+.counts { display:inline-flex; flex-wrap:wrap; gap:4px 12px; }
+.counts span { display:inline-flex; align-items:center; gap:5px; }
+.counts i { display:inline-block; width:10px; height:10px; border-radius:3px; }
 .tlwrap { display:flex; border:1px solid var(--grid); border-radius:6px; overflow:hidden; }
 .gutter { flex:none; width:40px; background:var(--surface-1); border-right:1px solid var(--grid); }
-.tl { flex:1; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; }
+.tl { flex:1; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; cursor:grab; touch-action:pan-y; }
+.tl.panning { cursor:grabbing; user-select:none; }
+.tlhint { margin:2px 0 0 40px; color:var(--text-secondary); font-size:12px; }
 .tl:focus-visible { outline:2px solid var(--t-start); }
 svg text { fill:var(--text-secondary); font:11px system-ui, sans-serif; }
 svg text.syl { fill:var(--text-primary); }

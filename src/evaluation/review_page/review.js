@@ -1,12 +1,13 @@
 // Chart review page (inlined by evaluation/review.py). Each song is one timeline: time runs left to right,
-// pitch bottom to top; zoom with the slider, + / −, or Ctrl (⌘) + wheel over a timeline; the map above it
-// shows every line's loss and the part in view (click or drag it to move there).
+// pitch bottom to top. Over a timeline the wheel zooms (around the cursor), dragging moves in time, a
+// double click zooms in; sideways scrolling moves too. The map above shows every line's loss and the part
+// in view (click or drag it to move there).
 "use strict";
 const root = document.querySelector('.viz-root'), info = document.getElementById('info');
 const explain = JSON.parse(document.getElementById('explain').textContent);
 const TERMS = ["start", "end", "pitch", "text", "missing", "extra"];
 const TERM_OF = {overview: TERMS, start: ["start"], end: ["end"], pitch: ["pitch"], text: ["text"], missing: ["missing", "extra"]};
-const ROW = 10, BAND = 34, AXIS = 20, PAD = 12, MIN = 8, MAX = 640;
+const ROW = 10, BAND = 40, AXIS = 20, PAD = 12, MIN = 8, MAX = 640;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const f1 = v => v.toFixed(1);
 const songs = [...document.querySelectorAll('section.song')].map(el => ({
@@ -36,6 +37,7 @@ function noteSvg(n, X, Y, text) {
 }
 
 function drawTimeline(s) {
+  s.top = s.top || Object.fromEntries(Object.keys(TERM_OF).map(m => [m, Math.max(...s.d.lines.map(ln => lineLoss(ln, m)), 1e-9)]));
   const d = s.d, X = t => PAD + t * pxs, Y = p => BAND + (d.hi - p) * ROW;
   const W = Math.ceil(PAD * 2 + d.dur * pxs), H = BAND + (d.hi - d.lo + 1) * ROW + AXIS + 12, m = metric(), text = pxs >= 60;
   const out = [];
@@ -46,8 +48,12 @@ function drawTimeline(s) {
     out.push(`<line class="lsep" x1="${f1(x0)}" x2="${f1(x0)}" y1="0" y2="${H - AXIS}"/>`);
     const lab = `${k + 1}`, loss = lineLoss(ln, m), room = x1 - x0 - 8;
     out.push(`<text class="lnum" x="${f1(x0 + 4)}" y="13">${lab}<tspan dx="5" class="lpts">−${loss.toFixed(1)}</tspan></text>`);
+    let bx = x0 + 4;                                 // the line's loss by term: a bar on the song's scale
+    const full = Math.max(8, Math.min(90, room));
+    for (const t of TERM_OF[m]) { const v = ln.loss[t] || 0; if (v <= 0) continue;
+      const w = Math.max(1.5, v / s.top[m] * full); out.push(`<rect x="${f1(bx)}" y="17" width="${f1(w)}" height="5" rx="1" style="fill:var(--t-${t})"/>`); bx += w + 1; }
     if (room > 60) { const chars = Math.floor(room / 6.2), w = ln.words.length > chars ? ln.words.slice(0, chars - 1) + "…" : ln.words;
-      out.push(`<text class="lwords" x="${f1(x0 + 4)}" y="27">${esc(w)}</text>`); }
+      out.push(`<text class="lwords" x="${f1(x0 + 4)}" y="34">${esc(w)}</text>`); }
   });
   for (let q = d.lo; q <= d.hi; q++) if ((q + 60) % 12 === 0) out.push(`<line class="gridl" x1="0" x2="${W}" y1="${f1(Y(q) + ROW)}" y2="${f1(Y(q) + ROW)}"/>`);
   for (const n of d.notes) out.push(noteSvg(n, X, Y, text));
@@ -90,7 +96,8 @@ function updateView(s) {
 }
 function drawWorst(s) {
   const m = metric(), ranked = s.d.lines.map((ln, k) => [k, lineLoss(ln, m)]).filter(x => x[1] > 0.005).sort((a, b) => b[1] - a[1]).slice(0, 8);
-  s.worst.innerHTML = ranked.length ? `worst lines: ${ranked.map(([k, v]) => `<button data-k="${k}" title="${esc(s.d.lines[k].words)}">line ${k + 1} · −${v.toFixed(1)}</button>`).join("")}`
+  const big = k => TERM_OF[m].reduce((a, t) => (s.d.lines[k].loss[t] || 0) > (s.d.lines[k].loss[a] || 0) ? t : a, TERM_OF[m][0]);
+  s.worst.innerHTML = ranked.length ? `worst lines: ${ranked.map(([k, v]) => `<button data-k="${k}" title="${esc(s.d.lines[k].words)} (mostly ${big(k)})"><i style="background:var(--t-${big(k)})"></i>line ${k + 1} · −${v.toFixed(1)}</button>`).join("")}`
     : "no loss here";
   s.worst.querySelectorAll('button').forEach(b => b.onclick = () => jump(s, +b.dataset.k));
 }
@@ -126,11 +133,27 @@ document.getElementById('zin').onclick = () => setZoom(pxs * 1.5);
 document.getElementById('zout').onclick = () => setZoom(pxs / 1.5);
 document.getElementById('zfit').onclick = () => setZoom(Math.min(...songs.map(s => (s.tl.clientWidth - 2 * PAD) / s.d.dur)));
 songs.forEach(s => {
-  s.tl.addEventListener('wheel', e => {
-    if (!(e.ctrlKey || e.metaKey)) return;          // plain wheel scrolls the page; Shift + wheel scrolls in time
-    e.preventDefault(); zoomSoon(pxs * Math.exp(-e.deltaY * 0.0025), s, e.clientX);
+  s.tl.addEventListener('wheel', e => {             // the wheel zooms; sideways (or Shift + wheel) moves in time
+    e.preventDefault();
+    const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1, dx = e.deltaX * k, dy = e.deltaY * k;
+    if (Math.abs(dx) > Math.abs(dy)) { s.tl.scrollLeft += dx; return; }
+    if (e.shiftKey) { s.tl.scrollLeft += dy; return; }
+    zoomSoon(pxs * Math.exp(-dy * 0.0018), s, e.clientX);
   }, {passive: false});
   s.tl.addEventListener('scroll', () => updateView(s));
+  let pan = null;                                   // drag the timeline to move in time (a click on a note still selects it)
+  s.tl.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target.closest('g.n')) return;
+    pan = {x: e.clientX, left: s.tl.scrollLeft, moved: false}; s.tl.setPointerCapture(e.pointerId);
+  });
+  s.tl.addEventListener('pointermove', e => {
+    if (!pan) return;
+    if (Math.abs(e.clientX - pan.x) > 3) { pan.moved = true; s.tl.classList.add('panning'); }
+    s.tl.scrollLeft = pan.left - (e.clientX - pan.x);
+  });
+  const endPan = () => { pan = null; s.tl.classList.remove('panning'); };
+  s.tl.addEventListener('pointerup', endPan); s.tl.addEventListener('pointercancel', endPan);
+  s.tl.addEventListener('dblclick', e => { if (!e.target.closest('g.n')) setZoom(pxs * 2, s, e.clientX); });
   let dragging = false;
   const go = e => { const r = s.mini.getBoundingClientRect(); centreOn(s, (e.clientX - r.left) / r.width * s.d.dur); };
   s.mini.addEventListener('pointerdown', e => { dragging = true; s.mini.setPointerCapture(e.pointerId); go(e); });
@@ -147,10 +170,7 @@ function setMetric(m) {
   root.dataset.metric = m;
   document.querySelectorAll('.chip[data-m]').forEach(c => c.setAttribute('aria-pressed', c.dataset.m === m));
   document.querySelector('.explain').textContent = explain[m];
-  songs.forEach(s => {
-    drawMini(s); drawWorst(s);
-    s.tl.querySelectorAll('.lpts').forEach((el, k) => { el.textContent = `−${lineLoss(s.d.lines[k], m).toFixed(1)}`; });
-  });
+  songs.forEach(s => { const left = s.tl.scrollLeft; drawTimeline(s); s.tl.scrollLeft = left; drawMini(s); drawWorst(s); });
 }
 document.querySelectorAll('.chip[data-m]').forEach(c => c.addEventListener('click', () => setMetric(c.dataset.m)));
 document.addEventListener('click', e => {

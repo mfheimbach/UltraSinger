@@ -231,11 +231,14 @@ def song_section(title: str, gt: usdx.Song, pred: usdx.Song, note: str = "", par
                     for t in TERMS if tot[t] > 0)
     blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     return (f'<section class="song"><div class="songhead"><div class="score"><b>{tr["score"] * 100:.1f}</b><span>note score</span></div>'
-            f'<div class="what"><h2>{_esc(title)}</h2><p class="sub">{_esc(gt.language or "language ?")} · {tr["pairs"]} pairs, '
-            f'{tr["missing"]} missing, {tr["extra"]} extra · {len(data["lines"])} lines{" · " + _esc(note) if note else ""}</p>'
+            f'<div class="what"><h2>{_esc(title)}</h2><p class="sub counts"><span>{_esc(gt.language or "language ?")}</span>'
+            f'<span>{len(data["lines"])} lines</span><span>{tr["pairs"]} pairs</span>'
+            f'<span><i style="background:var(--t-missing)"></i>{tr["missing"]} missing</span>'
+            f'<span><i style="background:var(--t-extra)"></i>{tr["extra"]} extra</span>{f"<span>{_esc(note)}</span>" if note else ""}</p>'
             f'<div class="loss"><span class="lt">loss {loss_total * 100:.1f} points</span>{head_bars}</div><div class="parts">{parts}</div></div></div>'
             f'<div class="mini" title="Every line\'s loss; the frame is the part in view. Click or drag to move."></div><div class="worst"></div>'
             f'<div class="tlwrap"><div class="gutter"></div><div class="tl" tabindex="0"></div></div>'
+            f'<p class="tlhint">wheel: zoom · drag: move in time · double click: zoom in · click a note: its errors</p>'
             f'<details><summary>tables: loss by term and by line (points)</summary><table class="tab"><tr><th>term</th><th>points</th></tr>{table}</table>'
             f'<table class="tab"><tr><th>line</th><th>words</th>' + "".join(f"<th>{t}</th>" for t in TERMS) + f'</tr>{lines_tab}</table></details>'
             f'<script type="application/json" class="song-data">{blob}</script></section>')
@@ -255,7 +258,7 @@ def page(sections: list[str], subtitle: str) -> str:
                         for t in ("start", "end", "pitch", "text"))
               + '<span><svg width="24" height="10"><rect x="1" y="1" width="22" height="8" rx="2" class="chart missing"/></svg>missing</span>'
               '<span><svg width="24" height="10"><rect x="1" y="2.8" width="22" height="4.4" rx="1.5" class="ours extra"/></svg>extra</span>'
-              '<span>zoom: slider, + / −, Ctrl + wheel over a timeline · Shift + wheel moves in time · the map above a timeline jumps</span>')
+              '')
     return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
             f'<title>Chart review</title><style>{_asset("review.css")}</style></head><body><div class="viz-root" data-metric="overview">'
             f'<h1>Chart review: where the note score is lost</h1><p class="sub">{_esc(subtitle)}</p>'
