@@ -35,11 +35,11 @@ NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 # ----------------------------------------------------------------------------- the terms
 
-def terms(gt: usdx.Song, pred: usdx.Song) -> dict:
+def terms(gt: usdx.Song, pred: usdx.Song, params: dict | None = None) -> dict:
     """Per chart note and per extra note of ours: its loss terms (fractions of the note score) and
     errors; lines as lists of chart-note indices with the extra notes that fall in them."""
     g, p = gt.notes, pred.notes
-    pr = metrics.note_pairing(gt, pred)
+    pr = metrics.note_pairing(gt, pred, **(params or {}))
     if pr is None:
         raise ValueError("no notes to compare")
     n, m, w = pr["n"], pr["m"], pr["weights"]
@@ -329,8 +329,8 @@ def _roll(tr: dict, k: int, px_per_s: float, width: int) -> str:
     return f'<svg width="{width}" height="{height}" role="img" aria-label="notes of line {k + 1}">{"".join(out)}</svg>'
 
 
-def song_section(title: str, gt: usdx.Song, pred: usdx.Song, note: str = "") -> str:
-    tr = terms(gt, pred)
+def song_section(title: str, gt: usdx.Song, pred: usdx.Song, note: str = "", params: dict | None = None) -> str:
+    tr = terms(gt, pred, params)
     line_loss = []
     for k, idx in enumerate(tr["lines"]):
         loss = dict.fromkeys(TERMS, 0.0)
@@ -435,7 +435,8 @@ def run(plan: dict, device: str, names: list[str] | None = None, n: int = 3, ove
                 console(f"{r.job.song.name}: failed, left out")
             else:
                 charts[r.job.song.name] = eng.store.chart(r.job.song.name, r.job.song.gt_sha(), r.key)
-    sections = [song_section(s.name, eng.gt(s), _parse(charts[s.name])) for s in chosen if s.name in charts]
+    ns = plan["metrics"]["note_score"]
+    sections = [song_section(s.name, eng.gt(s), _parse(charts[s.name]), params=ns) for s in chosen if s.name in charts]
     cfg = "current configuration" + (f" with {' '.join(overrides)}" if overrides else "")
     out_dir = os.path.join(plan["evaluation"]["results"], "review")
     os.makedirs(out_dir, exist_ok=True)

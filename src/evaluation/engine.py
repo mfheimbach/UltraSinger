@@ -33,16 +33,6 @@ from evaluation import metrics, usdx
 from evaluation.songs import LANGUAGE_STEPS, Song, language_code, slug
 from evaluation.store import Store
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-
-
-def metrics_version() -> str:
-    """Content hash of the metric code: stored metrics of another version are recomputed from the charts."""
-    h = hashlib.sha1()
-    for f in ("metrics.py", "usdx.py"):
-        with open(os.path.join(HERE, f), "rb") as fh:
-            h.update(fh.read())
-    return h.hexdigest()[:12]
 
 
 def error_summary(text: str | None) -> str:
@@ -52,9 +42,10 @@ def error_summary(text: str | None) -> str:
     return (exc or lines or ["(no message)"])[-1]
 
 
-def chart_metrics(gt, chart_path_or_text: str, transform=None) -> dict:
+def chart_metrics(gt, chart_path_or_text: str, transform=None, params: dict | None = None) -> dict:
     """Every metric of a chart against the reference, plus derived ones (time_ratio: our sung time over
-    the chart's, = voicing recall / precision). transform(song) edits the parsed chart before scoring."""
+    the chart's, = voicing recall / precision). transform(song) edits the parsed chart before scoring;
+    params: metric parameters ({family: {param: value}}, the plan's `metrics:`)."""
     if os.path.exists(chart_path_or_text):
         pred = usdx.read(chart_path_or_text)
     else:
@@ -66,7 +57,7 @@ def chart_metrics(gt, chart_path_or_text: str, transform=None) -> dict:
             os.unlink(f.name)
     if transform is not None:
         transform(pred)
-    m = dict(metrics.evaluate(gt, pred))
+    m = dict(metrics.evaluate(gt, pred, params))
     r, p = m.get("voicing_recall"), m.get("voicing_precision")
     m["time_ratio"] = r / p if r is not None and p else float("nan")
     return {k: v for k, v in m.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
@@ -101,7 +92,7 @@ class Engine:
         ev = plan["evaluation"]
         self.store = Store(ev["results"], int(ev["flush_every"]))
         self.work = os.path.abspath(ev["work"])
-        self.mversion = metrics_version()
+        self.mversion = metrics.version(plan.get("metrics"))
         self._gt: dict = {}
         self._gt_lock = threading.Lock()
 
@@ -191,7 +182,7 @@ class Engine:
             if chart is None:
                 chart = self._run(job.song, p)
                 status = "computed"
-            values = chart_metrics(self.gt(job.song), chart)
+            values = chart_metrics(self.gt(job.song), chart, params=self.plan.get("metrics"))
             self.store.put(job.song.name, sha, key, job.label, json.dumps(job.overrides), self.device,
                            chart, time.time() - t, self.mversion, values)
             return Result(job, key, values, status, seconds=time.time() - t)

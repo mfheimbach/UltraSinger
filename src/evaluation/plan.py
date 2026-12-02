@@ -30,4 +30,6 @@ def load(path: str = ROOT, config_path: str | None = None) -> dict:
         plan["songs"][key] = os.path.join(here, plan["songs"][key])
     for key in ("results", "work"):
         plan["evaluation"][key] = os.path.join(here, plan["evaluation"][key])
+    from evaluation import metrics
+    plan["metrics"] = metrics.resolve(plan.get("metrics"))     # defaults + overrides; unknown names refused
     return plan

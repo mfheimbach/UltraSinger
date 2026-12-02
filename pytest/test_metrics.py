@@ -161,3 +161,26 @@ def test_freestyle_must_meet_freestyle():
         return float(report.objective(pd.DataFrame([m]), OBJECTIVE).iloc[0])
     assert against(lambda s: s) == pytest.approx(1.0)
     assert against(kind_every(4, ":")) < 1.0                 # pitched where the chart has freestyle
+
+
+def test_metric_parameters_are_declared_checked_and_part_of_the_version():
+    import pytest as _pt
+
+    from evaluation import metrics
+    assert metrics.resolve(None)["note_score"]["weights"]["text"] == 1.0
+    p = metrics.resolve({"note_score": {"weights": {"text": 0.0}}})
+    assert p["note_score"]["weights"] == {"start": 1.0, "end": 1.0, "pitch": 1.0, "text": 0.0}   # merged key by key
+    for bad in ({"nope": {}}, {"note_score": {"nope": 1}}, {"note_score": {"weights": {"nope": 1}}}):
+        with _pt.raises(ValueError):
+            metrics.resolve(bad)
+    assert metrics.version(None) == metrics.version({}) != metrics.version({"note_score": {"pitch_cap": 3.0}})
+
+
+def test_a_metric_variant_changes_the_score_without_touching_code():
+    from evaluation import metrics
+    pred = copy.deepcopy(GT)
+    for n in pred.notes:
+        n.text = "x"                                          # every syllable wrong
+    base = metrics.evaluate(GT, pred)["note_score"]
+    no_text = metrics.evaluate(GT, pred, {"note_score": {"weights": {"text": 0.0}}})["note_score"]
+    assert base < no_text == 1.0
