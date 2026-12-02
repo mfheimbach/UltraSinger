@@ -73,4 +73,5 @@ def summary(plan: dict, overrides: list[str]) -> dict:
                              "better": sum(x > 1e-9 for x in d), "worse": sum(x < -1e-9 for x in d),
                              "before_step": before["step"]}
         prev[row["artifact"]] = row
-    return {"songs": sorted(latest.song), "steps": out, "headline": HEADLINE, "version": version}
+    return {"songs": sorted(latest.song), "steps": out, "headline": HEADLINE, "version": version,
+            "measured": str(latest.created.max())}

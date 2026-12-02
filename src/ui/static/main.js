@@ -1,7 +1,8 @@
 // The workbench's start and its refresh loop.
-import {$, get} from "./api.js";
+import {$, get, toast} from "./api.js";
 import {renderInspector} from "./configuration.js";
-import {loadLayout} from "./overrides.js";
+import {renderCTA, renderScoreboard} from "./measure.js";
+import {loadLayout, loadSteps} from "./overrides.js";
 import {drag} from "./pipeline.js";
 import {renderStrip} from "./runs.js";
 import {openResult} from "./sheet.js";
@@ -18,11 +19,18 @@ export async function refresh() {
     if (r) { ui.awaitReview = null; openResult(r.path); if (!ui.sel && ui.selGroup === null) renderInspector(); }
   }
   const active = !!S.run.active;
-  if (active !== wasActive && ui.layout && !drag) renderInspector();           // run buttons follow the lock; results appear
+  if (active !== wasActive && ui.layout && !drag) {                         // a run started or ended: buttons, values follow
+    if (wasActive && !active) {
+      await loadSteps();
+      toast(ui.steps && ui.steps.songs.length ? "Run finished: the measured values are on the pipeline." : "Run finished: see Results.");
+    }
+    renderCTA(); renderScoreboard(); renderInspector();
+  }
   wasActive = active;
 }
 (async () => {
   await reloadPlan();
+  try { S.notes = await (await get("/api/notes")).json(); } catch { S.notes = {}; }
   await refresh();
   await loadLayout();
   setInterval(refresh, 2000);

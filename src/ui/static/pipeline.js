@@ -2,11 +2,12 @@
 // placing a step, a group or a module (drag or click), the places where it fits.
 import {$, $$, esc, fmtd, fmtv, toast} from "./api.js";
 import {renderInspector, renderPalette} from "./configuration.js";
+import {renderCTA, renderScoreboard} from "./measure.js";
 import {baseOverrides, loadLayout, overrideFor, sameSet, setOverride, setOverrides, slotOf} from "./overrides.js";
 import {S, ui} from "./state.js";
 
 // ---------------------------------------------------------------- render
-export function render() { renderHeader(); renderChain(); renderInspector(); }
+export function render() { renderHeader(); renderCTA(); renderScoreboard(); renderChain(); renderInspector(); }
 
 export function renderHeader() {
   const opts = [["", "config.yaml"]];
@@ -21,6 +22,7 @@ $("#base").onchange = e => { ui.base = e.target.value; ui.overrides = baseOverri
 export function mover() {
   const L = ui.layout;
   if (ui.placing) { const m = L.modules.find(x => x.use === ui.placing); return m && m.gaps ? {kind: "module", key: m.use, gaps: m.gaps, rest: L.order, own: null} : null; }
+  if (!ui.showPlaces) return null;                  // places show while dragging, or when asked for (a step's Settings)
   if (ui.selGroup !== null) { const g = L.groups[ui.selGroup]; if (!g || !g.gaps) return null;
     return {kind: "group", key: ui.selGroup, gaps: g.gaps, rest: L.order.filter(id => !g.members.includes(id)), own: ui.selGroup}; }
   const s = L.steps.find(x => x.id === ui.sel && x.enabled);
@@ -53,13 +55,13 @@ export function renderChain() {
       const rows = ui.steps ? ui.steps.steps.filter(r => r.step === s.id && c.direct.includes(r.artifact)) : [];
       const r = rows[0], head = r && ui.steps.headline[r.artifact], h = r && r.metrics[head];
       const title = esc(c.direct.map(a => CK.markers.find(m => m.artifact === a).compare).join("; "));
-      if (!h) return `<span class="ckpill" title="${title} (not measured for this configuration yet)">vs chart: ${esc(c.direct.join(", "))}</span>`;
+      if (!h) return `<span class="ckpill" title="${title} (not measured for this configuration yet: Measure, top right)">${esc(c.direct.join(", "))} –</span>`;
       const e = r.effect, d = e && e.mean;
       const tone = d === null || d === undefined || Math.abs(d) < 5e-4 ? "" : d > 0 ? " up" : " down";
       return `<span class="ckpill measured${tone}" title="${title}: ${esc(head)} over ${ui.steps.songs.length} songs${e ? `; ${e.better} better, ${e.worse} worse than after ${esc(e.before_step)}` : ""}">`
         + `${esc(r.artifact)} <b>${fmtv(head, h.mean)}</b>${e ? ` <span class="d">${fmtd(head, d)}</span>` : ""}</span>`;
     }
-    if (c.mode === "together") return `<span class="ckpill joint" title="Seen first at: ${esc(c.via.map(v => `${v.artifact} after ${v.step}`).join(", "))}">with ${esc(c.via[0].step)}${c.via.length > 1 ? ` +${c.via.length - 1}` : ""}</span>`;
+    if (c.mode === "together") return `<span class="ckpill joint" title="Nothing it writes is compared to the chart; its effect shows first at: ${esc(c.via.map(v => `${v.artifact} after ${v.step}`).join(", "))}. Explore it together with those steps.">explore with ${c.via.length}</span>`;
     return `<span class="ckpill unseen" title="Nothing it writes reaches a comparison with the chart">never compared</span>`;
   };
   const ckClass = s => { const c = CK.steps[s.id]; if (!ckOn || !c || !s.enabled) return "";
@@ -71,8 +73,10 @@ export function renderChain() {
       <span class="node"></span>
       <span class="name">${esc(s.id)}${s.use !== s.id ? ` <span class="swap">${esc(s.use)}</span>` : ""}</span>
       <span class="flow">${s.problems.length ? `<span class="tag bad">input missing</span>` : ""}${s.notes.length ? `<span class="tag warn">no effect</span>` : ""}
-        ${ckPill(s)}${overrideFor(s.id, "insert") ? `<span class="tag set">added</span>` : set ? `<span class="tag set">changed</span>` : ""}${s.enabled ? "" : `<span class="tag">off</span>`}
-        ${tok(s.inputs) || "<span class='tok'>–</span>"}<span class="to">→</span>${tok(s.outputs)}</span></li>`;
+        ${overrideFor(s.id, "insert") ? `<span class="tag set">added</span>` : set ? `<span class="tag set">changed</span>` : ""}${s.enabled ? "" : `<span class="tag">off</span>`}
+        ${(S.notes || {})[s.use] ? `<span class="memo" title="Notes on ${esc(s.use)}:\n${esc((S.notes[s.use] || "").slice(0, 400))}" aria-label="has notes"><i></i><i></i><i></i></span>` : ""}
+        ${ui.dataflow ? `<span class="io">${tok(s.inputs) || "<span class='tok'>–</span>"}<span class="to">→</span>${tok(s.outputs)}</span>` : ""}</span>
+      <span class="score">${ckPill(s)}</span></li>`;
   };
   let html = "", i = 0;
   while (i < L.steps.length) {
@@ -92,7 +96,8 @@ export function renderChain() {
   $("#ck-legend").innerHTML = `<span><i class="ckd"></i>result comparable to the chart: tune alone</span>
     <span><i class="ckd measured"></i>measured for this configuration</span>
     <span><i class="ckj"></i>seen only further on: explore with those steps (grid)</span>`;
-  $("#toggle-ck").setAttribute("aria-pressed", String(ckOn));
+  $("#toggle-ck").checked = ckOn; $("#toggle-flow").checked = !!ui.dataflow;
+  renderPalette();
   $$("#chain .step").forEach(li => li.addEventListener("pointerdown", e => pointerDown(e, {kind: "step", key: li.dataset.id, el: li})));
   $$("#chain .ghead").forEach(h => h.addEventListener("pointerdown", e => pointerDown(e, {kind: "group", key: +h.parentElement.dataset.g, el: h.parentElement})));
   placeSlots();
@@ -167,7 +172,7 @@ export function pointerMove(e) {
     if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) return;
     if (drag.kind === "step" && !ui.layout.steps.find(s => s.id === drag.key).enabled) return;
     if (drag.kind === "module" && !(ui.layout.modules.find(m => m.use === drag.key) || {}).gaps) return;
-    drag.live = true; select(drag); renderChain(); if (drag.kind !== "module") renderInspector();
+    drag.live = true; select(drag); ui.showPlaces = true; renderChain(); if (drag.kind !== "module") renderInspector();
     const src = drag.kind === "step" ? $(`#chain .step[data-id="${CSS.escape(drag.key)}"]`)
       : drag.kind === "group" ? $(`#chain .group[data-g="${drag.key}"]`) : drag.el;
     const r = src.getBoundingClientRect(), w = $(".chain-wrap").getBoundingClientRect();
@@ -187,26 +192,31 @@ export function pointerMove(e) {
 }
 export function pointerUp() {
   if (!drag) return;
-  const d = drag; cancelDrag();
+  const d = drag, mv = d.live ? mover() : null; cancelDrag();
   if (!d.live) {                                     // a click: select (again: deselect)
     const same = (d.kind === "step" && ui.sel === d.key) || (d.kind === "group" && ui.selGroup === d.key) || (d.kind === "module" && ui.placing === d.key);
     if (same) select({}); else select(d);
+    if (d.kind !== "module") ui.showPlaces = false;
     renderChain(); if (d.kind !== "module") renderInspector(); else renderPalette();
     return;
   }
-  const mv = mover();
-  if (d.target && fits(d.target)) placeAt(mv, d.target.k);
+  if (d.target && fits(d.target) && mv) placeAt(mv, d.target.k);
   else { if (d.target && d.target.status !== "here") toast(`Can't go there: ${dropLabel(d.target)}`);
-         if (d.kind === "module") { ui.placing = null; renderChain(); renderPalette(); } }
+         if (d.kind === "module") ui.placing = null;
+         renderChain(); renderPalette(); }
 }
 export function cancelDrag() {
   if (!drag) return;
   if (drag.ghost) drag.ghost.remove();
   window.removeEventListener("pointermove", pointerMove); window.removeEventListener("pointerup", pointerUp);
   window.removeEventListener("pointercancel", cancelDrag);
-  document.body.classList.remove("dragging"); hideDrop(); drag = null;
+  document.body.classList.remove("dragging"); hideDrop();
+  if (drag.live && drag.kind !== "module") { ui.showPlaces = false; }
+  drag = null;
 }
 window.addEventListener("resize", () => ui.layout && placeSlots());
 $(".chain-pane").addEventListener("scroll", () => ui.layout && placeSlots());
 
-$("#toggle-ck").onclick = () => { ui.checkpoints = !ui.checkpoints; renderChain(); };
+$("#toggle-ck").onchange = e => { ui.checkpoints = e.target.checked; renderChain(); };
+$("#toggle-flow").onchange = e => { ui.dataflow = e.target.checked; renderChain(); };
+$("#toggle-modules").onclick = () => { ui.modulesOpen = !ui.modulesOpen; renderPalette(); };

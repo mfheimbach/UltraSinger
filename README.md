@@ -50,8 +50,10 @@ the code version that made it) and `run_log.jsonl`.
   A new model is a shim plus its entry in `config.yaml`; tests are generated from the config.
 - `src/ui/`: the workbench (`us ui`): `server.py` serves the CLI's functions on 127.0.0.1; the page's
   modules follow the code: `pipeline.js` (Pipeline.layout), `overrides.js` (load_preset's grammar),
-  `stage.js` (config.yaml's stage table, tuning groups), `configuration.js` (review, experiments),
-  `runs.js` (jobs), `sheet.js` (results, the plan).
+  `measure.js` (us exp --steps: the Measure button, the scoreboard), `stage.js` (a step: measured, settings,
+  tuning groups, notes), `configuration.js` (changes, review, modules), `runs.js` (jobs), `sheet.js`
+  (results, step report, the plan).
+- `docs/modules/<stage>.md`: what we learned about each module (edited in the workbench, a step's Notes).
 - `experiments.yaml`: how we measure. Songs are chosen automatically (seeded split by artist group,
   stratified by edition; songs tuned on before never go to test; the test split is protected), the
   objective (note score: notes paired one-to-one, start/end/pitch/syllable costs linear up to a cap; tests prove it cannot be gamed), declared experiments and tuning groups.

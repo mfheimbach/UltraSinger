@@ -10,23 +10,35 @@
 <body>
 <header class="top">
   <h1>UltraSinger</h1>
-  <label class="base">Configuration <select id="base"></select></label>
+  <label class="base"><span>Configuration</span> <select id="base"></select></label>
   <span id="changes" class="muted"></span>
   <span class="grow"></span>
-  <button class="quiet" id="toggle-ck" aria-pressed="true" title="Where a step's result can be compared to the chart">Checkpoints</button>
+  <div id="cta" class="cta"></div>
+  <span class="sep"></span>
   <button class="quiet" id="open-results">Results</button>
-  <button class="quiet" id="open-plan">Edit plan</button>
+  <button class="quiet" id="open-plan">Plan</button>
+  <div id="measure-pop" class="pop" hidden></div>
 </header>
 
 <main class="bench">
   <section class="chain-pane" aria-label="Pipeline">
+    <div id="scoreboard" class="scoreboard"></div>
     <div id="alerts"></div>
-    <div id="domains" class="domains" aria-label="Colours: what a step works on"></div>
+    <div class="legend-row">
+      <div id="domains" class="domains" aria-label="Colours: what a step works on"></div>
+      <span class="grow"></span>
+      <label class="switch small"><input type="checkbox" id="toggle-ck" checked> checkpoints</label>
+      <label class="switch small"><input type="checkbox" id="toggle-flow"> data flow</label>
+    </div>
     <div id="ck-legend" class="domains ck-legend"></div>
     <div class="chain-wrap">
       <ol id="chain" class="chain"></ol>
       <div id="slots" class="slots" aria-hidden="true"></div>
       <div id="drop" class="drop" hidden><span></span></div>
+    </div>
+    <div class="modules-block">
+      <button class="quiet" id="toggle-modules">Add a module</button>
+      <ul class="palette" id="palette" hidden></ul>
     </div>
   </section>
   <aside id="inspector" class="inspector" aria-label="Inspector"></aside>

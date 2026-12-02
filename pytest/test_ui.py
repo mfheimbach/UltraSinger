@@ -52,7 +52,7 @@ def _post(url, body, header=True):
 def test_pages_state_and_results(ui):
     base, _ = ui
     assert "UltraSinger workbench" in _get(base + "/")[1]
-    for js in ("main", "api", "state", "overrides", "pipeline", "configuration", "stage", "runs", "sheet"):
+    for js in ("main", "api", "state", "overrides", "pipeline", "configuration", "stage", "runs", "sheet", "measure"):
         assert _get(base + f"/static/{js}.js")[0] == 200
     st = json.loads(_get(base + "/api/state")[1])
     assert st["active"] is None and st["runs"][0]["path"] == "runs/20261202-0802-tune.log"
@@ -221,3 +221,15 @@ def test_checkpoints_say_where_a_step_is_compared_to_the_chart(ui):
     assert "separate.lead" not in ck                                                       # switched off: not analysed
     code, out = _post(base + "/api/pipeline", {"overrides": ["+lyrics.lrclib@after=prepare"]})
     assert out["checkpoints"]["steps"]["lyrics.lrclib"]["mode"] == "alone"                 # lyrics vs the chart's text
+
+
+def test_module_notes_are_files_next_to_the_plan(ui, plan_copy):
+    base, bench = ui
+    bench.plan["plan_path"] = str(plan_copy / "experiments.yaml")
+    assert json.loads(_get(base + "/api/notes")[1]) == {}
+    assert _post(base + "/api/notes", {"stage": "notes.merge", "text": "On since 2026-11-30.\n\nMore."})[0] == 200
+    assert (plan_copy / "docs" / "modules" / "notes.merge.md").read_text() == "On since 2026-11-30.\n\nMore.\n"
+    assert json.loads(_get(base + "/api/notes")[1]) == {"notes.merge": "On since 2026-11-30.\n\nMore.\n"}
+    assert _post(base + "/api/notes", {"stage": "../etc/passwd", "text": "x"})[0] == 400
+    assert _post(base + "/api/notes", {"stage": "notes.merge", "text": "  "})[0] == 200          # empty: removed
+    assert not (plan_copy / "docs" / "modules" / "notes.merge.md").exists()

@@ -2,4 +2,6 @@
 export const S = {plan: null, run: {active: null, bars: null, runs: [], results: []}};
 export const ui = {base: "", overrides: [], layout: null, sel: null, selGroup: null, placing: null, size: 3, exp: null,
                    groups: new Set(), drawer: false, awaitReview: null,
-                   checkpoints: true, measure: true, steps: null};
+                   checkpoints: true, measure: true, steps: null, refSteps: null, showPlaces: false,
+                   tab: "measured", editNotes: null, dataflow: false, modulesOpen: false};
+S.notes = {};

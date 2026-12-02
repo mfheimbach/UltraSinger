@@ -2,6 +2,7 @@
 // -step); the configuration on the bench is config.yaml plus this list.
 import {post, toast} from "./api.js";
 import {render} from "./pipeline.js";
+import {loadRefSteps} from "./measure.js";
 import {S, ui} from "./state.js";
 
 // ---------------------------------------------------------------- overrides
@@ -38,8 +39,11 @@ export async function loadLayout(fallback = null) {
 }
 export async function loadSteps() {                          // this configuration's measured steps (us exp --steps)
   const want = JSON.stringify(ui.overrides);
-  try { const r = await post("/api/steps", {overrides: ui.overrides}); if (JSON.stringify(ui.overrides) === want) { ui.steps = r; render(); } }
-  catch (e) { ui.steps = null; }
+  try {
+    const r = await post("/api/steps", {overrides: ui.overrides});
+    await loadRefSteps();
+    if (JSON.stringify(ui.overrides) === want) { ui.steps = r; render(); }
+  } catch (e) { ui.steps = null; }
 }
 export const sameSet = (a, b) => a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
 export function savedAs() {                                 // [experiment, configuration] holding exactly these overrides

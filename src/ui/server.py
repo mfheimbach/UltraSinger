@@ -18,6 +18,8 @@ The pipeline view is Pipeline.layout() of the configuration with a list of overr
     POST /api/tuning/group   {name, spaces, trials, patience}: a tuning group's own ranges and stops
     POST /api/pipeline       {overrides}: the step list with valid positions, engines, problems
     POST /api/steps          {overrides}: that configuration's step values against the chart (us exp --steps)
+    GET  /api/notes          every module's notes {stage: markdown} (docs/modules/<stage>.md)
+    POST /api/notes          {stage, text}: write a module's notes (empty text: remove them)
     POST /api/start {...}    start exp [configs] | tune | rescore | review [overrides] (validated against the plan)
     POST /api/stop {now}     stop the active run (now: at once)
 
@@ -197,6 +199,36 @@ class Workbench:
             raise BadRequest(str(e)) from None
         return self.plan_save(new, version(text))
 
+    # --- module notes: docs/modules/<stage>.md, what we learned about each module
+    def notes_dir(self) -> str:
+        return os.path.join(os.path.dirname(os.path.abspath(self.plan["plan_path"])), "docs", "modules")
+
+    def notes(self) -> dict:
+        d, out = self.notes_dir(), {}
+        for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            if f.endswith(".md") and f != "README.md":
+                with open(os.path.join(d, f), encoding="utf-8") as fh:
+                    out[f[:-3]] = fh.read()
+        return out
+
+    def save_notes(self, stage: str, text: str) -> dict:
+        import pipeline.stages  # noqa: F401  (registers the stages)
+        from pipeline.core import REGISTRY
+        if stage not in REGISTRY or stage.startswith("test."):
+            raise BadRequest(f"no module {stage!r}")
+        d = self.notes_dir()
+        path = os.path.join(d, f"{stage}.md")
+        if not text.strip():
+            if os.path.exists(path):
+                os.remove(path)
+            return {"stage": stage, "text": ""}
+        os.makedirs(d, exist_ok=True)
+        tmp = f"{path}.tmp{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text.rstrip() + "\n")
+        os.replace(tmp, path)
+        return {"stage": stage, "text": text.rstrip() + "\n"}
+
     def steps(self, overrides: list) -> dict:
         """The configuration's measured step values (us exp --steps) over songs."""
         from evaluation.steps_report import summary
@@ -353,6 +385,8 @@ def handler(bench: Workbench):
                     return self._json(bench.plan_info())
                 if u.path == "/api/plan/text":
                     return self._json(bench.plan_text())
+                if u.path == "/api/notes":
+                    return self._json(bench.notes())
                 if u.path == "/api/file":
                     path = bench.inside(q.get("path", ""))
                     with open(path, "rb") as f:
@@ -382,6 +416,8 @@ def handler(bench: Workbench):
                     return self._json(bench.plan_add(body))
                 if self.path == "/api/tuning/group":
                     return self._json(bench.set_group(body))
+                if self.path == "/api/notes":
+                    return self._json(bench.save_notes(str(body.get("stage") or ""), str(body.get("text") or "")))
                 if self.path == "/api/steps":
                     return self._json(bench.steps(body.get("overrides") or []))
                 if self.path == "/api/pipeline":

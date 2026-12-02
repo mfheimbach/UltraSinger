@@ -1,12 +1,14 @@
-// A step or a group (pipeline/config.py: config.yaml's stage table): on/off, engine, values; its tuning groups with
-// their ranges and stops (evaluation/tuning.py, experiments.yaml tuning: groups).
+// A step or a group. A step's tabs: Measured (its checkpoint against the chart, evaluation/steps_report.py), Settings
+// (config.yaml's stage table: engine, values, place), Tune (its tuning groups: ranges, stops; evaluation/tuning.py) and
+// Notes (what we learned about the module: docs/modules/<stage>.md).
 import {$, $$, LOWER_BETTER, SHARE, esc, fmtd, fmtv, post, toast, when} from "./api.js";
 import {bindResults, bindSeg, renderInspector, resultRows, running, seg, sizes, start} from "./configuration.js";
 import {reloadPlan} from "./main.js";
 import {overrideFor, setOverride, setOverrides, slotOf} from "./overrides.js";
 import {cancelDrag, drag, fits, renderChain, select} from "./pipeline.js";
 import {stop} from "./runs.js";
-import {closeSheet} from "./sheet.js";
+import {closeSheet, md} from "./sheet.js";
+import {busy, measure} from "./measure.js";
 import {S, ui} from "./state.js";
 
 export function renderGroup(g) {
@@ -65,18 +67,31 @@ function measuredHere(s, c) {                       // the step's checkpoint: be
   }).join("");
 }
 
-function optimisation(s) {                          // how to tune it: alone against a checkpoint, or jointly
-  const CK = ui.layout.checkpoints, c = CK.steps[s.id]; if (!c || !s.enabled) return "";
+function againstChart(s) {                          // the Measured tab: what the step does to the result
+  const CK = ui.layout.checkpoints, c = CK.steps[s.id];
+  if (!s.enabled) return `<p class="hint">Switched off: switch it on (above) to measure it.</p>`;
+  if (!c) return "";
   const mk = a => CK.markers.find(m => m.artifact === a);
   if (c.mode === "alone") {
-    const m = c.direct.map(mk);
-    return `<h3>Against the chart, right after it</h3><p class="hint">${m.map(x => esc(x.compare)).join("; ")}.
-      Tune it on its own, one value group at a time.</p>${measuredHere(s, c)}`;
+    const body = measuredHere(s, c);
+    return `<p class="hint">Right after it: ${c.direct.map(a => esc(mk(a).compare)).join("; ")}. A step measured here can be tuned on its own.</p>
+      ${body || `<div class="empty small"><div>Not measured for this configuration yet.</div>
+        <button class="go" id="tab-measure" ${ui.layout.problems.length || busy() ? "disabled" : ""}>Measure on ${esc(ui.size || "all")} songs</button></div>`}`;
   }
-  if (c.mode === "together") return `<h3>Optimisation: together (grid)</h3><p class="hint">It writes nothing comparable to the chart
-      (${esc(Object.values(s.outputs).join(", "))}). Its effect shows first at ${c.via.map(v => `<b>${esc(v.artifact)}</b> after ${esc(v.step)}`).join(", ")}:
-      explore it together with those steps (the steps with a dashed outline).</p>`;
-  return `<h3>Optimisation</h3><p class="hint">Nothing it writes reaches a comparison with the chart in this pipeline.</p>`;
+  if (c.mode === "together") return `<p class="hint">It writes nothing that can be compared to the chart (${esc(Object.values(s.outputs).join(", "))}).
+      Its effect shows first at:</p><ul class="list">${c.via.map(v => `<li data-step="${esc(v.step)}"><span class="tag">${esc(v.artifact)}</span><span class="what">after ${esc(v.step)}</span><span></span></li>`).join("")}</ul>
+      <p class="hint">Explore it together with those steps (grid style): their values on the pipeline move when this one changes.</p>`;
+  return `<p class="hint">Nothing it writes reaches a comparison with the chart in this pipeline.</p>`;
+}
+
+function notesTab(s) {                              // what we learned about the module: docs/modules/<stage>.md
+  const text = (S.notes || {})[s.use] || "", others = s.alternatives.filter(a => a !== s.use && (S.notes || {})[a]);
+  if (ui.editNotes === s.use) return `<textarea id="notes-text" class="notes-edit" spellcheck="true" placeholder="What we learned about ${esc(s.use)}: results with date and evidence, pitfalls, ideas.">${esc(text)}</textarea>
+      <div class="actions"><button class="go" id="notes-save">Save notes</button><button class="quiet" id="notes-cancel">Cancel</button>
+      <span class="hint">Markdown, saved to docs/modules/${esc(s.use)}.md (in the repository).</span></div>`;
+  return `${text ? `<div class="md notes-md">${md(text)}</div>` : `<p class="hint">No notes on ${esc(s.use)} yet.</p>`}
+    <div class="actions"><button class="quiet" id="notes-edit">${text ? "Edit notes" : "Write notes"}</button></div>
+    ${others.map(a => `<details class="other-notes"><summary>Notes on ${esc(a)} (another engine for this step)</summary><div class="md notes-md">${md(S.notes[a])}</div></details>`).join("")}`;
 }
 
 export function renderStep(s) {
@@ -88,6 +103,9 @@ export function renderStep(s) {
   const fmt = v => typeof v === "string" ? v : typeof v === "number" && !Number.isInteger(v) ? String(+v.toFixed(4)) : JSON.stringify(v);
   const space = sp => !sp ? "no range" : Array.isArray(sp) ? sp.map(fmt).join(" | ") : `${fmt(sp.low)} … ${fmt(sp.high)}${sp.log ? " (log)" : ""}`;
   const T = S.plan.tuning;
+  const hasNotes = !!(S.notes || {})[s.use];
+  const tabs = [["measured", "Measured"], ["settings", "Settings"], ["tune", `Tune${groups.length ? ` (${groups.length})` : ""}`], ["notes", `Notes${hasNotes ? " •" : ""}`]];
+  const tab = tabs.some(([k]) => k === ui.tab) ? ui.tab : "measured";
   const rangeCell = (g, k) => {
     const t = tuningOf(g), own = t.spaces[k], sp = own || g.config_spaces[k];
     if (!sp) return `<span class="muted">no range in config.yaml</span>`;
@@ -96,31 +114,21 @@ export function renderStep(s) {
       : `<input class="lo" type="number" step="any" data-g="${esc(g.name)}" data-k="${esc(k)}" value="${esc(sp.low)}"><span class="muted">…</span><input class="hi" type="number" step="any" data-g="${esc(g.name)}" data-k="${esc(k)}" value="${esc(sp.high)}">${sp.log ? `<span class="muted">log</span>` : ""}`;
     return `<span class="range">${input}${own ? `<button class="x" data-g="${esc(g.name)}" data-unset="${esc(k)}" title="Back to config.yaml's range: ${esc(space(g.config_spaces[k]))}">×</button>` : ""}</span>`;
   };
-  el.innerHTML = `
-    <div class="head"><h2>${esc(s.id)}</h2><span class="grow"></span><button class="quiet" id="close-step" title="Esc">Close</button></div>
-    <p class="where"><span class="d-${s.domain}"><i></i>${esc(s.domain)}</span> <code>${esc(s.file || s.use)}</code>
-      <span class="muted">${esc(s.resources.device || "cpu")}${s.resources.cache ? ", cached" : ""}${s.resources.cache_code === "stage" ? " (by its own code)" : ""}</span></p>
-    <div class="actions">
-      ${added ? `<button class="quiet danger" id="remove">Remove module</button>` : `<label class="switch"><input type="checkbox" id="on" ${s.enabled ? "checked" : ""}> runs</label>`}
-      ${s.alternatives.length > 1 ? `<select id="use" title="engine">${s.alternatives.map(a => `<option${a === s.use ? " selected" : ""}>${esc(a)}</option>`).join("")}</select>` : ""}
-    </div>
-    <p class="hint">${!s.enabled ? "Switched off." : others ? `Fits in ${others} other place${others > 1 ? "s" : ""}: the tinted steps and the marks on the rail. Click a mark or drag the step.` : "Fits nowhere else."}
+  const settings = `
+    <p class="hint">${!s.enabled ? "Switched off." : others ? `Fits in ${others} other place${others > 1 ? "s" : ""}. Drag the step there, or
+      <button class="link" id="show-places">${ui.showPlaces ? "hide the places" : "show the places"}</button> and click one.` : "Fits nowhere else."}
       ${s.group !== null && s.group !== undefined ? ` It stays with the ${esc(ui.layout.groups[s.group].family)} group.` : ""}
       ${s.use !== d.use ? " A swapped engine takes its values from config.yaml." : ""}</p>
-    ${[...s.problems.map(p => `<div class="alert bad">${esc(p)}</div>`), ...s.notes.map(p => `<div class="alert warn">${esc(p)}</div>`)].join("")}
     <dl class="io"><dt>reads</dt><dd>${kv(s.inputs)}</dd><dt>writes</dt><dd>${kv(s.outputs)}</dd></dl>
-    ${optimisation(s)}
-
     <h3>Values</h3>
     ${s.params.length ? `<table class="params">${s.params.map(p => {
       const set = overrideFor(s.id, p.name);
-      return `<tr class="${set ? "set" : ""}"><td title="${esc(p.doc || "")}">${esc(p.name)}</td>
+      return `<tr class="${set ? "set" : ""}"><td title="${esc(p.doc || "")}">${esc(p.name)}${p.doc ? `<span class="sp">${esc(p.doc)}</span>` : ""}</td>
         <td class="v"><input data-p="${esc(p.name)}" value="${esc(fmt(p.value))}"></td>
         <td class="x">${set ? `<button data-reset="${esc(p.name)}" title="Back to config.yaml">×</button>` : ""}</td></tr>`;
-    }).join("")}</table>` : `<p class="hint">No values.</p>`}
-
-    <h3>Tune</h3>
-    ${groups.length ? `${groups.map(g => { const t = tuningOf(g); return `
+    }).join("")}</table><p class="hint">A changed value is an override of this configuration (Measure to see its effect).</p>` : `<p class="hint">No values.</p>`}
+    <p class="where muted"><code>${esc(s.file || s.use)}</code> · ${esc(s.resources.device || "cpu")}${s.resources.cache ? ", cached" : ""}</p>`;
+  const tune = groups.length ? `${groups.map(g => { const t = tuningOf(g); return `
       <div class="tgroup${edits[g.name] ? " dirty" : ""}">
         <label class="tname"><input type="checkbox" value="${esc(g.name)}" ${ui.groups.has(g.name) ? "checked" : ""}> <b>${esc(g.name)}</b>
           ${g.with.length ? `<span class="muted">with ${esc(g.with.join(" "))}</span>` : ""}</label>
@@ -132,17 +140,29 @@ export function renderStep(s) {
         </div>
         ${edits[g.name] ? `<div class="actions"><button class="quiet" data-save="${esc(g.name)}">Save to the plan</button><button class="quiet" data-drop="${esc(g.name)}">Undo</button></div>` : ""}
       </div>`; }).join("")}
-      <p class="hint">Ranges and stops are kept per group in experiments.yaml; empty stops use the plan's
-        (${esc(T.trials)} trials; stop after ${esc(T.patience)} without a gain of ${esc(T.min_gain)}, or ${esc(T.patience_per_dim)} per searched value). Grid search when every value is a list and fits the trials.</p>
       <div class="field"><span>Songs</span>${seg("tsize", sizes(S.plan.tuning_songs), ui.size)}</div>
-      <div class="actions"><button class="go" id="tune" ${running() ? "disabled" : ""}>Tune</button>
-        <span class="hint">${running() ? "Another run is active." : "Tunes config.yaml's values (not these overrides); unsaved ranges are saved first; adopting stays a separate step."}</span></div>`
-    : `<p class="hint">No tuning group covers this step (experiments.yaml, tuning: groups).</p>`}
-    ${tuned.length ? `<h3>Tuning results</h3><div id="step-results">${resultRows(tuned)}</div>` : ""}`;
-  $("#close-step", el).onclick = () => { ui.sel = null; renderChain(); renderInspector(); };
+      <div class="actions"><button class="go" id="tune" ${running() ? "disabled" : ""}>Tune the ticked groups</button></div>
+      <p class="hint">${running() ? "Another run is active. " : ""}Tunes config.yaml's values (not this configuration's overrides); ranges and stops are kept per group
+        in experiments.yaml (empty: ${esc(T.trials)} trials, stop after ${esc(T.patience)} without a gain). Adopting a result stays a separate step.</p>
+      ${tuned.length ? `<h3>Tuning results</h3><div id="step-results">${resultRows(tuned)}</div>` : ""}`
+    : `<p class="hint">No tuning group covers this step yet (experiments.yaml, tuning: groups; Plan in the header).</p>`;
+  el.innerHTML = `
+    <div class="head"><span class="dotd d-${s.domain}"><i></i></span><h2>${esc(s.id)}</h2><span class="grow"></span><button class="quiet" id="close-step" title="Esc">Close</button></div>
+    <div class="actions top-actions">
+      ${added ? `<button class="quiet danger" id="remove">Remove module</button>` : `<label class="switch"><input type="checkbox" id="on" ${s.enabled ? "checked" : ""}> runs</label>`}
+      ${s.alternatives.length > 1 ? `<label class="eng">engine <select id="use">${s.alternatives.map(a => `<option${a === s.use ? " selected" : ""}>${esc(a)}</option>`).join("")}</select></label>` : `<span class="muted">${esc(s.use)}</span>`}
+    </div>
+    ${[...s.problems.map(p => `<div class="alert bad">${esc(p)}</div>`), ...s.notes.map(p => `<div class="alert warn">${esc(p)}</div>`)].join("")}
+    <div class="tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${k === tab}">${t}</button>`).join("")}</div>
+    <div class="tabbody">${tab === "measured" ? againstChart(s) : tab === "settings" ? settings : tab === "tune" ? tune : notesTab(s)}</div>`;
+  $$(".tabs button", el).forEach(b => b.onclick = () => { ui.tab = b.dataset.tab; renderStep(s); });
+  $("#close-step", el).onclick = () => { ui.sel = null; ui.showPlaces = false; renderChain(); renderInspector(); };
   if ($("#on", el)) $("#on", el).onchange = e => setOverride(s.id, "enabled", e.target.checked === d.enabled ? null : `${s.id}.enabled=${e.target.checked}`);
   if ($("#remove", el)) $("#remove", el).onclick = () => setOverrides(ui.overrides.filter(o => slotOf(o)[0] === s.id).map(o => [s.id, slotOf(o)[1], null]));
   if ($("#use", el)) $("#use", el).onchange = e => setOverride(s.id, "use", e.target.value === d.use ? null : `${s.id}.use=${e.target.value}`);
+  if ($("#tab-measure", el)) $("#tab-measure", el).onclick = () => measure();
+  if ($("#show-places", el)) $("#show-places", el).onclick = () => { ui.showPlaces = !ui.showPlaces; renderChain(); renderStep(s); };
+  $$("li[data-step]", el).forEach(li => li.onclick = () => { select({kind: "step", key: li.dataset.step}); renderChain(); renderInspector(); });
   $$("input[data-p]", el).forEach(inp => {
     const commit = () => { const p = s.params.find(x => x.name === inp.dataset.p); if (inp.value === fmt(p.value)) return;
       setOverride(s.id, p.name, `${s.id}.${p.name}=${inp.value}`); };
@@ -169,11 +189,23 @@ export function renderStep(s) {
     start({cmd: "tune", groups: picked, songs: ui.size});
   };
   if ($("#step-results", el)) bindResults($("#step-results", el));
+  if ($("#notes-edit", el)) $("#notes-edit", el).onclick = () => { ui.editNotes = s.use; renderStep(s); $("#notes-text").focus(); };
+  if ($("#notes-cancel", el)) $("#notes-cancel", el).onclick = () => { ui.editNotes = null; renderStep(s); };
+  if ($("#notes-save", el)) {
+    const save = async () => {
+      try { const r = await post("/api/notes", {stage: s.use, text: $("#notes-text").value});
+            S.notes = {...S.notes, [s.use]: r.text}; if (!r.text) delete S.notes[s.use];
+            ui.editNotes = null; toast(`Notes on ${s.use} saved`); renderChain(); renderStep(s); }
+      catch (e) { toast(e.message); }
+    };
+    $("#notes-save", el).onclick = save;
+    $("#notes-text", el).onkeydown = e => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); save(); } };
+  }
 }
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   if (drag) return cancelDrag();
   if (!$("#sheet").hidden) return closeSheet();
   if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
-  if (ui.sel || ui.selGroup !== null || ui.placing) { select({}); renderChain(); renderInspector(); }
+  if (ui.sel || ui.selGroup !== null || ui.placing) { select({}); ui.showPlaces = false; renderChain(); renderInspector(); }
 });
