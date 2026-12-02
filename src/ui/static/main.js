@@ -5,6 +5,7 @@ import {renderCTA, renderScoreboard} from "./measure.js";
 import {loadLayout, loadSteps} from "./overrides.js";
 import {drag} from "./pipeline.js";
 import {renderStrip} from "./runs.js";
+import "./songs.js";
 import {S, ui} from "./state.js";
 
 // ---------------------------------------------------------------- loop

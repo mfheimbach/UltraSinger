@@ -1,8 +1,10 @@
-"""Evaluation songs: a catalog (pool of editions + what we know about songs), a seeded split by artist
-group stratified by edition, and stratified subsets. Nothing is picked by hand.
+"""Evaluation songs: a catalog (pool of editions + what we know about songs), labels that keep every
+song in its set (evaluation.labels: assigned once by a seeded split by artist group stratified by
+edition, then kept; new songs get labels), and stratified subsets.
 
-    experiments.yaml  songs: {catalog: data/catalog.yaml, seed, split: {train, holdout, test}, protected}
-    songs(plan, {split: train, n: 50})  ->  [Song(name, txt), ...]
+    experiments.yaml  songs: {catalog: data/catalog.yaml, labels: data/labels.yaml, seed, split: {train, holdout, test}, protected}
+    songs(plan, {split: train, n: 50})                 ->  [Song(name, txt), ...]
+    songs(plan, {split: train, names: ["A - B"]})      ->  these songs (all of the split)
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ class Song:
     name: str
     txt: str            # the reference chart
     edition: str = ""   # the pool folder (collection) it comes from
+    language: str = ""  # the chart's #LANGUAGE
 
     def gt_sha(self) -> str:
         with open(self.txt, "rb") as f:
@@ -44,8 +47,8 @@ def _song_folders(root: str):
 
 
 def discover(songs_dir: str, only: list[str] | None = None, exclude: list[str] | None = None,
-             missing: list | None = None) -> list[tuple[str, str]]:
-    """(name, chart txt) of every song with audio below songs_dir; songs without audio go to `missing`."""
+             missing: list | None = None) -> list[tuple[str, str, str]]:
+    """(name, chart txt, language) of every song with audio below songs_dir; songs without audio go to `missing`."""
     out = []
     songs_dir = os.path.abspath(songs_dir)
     for folder in _song_folders(songs_dir):
@@ -61,7 +64,7 @@ def discover(songs_dir: str, only: list[str] | None = None, exclude: list[str] |
             if missing is not None:
                 missing.append(name)
             continue
-        out.append((name, txt))
+        out.append((name, txt, song.language))
     return out
 
 
@@ -80,29 +83,42 @@ class Catalog:
     songs: tuple            # (Song, edition) of every usable song in the pool
     hard: tuple             # (Song, edition) kept apart
     burned: frozenset       # names never put in the test split
+    excluded: tuple = ()    # (Song, edition) the catalog excludes
+    pool: str = ""          # the pool folder
+    notes: tuple = ()       # (name, reason) of the catalog's exclusions and hard songs
+    missing: tuple = ()     # names of song folders without audio
+
+
+def pool_path(path: str, pool: str) -> str:
+    """The catalog's pool folder: absolute, or relative to the repository (the catalog's parent's parent)."""
+    pool = os.path.expanduser(str(pool))
+    return pool if os.path.isabs(pool) else os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(path))), pool))
 
 
 def catalog(path: str) -> Catalog:
-    """The song pool (one folder per edition) with the catalog's exclusions, hard songs, burned songs."""
+    """The song pool (one folder per edition) with the catalog's exclusions, hard songs, burned songs
+    (these seed the labels of songs seen for the first time; evaluation.labels keeps them)."""
     import yaml
     if not os.path.exists(path):
         raise FileNotFoundError(f"no song catalog at {path}: copy data/catalog.example.yaml there and fill it in")
     with open(path, encoding="utf-8") as f:
         c = yaml.safe_load(f)
-    pool = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(path))), c["pool"])) \
-        if not os.path.isabs(c["pool"]) else c["pool"]
-    usable, hard, missing = [], [], []
+    pool = pool_path(path, c["pool"])
+    if not os.path.isdir(pool):
+        raise FileNotFoundError(f"the song pool {pool} (catalog {path}: pool) is not a folder")
+    usable, hard, excluded, missing = [], [], [], []
     found = discover(pool, missing=missing)
     if missing:
         import logging
         logging.getLogger("ultrasinger.songs").warning(
             f"{len(missing)} songs in the pool have no audio (left out), e.g. {missing[0]}")
-    for name, txt in found:
+    exc, hrd = c.get("exclude") or {}, c.get("hard") or {}
+    for name, txt, lang in found:
         edition = os.path.relpath(txt, pool).split(os.sep)[0]
-        if name in (c.get("exclude") or {}):
-            continue
-        (hard if name in (c.get("hard") or {}) else usable).append((Song(name, txt, edition), edition))
-    return Catalog(tuple(usable), tuple(hard), frozenset(c.get("burned") or ()))
+        song = (Song(name, txt, edition, lang), edition)
+        (excluded if name in exc else hard if name in hrd else usable).append(song)
+    notes = tuple((n, str(r)) for d in (exc, hrd) if isinstance(d, dict) for n, r in d.items() if r)
+    return Catalog(tuple(usable), tuple(hard), frozenset(c.get("burned") or ()), tuple(excluded), pool, notes, tuple(missing))
 
 
 def split(cat: Catalog, fractions: dict[str, float], seed: int) -> dict[str, list[tuple[Song, str]]]:
@@ -174,21 +190,28 @@ def subset(songs: list[tuple[Song, str]], n: int | str | None, seed: int) -> lis
 
 
 def songs(plan: dict, sel: dict, allow_protected: bool = False) -> list[Song]:
-    """Songs of a selection {split, n?, burned?} from the plan's song settings (catalog, seed,
-    fractions). burned: exclude -> only songs no decision was made on."""
+    """Songs of a selection {split, n? | names?, burned?}: the songs labelled with that split
+    (evaluation.labels; new songs in the pool get labels first). names: exactly these songs (each must
+    carry the split's label). burned: exclude -> only songs no decision was made on."""
+    from evaluation import labels
     cfg = plan["songs"]
     if sel["split"] in (cfg.get("protected") or []) and not allow_protected:
         raise PermissionError(f"split {sel['split']!r} is for decisions only (tuning's holdout score, final test); experiments use train")
-    cat = catalog(cfg["catalog"])
-    if sel["split"] == "hard":
-        pool = list(cat.hard)
-    else:
-        parts = split(cat, cfg["split"], int(cfg["seed"]))
-        if sel["split"] not in parts:
-            raise ValueError(f"no split {sel['split']!r} (splits: {sorted(parts)} and hard)")
-        pool = parts[sel["split"]]
+    cat, doc = labels.current(plan)
+    known = tuple(cfg["split"]) + ("hard",)
+    if sel["split"] not in known:
+        raise ValueError(f"no split {sel['split']!r} (splits: {sorted(known)})")
+    found = {s.name: (s, e) for s, e in cat.songs + cat.hard + cat.excluded}
+    pool = sorted((found[n] for n, x in doc["songs"].items() if x["split"] == sel["split"] and n in found),
+                  key=lambda x: x[0].name)
     if sel.get("burned") == "exclude":
-        pool = [(s, e) for s, e in pool if s.name not in cat.burned]
+        pool = [(s, e) for s, e in pool if s.name not in doc["burned"]]
+    if sel.get("names"):
+        here = {s.name: s for s, _ in pool}
+        wrong = [n for n in sel["names"] if n not in here]
+        if wrong:
+            raise ValueError(f"not {sel['split']} songs (or not in the pool): {wrong}")
+        return sorted((here[n] for n in dict.fromkeys(sel["names"])), key=lambda s: s.name)
     return subset(pool, sel.get("n"), int(cfg["seed"]))
 
 

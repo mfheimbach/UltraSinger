@@ -462,22 +462,12 @@ def adopt(plan: dict, candidate: str, note: str) -> list[str]:
         "code": {n: code_fingerprint(c, True) for n, c in sorted(REGISTRY.items()) if not n.startswith("test.")}})
     with open(path, "w", encoding="utf-8") as f:
         ry.dump(doc, f)
-    burn(plan["songs"]["catalog"], ev.get("holdout_songs") or [])
+    burn(plan, ev.get("holdout_songs") or [], "an adoption was scored on them")
     return changed
 
 
-def burn(catalog: str, names: list[str]) -> None:
-    """Songs a decision was made on go to the catalog's burned list: later holdout scores
-    (burned: exclude) use songs no decision has seen."""
-    if not names:
-        return
-    from ruamel.yaml import YAML
-    ry = YAML()
-    ry.preserve_quotes = True
-    ry.width = 120
-    ry.indent(mapping=2, sequence=2, offset=0)
-    with open(catalog, encoding="utf-8") as f:
-        doc = ry.load(f)
-    doc["burned"] = sorted(set(doc.get("burned") or []) | set(names))
-    with open(catalog, "w", encoding="utf-8") as f:
-        ry.dump(doc, f)
+def burn(plan: dict, names: list[str], why: str = "") -> None:
+    """Songs a decision was made on are burned (evaluation.labels): later holdout scores (burned:
+    exclude) use songs no decision has seen."""
+    from evaluation import labels
+    labels.burn(plan, list(names), why or "a decision was made on them")

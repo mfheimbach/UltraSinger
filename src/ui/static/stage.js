@@ -8,7 +8,7 @@ import {overrideFor, setOverride, setOverrides, slotOf} from "./overrides.js";
 import {cancelDrag, drag, fits, renderChain, select} from "./pipeline.js";
 import {stop} from "./runs.js";
 import {closeSheet, md, openLines} from "./sheet.js";
-import {busy, measure} from "./measure.js";
+import {busy, measure, sizeLabel} from "./measure.js";
 import {S, ui} from "./state.js";
 
 export function renderGroup(g) {
@@ -81,7 +81,7 @@ function againstChart(s) {                          // the Measured tab: what th
     const body = measuredHere(s, c);
     return `<p class="hint">Right after it: ${c.direct.map(a => esc(mk(a).compare)).join("; ")}. A step measured here can be tuned on its own.</p>
       ${body || `<div class="empty small"><div>Not measured for this configuration yet.</div>
-        <button class="go" id="tab-measure" ${ui.layout.problems.length || busy() ? "disabled" : ""}>Measure on ${esc(ui.size || "all")} songs</button></div>`}`;
+        <button class="go" id="tab-measure" ${ui.layout.problems.length || busy() ? "disabled" : ""}>Measure on ${esc(sizeLabel())}</button></div>`}`;
   }
   if (c.mode === "together") return `<p class="hint">It writes nothing that can be compared to the chart (${esc(Object.values(s.outputs).join(", "))}).
       Its effect shows first at:</p><ul class="list">${c.via.map(v => `<li data-step="${esc(v.step)}"><span class="tag">${esc(v.artifact)}</span><span class="what">after ${esc(v.step)}</span><span></span></li>`).join("")}</ul>
@@ -193,7 +193,7 @@ export function renderStep(s) {
     const picked = groups.filter(g => ui.groups.has(g.name)).map(g => g.name);
     if (!picked.length) return toast("Tick one or more groups");
     for (const n of picked) if (!(await saveGroup(n))) return;
-    start({cmd: "tune", groups: picked, songs: ui.size});
+    start({cmd: "tune", groups: picked, songs: /^\d+$/.test(String(ui.size)) ? ui.size : ""});
   };
   if ($("#step-results", el)) bindResults($("#step-results", el));
   if ($("#notes-edit", el)) $("#notes-edit", el).onclick = () => { ui.editNotes = s.use; renderStep(s); $("#notes-text").focus(); };

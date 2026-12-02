@@ -589,10 +589,11 @@ def build(plan: dict, overrides: list[str], position: int, step: str) -> str:
     from evaluation.songs import songs as select
     from evaluation.store import read_views
     root = plan["evaluation"]["results"]
+    measured = runs(plan, overrides)
     charts = steps_report._table(root, "charts", ["song", "gt_sha", "key", "chart"])
-    train = {s.name: s for s in select(plan, {"split": "train"})}
+    train = {s.name: s for s in select(plan, {"split": "train"})} if measured else {}
     sections, kind, prev_name, art_name, skipped = [], None, "", "", []
-    for song, sha, key in runs(plan, overrides):
+    for song, sha, key in measured:
         s = train.get(song)
         if s is None or s.gt_sha() != sha:
             skipped.append(song)

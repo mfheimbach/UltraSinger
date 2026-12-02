@@ -11,6 +11,8 @@
   us adopt results/tuning/<time>/candidate.yaml   write a tuning result into config.yaml
   us check [--values] [--soak 12]        tests, configuration, every search value once, a soak run
   us review [--songs "A - B,C - D"]      where the note score is lost, line by line (HTML; train songs)
+  us songs [--unburn] [--pool DIR]       the song labels (train/holdout/test/hard/exclude): new songs get labels
+  us exp NAME --pick "A - B" --pick ...  an experiment on these train songs (picked in the workbench)
   us rescore engines [--variants a,b]    an experiment's stored charts under other metric parameters
   us ui [--open]                         the workbench in the browser: start and watch runs, results, metrics
   us exp|tune ... --songs 5              the same run on 5 songs: small, then medium, then the full size
@@ -97,6 +99,12 @@ def parser() -> argparse.ArgumentParser:
     x.add_argument("--allow-protected", action="store_true", help="read a decision-only split (holdout, test): the final test only")
     x.add_argument("--configs", default="", help="comma-separated configurations to run (with the reference; default: all)")
     x.add_argument("--steps", action="store_true", help="measure every step's result against the chart too (checkpoints)")
+    x.add_argument("--pick", action="append", default=[], metavar="SONG",
+                   help="run on this train song (repeat for more; replaces the experiment's songs; never adoptable)")
+    so = sub.add_parser("songs", help="the song labels: every song's set; new songs in the pool get labels")
+    so.add_argument("--unburn", action="store_true", help="unburn every song (the objective changed: no decision holds)")
+    so.add_argument("--pool", metavar="DIR", help="point the catalog at another song folder")
+    so.add_argument("--plan", default=PLAN)
     t = sub.add_parser("tune", help="tune named groups of experiments.yaml (nothing by default)")
     t.add_argument("--groups", default="", help="comma-separated group names")
     t.add_argument("--changed", action="store_true", help="groups whose stage code changed since the last tuning")
@@ -246,6 +254,22 @@ def main(argv=None) -> int:
     plan = plan_mod.load(a.plan, getattr(a, "config", None))
     if getattr(a, "songs", 0) and a.cmd in ("exp", "tune"):
         plan_mod.fewer_songs(plan, a.songs, getattr(a, "name", None))
+    if getattr(a, "pick", None) and a.cmd == "exp":
+        plan_mod.pick_songs(plan, a.pick, a.name)
+    if a.cmd == "songs":
+        from evaluation import labels
+        if a.pool:
+            print(f"pool: {labels.set_pool(plan, a.pool)}")
+        if a.unburn:
+            print(f"unburned {labels.unburn(plan)} songs")
+        t = labels.table(plan)
+        print(f"pool {t['pool']}\nlabels {t['labels']}")
+        for k, n in t["counts"].items():
+            print(f"  {k:8s} {n:4d}")
+        gone = sum(1 for r in t["songs"] if not r["present"])
+        print(f"  burned {t['burned']}" + (f", {gone} labelled songs not in the pool" if gone else "")
+              + (f", {len(t['missing_audio'])} song folders without audio" if t["missing_audio"] else ""))
+        return 0
     if a.cmd == "follow":
         return jobs.follow(plan["evaluation"]["results"])
     listing = getattr(a, "list", False) or (a.cmd == "exp" and not a.name)

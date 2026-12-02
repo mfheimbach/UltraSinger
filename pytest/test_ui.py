@@ -17,6 +17,7 @@ from ui import server  # noqa: E402
 def ui(tmp_path):
     plan = plan_mod.load()
     plan["evaluation"] = {**plan["evaluation"], "results": str(tmp_path)}
+    plan["songs"] = {**plan["songs"], "labels": str(tmp_path / "labels.yaml")}       # never the local labels
     (tmp_path / "reports" / "engines" / "20261202-0800").mkdir(parents=True)
     (tmp_path / "reports" / "engines" / "20261202-0800" / "summary.md").write_text("# Experiment engines\n\n| a | b |\n|---|---|\n| 1 | 2 |\n")
     (tmp_path / "review").mkdir()
@@ -52,7 +53,7 @@ def _post(url, body, header=True):
 def test_pages_state_and_results(ui):
     base, _ = ui
     assert "UltraSinger workbench" in _get(base + "/")[1]
-    for js in ("main", "api", "state", "overrides", "pipeline", "configuration", "stage", "runs", "sheet", "measure"):
+    for js in ("main", "api", "state", "overrides", "pipeline", "configuration", "stage", "runs", "sheet", "measure", "songs"):
         assert _get(base + f"/static/{js}.js")[0] == 200
     st = json.loads(_get(base + "/api/state")[1])
     assert st["active"] is None and st["runs"][0]["path"] == "runs/20261202-0802-tune.log"
@@ -244,3 +245,29 @@ def test_lines_of_a_step_are_served_from_the_store(ui):
         with pytest.raises(urllib.error.HTTPError) as e:
             _get(base + "/api/lines?" + bad)
         assert e.value.code == 400
+
+
+def test_songs_labels_pool_and_picked_runs(ui, tmp_path, monkeypatch):
+    from evaluation import labels
+    from evaluation import songs as S
+    from evaluation.songs import Catalog, Song
+    base, bench = ui
+    bench.plan["songs"] = {**bench.plan["songs"], "catalog": str(tmp_path / "catalog.yaml"), "labels": str(tmp_path / "labels.yaml")}
+    cat = Catalog(tuple((Song(f"A{i} - S", f"/x/{i}.txt", "E1", "English"), "E1") for i in range(20)), (), frozenset({"A1 - S"}), (), "/pool")
+    monkeypatch.setattr(S, "catalog", lambda path: cat)
+    code, page = _get(base + "/api/songs")
+    t = json.loads(page)
+    assert code == 200 and t["pool"] == "/pool" and sum(t["counts"].values()) == 20 and t["burned"] == 1
+    train = [r["name"] for r in t["songs"] if r["split"] == "train"]
+    assert _post(base + "/api/songs/label", {"names": train[:1], "label": "hard"})[0] == 200
+    assert labels.load(str(tmp_path / "labels.yaml"))["songs"][train[0]]["by"] == "hand"
+    assert _post(base + "/api/songs/label", {"names": train[:1], "label": "nope"})[0] == 400
+    assert _post(base + "/api/songs/unburn", {})[1] == {"unburned": 1}
+    assert _post(base + "/api/songs/pool", {"path": str(tmp_path / "nope")})[0] == 400
+    bench._train = None
+    started = []
+    monkeypatch.setattr("evaluation.jobs.start", lambda results, argv, exclusive: started.append(argv) or {"pid": 1, "command": argv, "log": str(tmp_path / "x.log")})
+    exp = next(n for n, x in bench.plan["experiments"].items() if x.get("configs"))
+    assert _post(base + "/api/start", {"cmd": "exp", "name": exp, "pick": train[1:3], "steps": True})[0] == 200
+    assert started[-1][-4:] == ["--pick", train[1], "--pick", train[2]]
+    assert _post(base + "/api/start", {"cmd": "exp", "name": exp, "pick": [train[0]]})[0] == 400        # hard now: not train

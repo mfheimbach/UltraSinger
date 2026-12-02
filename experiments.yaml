@@ -1,7 +1,8 @@
 # Experiments: how we measure and what we ask. The pipeline itself (values, steps) is config.yaml.
 config: config.yaml
-songs:                    # chosen automatically: seeded split by artist group, stratified by edition
-  catalog: data/catalog.yaml    # local, not in git (template: data/catalog.example.yaml)
+songs:                    # labelled automatically (seeded split by artist group, stratified by edition), then kept
+  catalog: data/catalog.yaml    # local, not in git (template: data/catalog.example.yaml): the pool folder and what we know
+  labels: data/labels.yaml      # local, not in git: every song's set (us songs, the workbench's Songs); new songs get labels
   seed: 20261130
   split: {train: 0.6, holdout: 0.2, test: 0.2}
   protected: [holdout, test]   # decisions only (tuning's holdout score, final test): experiments refuse them

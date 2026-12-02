@@ -18,6 +18,10 @@ The pipeline view is Pipeline.layout() of the configuration with a list of overr
     POST /api/tuning/group   {name, spaces, trials, patience}: a tuning group's own ranges and stops
     POST /api/pipeline       {overrides}: the step list with valid positions, engines, problems
     POST /api/steps          {overrides}: that configuration's step values against the chart (us exp --steps)
+    GET  /api/songs          every song's label (evaluation.labels), the pool folder, counts
+    POST /api/songs/label    {names, label, note?}: labels by hand
+    POST /api/songs/unburn   {}: unburn every song (the objective changed)
+    POST /api/songs/pool     {path}: point the catalog at another song folder
     GET  /api/lines          ?o=<overrides json>&pos=<position>&step=<step>: the lines page of a measured step
     GET  /api/notes          every module's notes {stage: markdown} (docs/modules/<stage>.md)
     POST /api/notes          {stage, text}: write a module's notes (empty text: remove them)
@@ -237,6 +241,42 @@ class Workbench:
             raise BadRequest("overrides: a list of strings")
         return summary(self.plan, overrides)
 
+    # --- songs: labels and the pool (evaluation.labels)
+    def songs(self) -> dict:
+        from evaluation import labels
+        try:
+            return labels.table(self.plan)
+        except (OSError, ValueError) as e:
+            return {"error": str(e), "pool": None, "songs": [], "counts": {}, "catalog": self.plan["songs"]["catalog"]}
+
+    def songs_label(self, body: dict) -> dict:
+        from evaluation import labels
+        names, label = body.get("names"), body.get("label")
+        if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
+            raise BadRequest("names: a list of song names")
+        note = body.get("note")
+        try:
+            labels.set_label(self.plan, names, str(label), None if note is None else str(note))
+        except ValueError as e:
+            raise BadRequest(str(e)) from None
+        with self._lock:
+            self._train = None
+        return {"ok": True}
+
+    def songs_unburn(self) -> dict:
+        from evaluation import labels
+        return {"unburned": labels.unburn(self.plan)}
+
+    def songs_pool(self, body: dict) -> dict:
+        from evaluation import labels
+        try:
+            folder = labels.set_pool(self.plan, str(body.get("path") or ""))
+        except ValueError as e:
+            raise BadRequest(str(e)) from None
+        with self._lock:
+            self._train = None
+        return {"pool": folder}
+
     def lines(self, overrides_json: str, position: str, step: str) -> str:
         """The lines page (evaluation.lines) of a step of a measured configuration, from the stored views."""
         from evaluation import lines
@@ -300,6 +340,12 @@ class Workbench:
             known = (self.plan["experiments"][name].get("configs") or {})
             if not isinstance(only, list) or any(c not in known for c in only):
                 raise BadRequest(f"experiment {name}: configurations are {sorted(known)}")
+            pick = req.get("pick") or []
+            if pick:
+                train = set(self.train())
+                if not isinstance(pick, list) or len(pick) > 500 or any(n not in train for n in pick):
+                    raise BadRequest("pick: train songs only (holdout and test are for decisions)")
+                size = [x for n in pick for x in ("--pick", n)]
             return ["exp", name, *(["--configs", ",".join(only)] if only else []), *(["--steps"] if req.get("steps") else []),
                     *size], True
         if cmd == "tune":
@@ -400,6 +446,8 @@ def handler(bench: Workbench):
                     return self._json(bench.plan_text())
                 if u.path == "/api/notes":
                     return self._json(bench.notes())
+                if u.path == "/api/songs":
+                    return self._json(bench.songs())
                 if u.path == "/api/lines":
                     return self._send(200, bench.lines(q.get("o", "[]"), q.get("pos", ""), q.get("step", "")).encode(),
                                       "text/html; charset=utf-8")
@@ -432,6 +480,12 @@ def handler(bench: Workbench):
                     return self._json(bench.plan_add(body))
                 if self.path == "/api/tuning/group":
                     return self._json(bench.set_group(body))
+                if self.path == "/api/songs/label":
+                    return self._json(bench.songs_label(body))
+                if self.path == "/api/songs/unburn":
+                    return self._json(bench.songs_unburn())
+                if self.path == "/api/songs/pool":
+                    return self._json(bench.songs_pool(body))
                 if self.path == "/api/notes":
                     return self._json(bench.save_notes(str(body.get("stage") or ""), str(body.get("text") or "")))
                 if self.path == "/api/steps":

@@ -37,6 +37,15 @@ def fewer_songs(plan: dict, n: int, experiment: str | None = None) -> None:
     t["probe_songs"] = min(int(t["probe_songs"]), n)
 
 
+def pick_songs(plan: dict, names: list[str], experiment: str | None = None) -> None:
+    """The same run on these train songs (picked in the workbench): like fewer songs, never adoptable."""
+    plan["songs_override"] = len(names)
+    if experiment and experiment in plan["experiments"]:
+        sel = plan["experiments"][experiment]["songs"]
+        sel.pop("n", None)
+        sel["names"] = list(names)
+
+
 def load(path: str = ROOT, config_path: str | None = None) -> dict:
     with open(path, encoding="utf-8") as f:
         plan = yaml.safe_load(f)
@@ -48,8 +57,9 @@ def load(path: str = ROOT, config_path: str | None = None) -> dict:
     plan["config"] = config.load(cpath)
     plan["config_path"] = cpath
     plan["plan_path"] = os.path.abspath(path)
-    for key in ("catalog",):
-        plan["songs"][key] = os.path.join(here, plan["songs"][key])
+    for key in ("catalog", "labels"):
+        if plan["songs"].get(key):
+            plan["songs"][key] = os.path.join(here, os.path.expanduser(plan["songs"][key]))
     for key in ("results", "work"):
         plan["evaluation"][key] = os.path.join(here, plan["evaluation"][key])
     from evaluation import metrics

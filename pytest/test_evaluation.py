@@ -123,9 +123,11 @@ def test_burned_songs_can_be_left_out_of_a_selection(monkeypatch, tmp_path):
     import evaluation.songs as S
     burned = {f"Artist{i} - Song0" for i in range(0, 40, 2)}
     monkeypatch.setattr(S, "catalog", lambda path: _cat(burned=burned))
-    plan = {"songs": {"catalog": "x", "seed": 3, "split": {"train": 0.6, "holdout": 0.2, "test": 0.2}, "protected": []}}
+    plan = {"songs": {"catalog": "x", "labels": str(tmp_path / "labels.yaml"), "seed": 3,
+                      "split": {"train": 0.6, "holdout": 0.2, "test": 0.2}, "protected": []}}
     hold = S.songs(plan, {"split": "holdout", "burned": "exclude"})
     assert hold and not any(s.name in burned for s in hold)
+    assert len(S.songs(plan, {"split": "holdout"})) > len(hold)               # the catalog's burned list seeded the labels
 
 
 

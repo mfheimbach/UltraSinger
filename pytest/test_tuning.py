@@ -59,7 +59,7 @@ def test_adopt_writes_values_and_history(tmp_path):
                                                  "holdout_songs": ["Z - New"]}}), encoding="utf-8")
     catalog = tmp_path / "catalog.yaml"
     catalog.write_text("# names only\npool: x\nburned:\n- A - Old\n", encoding="utf-8")
-    plan = {**PLAN, "config_path": str(cfg), "songs": {**PLAN["songs"], "catalog": str(catalog)}}
+    plan = {**PLAN, "config_path": str(cfg), "songs": {**PLAN["songs"], "catalog": str(catalog), "labels": str(tmp_path / "labels.yaml")}}
     tuning.adopt(plan, str(cand), "test")
     new = config.load(str(cfg))
     assert config._entry(new["stages"]["notes.calibrate"]["params"]["offset"])["value"] == -0.05
@@ -74,7 +74,9 @@ def test_adopt_writes_values_and_history(tmp_path):
     tuning.adopt(plan, str(cand), "again")                                         # layout is stable:
     added = set(cfg.read_text(encoding="utf-8").splitlines()) - set(first.splitlines())
     assert added == {"    change: again"}                                          # only the new entry differs
-    assert catalog.read_text(encoding="utf-8") == "# names only\npool: x\nburned:\n- A - Old\n- Z - New\n"  # decided on: burned
+    assert catalog.read_text(encoding="utf-8") == "# names only\npool: x\nburned:\n- A - Old\n"     # the catalog stays as it is
+    from evaluation import labels
+    assert set(labels.load(str(tmp_path / "labels.yaml"))["burned"]) == {"Z - New"}             # decided on: burned
 
 
 def test_holdout_and_test_are_for_decisions_only():

@@ -5,9 +5,11 @@
 #           an UltraStar .txt and its audio; relative paths are relative to the repository root
 # exclude:  songs never evaluated (reason as the value)
 # hard:     songs kept apart as the 'hard' set (live, crowd, rap, ...), never in train/holdout/test
-# burned:   songs a decision was made on (tuning fitted on them, or an adoption was scored on them):
-#           never put in the test split, left out of holdout scores with `burned: exclude`;
-#           `us adopt` adds the holdout songs it was decided on
+# burned:   songs a decision was made on, read once when the labels are first made
+#
+# Every song's set then lives in data/labels.yaml (us songs, the workbench's Songs): assigned once by
+# the seeded split, kept afterwards; new songs in the pool get labels; exclude/hard above apply to songs
+# seen for the first time; burned songs (us adopt) are kept there too and can be unburned.
 pool: /path/to/songs
 exclude:
   Example Artist - Duplicate Cut: duplicate

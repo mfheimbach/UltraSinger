@@ -7,6 +7,7 @@ import {reloadPlan} from "./main.js";
 import {baseOverrides, sameSet, savedAs} from "./overrides.js";
 import {render} from "./pipeline.js";
 import {openLines, openStepReport} from "./sheet.js";
+import {openSongs} from "./songs.js";
 import {S, ui} from "./state.js";
 
 export const LABEL = {word_acc: "word accuracy", lyrics_acc: "lyrics accuracy", syllable_start_score: "start timing",
@@ -37,7 +38,10 @@ export function renderCTA() {
   const el = $("#cta"); if (!el || !ui.layout) return;
   const st = ui.steps, n = st && st.songs.length;
   const [e] = experimentFor(), x = S.plan.experiments[e] || {};
-  const sizes = [...S.plan.songs_choices.map(v => [String(v), `${v} songs`]), ["", `all ${x.songs ? x.songs.n : ""} songs`]];
+  const pick = ui.pick ? ui.pick.size : 0;
+  if (ui.size === "pick" && !pick) ui.size = 3;
+  const sizes = [...(pick ? [["pick", `${pick} picked song${pick > 1 ? "s" : ""}`]] : []),
+                 ...S.plan.songs_choices.map(v => [String(v), `${v} songs`]), ["", `all ${x.songs ? x.songs.n : ""} songs`], ["choose", "choose songs…"]];
   const status = busy() ? `<span class="status run">A run is going: see the bar at the bottom</span>`
     : n ? `<span class="status ok">Measured on ${n} song${n > 1 ? "s" : ""}, ${esc(ago(st.measured))}</span>`
     : `<span class="status todo">Not measured yet</span>`;
@@ -45,15 +49,24 @@ export function renderCTA() {
   el.innerHTML = `${status}
     <span class="measure"><button class="go" id="measure-go" ${why ? `disabled title="${esc(why)}"` : ""}>${n ? "Measure again" : "Measure"}</button><select id="measure-size" aria-label="songs">${
       sizes.map(([v, t]) => `<option value="${esc(v)}"${String(ui.size) === v ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></span>`;
-  $("#measure-size").onchange = ev => { ui.size = ev.target.value; };
+  $("#measure-size").onchange = ev => {
+    if (ev.target.value === "choose") { ev.target.value = String(ui.size); return openSongs(); }
+    ui.size = ev.target.value;
+  };
   $("#measure-go").onclick = () => measure();
 }
 
 // measure this configuration: saved -> run it (with its reference); changed -> name it, save it, run it
+export const sizeLabel = () => ui.size === "pick" && ui.pick && ui.pick.size ? `the ${ui.pick.size} picked songs` : `${ui.size || "all"} songs`;
+export function runBody(exp, name) {                   // picked songs (Songs) or a number of them
+  const body = {cmd: "exp", name: exp, configs: [name], steps: true};
+  if (ui.size === "pick" && ui.pick && ui.pick.size) body.pick = [...ui.pick]; else body.songs = ui.size;
+  return body;
+}
 export async function measure() {
   const [exp, name] = experimentFor();
   if (!exp) return toast("No experiment with a reference in the plan (experiments.yaml)");
-  if (name) return start({cmd: "exp", name: exp, configs: [name], songs: ui.size, steps: true});
+  if (name) return start(runBody(exp, name));
   askName(exp);
 }
 function askName(exp) {
@@ -75,7 +88,7 @@ function askName(exp) {
       await reloadPlan(); ui.base = `${ex}/${nm}`; ui.exp = ex;
     } catch (err) { return toast(err.message); }
     pop.hidden = true; render();
-    start({cmd: "exp", name: ex, configs: [nm], songs: ui.size, steps: true});
+    start(runBody(ex, nm));
   };
   $("#pop-go").onclick = go;
   input.onkeydown = ev => { if (ev.key === "Enter") go(); if (ev.key === "Escape") pop.hidden = true; };
@@ -93,7 +106,7 @@ export function renderScoreboard() {
     el.innerHTML = `<div class="empty"><div><b>How good is each step?</b> Measure this configuration and every step shows what it does to the
       result, against the original charts${kinds.length ? `: ${kinds.map(k => esc(KIND[k] || k)).join(", ")}` : ""}.
       ${rfin && rfin.metrics.note_score ? `<br>The reference scores <b>${fmtv("note_score", rfin.metrics.note_score.mean)}</b> (chart note score, ${ref.songs.length} songs): measuring this one compares the two step by step.` : ""}</div>
-      <button class="go" id="sb-measure" ${ui.layout.problems.length || busy() ? "disabled" : ""}>Measure on ${esc(ui.size || "all")} songs</button></div>`;
+      <button class="go" id="sb-measure" ${ui.layout.problems.length || busy() ? "disabled" : ""}>Measure on ${esc(sizeLabel())}</button></div>`;
     $("#sb-measure").onclick = () => measure();
     return;
   }
