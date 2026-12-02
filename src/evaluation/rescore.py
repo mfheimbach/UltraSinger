@@ -89,7 +89,7 @@ def compare(long: pd.DataFrame, objective: dict, reference: str | None, boot: in
                 mark = " *" if lo > 0 or hi < 0 else ""
                 cells.append(f"{d.mean():+.4f} [{lo:+.4f}, {hi:+.4f}]{mark}")
             lines.append(f"| {lb} | " + " | ".join(cells) + " |")
-        lines.append("\n\\* the interval excludes 0")
+        lines.append("\nMarked with *: the interval excludes 0.")
     def diffs(v):                       # per song and configuration: the difference to the reference
         y = tabs[v].pivot_table(index="song", columns="label", values="objective")
         return pd.concat({lb: y[lb] - y[reference] for lb in y if lb != reference}) if reference in y else None

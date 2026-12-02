@@ -88,10 +88,11 @@ def _can_inhibit() -> bool:
         return False
 
 
-def detach(results: str, argv: list[str]) -> int:
-    """Start `us <argv>` (without --detach) in the background; print where it logs."""
+def start(results: str, argv: list[str], exclusive: bool = True) -> dict:
+    """Start `us <argv>` in the background (its own session, logging to results/runs/); returns its pid
+    and log. exclusive: refuse while another run holds the lock (runs that take it: exp, tune, check)."""
     held = active(results)
-    if held:
+    if held and exclusive:
         raise SystemExit(f"another run is active (pid {held['pid']}): us {' '.join(held['command'])}")
     args = [a for a in argv if a != "--detach"]
     log = new_log(results, args)
@@ -105,9 +106,32 @@ def detach(results: str, argv: list[str]) -> int:
     with open(log, "w", encoding="utf-8") as out:
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                                 start_new_session=True, env=env, cwd=os.getcwd())
-    print(f"started in the background (pid {proc.pid}): us {' '.join(args)}\n"
-          f"log: {log}\nwatch it: us follow (returns when the run ends)\nto resume after a stop, run the same command again")
+    return {"pid": proc.pid, "log": log, "command": args}
+
+
+def detach(results: str, argv: list[str]) -> int:
+    """Start `us <argv>` (without --detach) in the background; print where it logs."""
+    run = start(results, argv)
+    print(f"started in the background (pid {run['pid']}): us {' '.join(run['command'])}\n"
+          f"log: {run['log']}\nwatch it: us follow (returns when the run ends)\nto resume after a stop, run the same command again")
     return 0
+
+
+def stop(results: str, now: bool = False) -> dict | None:
+    """Stop the active run. Default: it finishes the songs it is computing, starts no new ones, saves
+    what it has and ends (SIGTERM to the run). now: kill it and its workers at once (SIGKILL to its
+    process group); a rerun resumes from the store either way."""
+    import signal
+    held = active(results)
+    if not held:
+        return None
+    pid = int(held["pid"])
+    with contextlib.suppress(OSError, ProcessLookupError):
+        if now:
+            os.killpg(os.getpgid(pid), signal.SIGKILL)
+        else:
+            os.kill(pid, signal.SIGTERM)
+    return held
 
 
 def latest_log(results: str) -> str | None:

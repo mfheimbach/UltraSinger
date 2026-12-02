@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UltraSinger workbench</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>UltraSinger workbench</h1>
+    <nav role="tablist">
+      <button role="tab" data-tab="runs" aria-selected="true">Runs</button>
+      <button role="tab" data-tab="results" aria-selected="false">Results</button>
+      <button role="tab" data-tab="metrics" aria-selected="false">Metrics</button>
+    </nav>
+    <span id="status" class="muted"></span>
+  </header>
+
+  <section id="tab-runs" class="tab">
+    <div class="card" id="active">
+      <h2>Active run</h2>
+      <div id="active-body" class="muted">No run active.</div>
+    </div>
+
+    <div class="grid">
+      <form class="card" id="form-exp">
+        <h2>Experiment</h2>
+        <label>Experiment <select name="name"></select></label>
+        <label>Songs <select name="songs" class="sizes"></select></label>
+        <p class="hint" data-hint="exp"></p>
+        <button type="submit">Start</button>
+      </form>
+      <form class="card" id="form-tune">
+        <h2>Tuning</h2>
+        <div class="checks" id="groups"></div>
+        <label>Songs <select name="songs" class="sizes"></select></label>
+        <p class="hint">Groups marked “with …” run in that configuration (an engine swapped in).</p>
+        <button type="submit">Start</button>
+      </form>
+      <form class="card" id="form-rescore">
+        <h2>Rescore</h2>
+        <label>Experiment <select name="name"></select></label>
+        <div class="checks" id="variants"></div>
+        <p class="hint">Stored charts only, no GPU; runs beside a tuning run. No variant ticked: all of them.</p>
+        <button type="submit">Start</button>
+      </form>
+      <form class="card" id="form-review">
+        <h2>Review</h2>
+        <input type="search" id="song-filter" placeholder="filter train songs">
+        <div class="checks songs" id="songs"></div>
+        <p class="hint">None ticked: 3 train songs in different languages.</p>
+        <button type="submit">Start</button>
+      </form>
+    </div>
+    <p class="hint">After a change, run small (3–5 songs), then medium (15), then the plan's size.</p>
+
+    <div class="card">
+      <h2>Recent runs</h2>
+      <ul id="runs" class="list"></ul>
+    </div>
+  </section>
+
+  <section id="tab-results" class="tab" hidden>
+    <div class="split">
+      <div class="card list-pane">
+        <div class="filters" id="kinds"></div>
+        <ul id="results" class="list"></ul>
+      </div>
+      <div class="card view-pane" id="viewer"><p class="muted">Pick a result.</p></div>
+    </div>
+  </section>
+
+  <section id="tab-metrics" class="tab" hidden>
+    <div class="grid two">
+      <div class="card"><h2>Objective and metric parameters</h2><div id="metric-params"></div></div>
+      <div class="card"><h2>Metric variants</h2><div id="metric-variants"></div>
+        <p class="hint">Declared in experiments.yaml (<code>metric_variants:</code>); start a rescore on the Runs tab.</p></div>
+    </div>
+    <div class="card"><h2>Rescore reports</h2><ul id="rescores" class="list"></ul></div>
+  </section>
+  <div id="toast" role="status"></div>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

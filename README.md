@@ -57,6 +57,10 @@ us exp noise                     # noise of the random stages (seed replicates)
 us tune --list                   # groups; * = stage code changed since the last tuning
 us tune --groups "note timing"   # nothing is tuned by default
 us adopt results/tuning/<time>/candidate.yaml --note "why"   # into config.yaml, with a history entry
+us exp engines --songs 3         # any run on fewer songs first: small, then medium, then the full size
+us review                        # where the note score is lost, line by line (HTML, train songs)
+us rescore engines               # stored charts under other metric parameters (metric_variants)
+us ui --open                     # the workbench in the browser: start and watch runs, results, metrics
 ```
 
 Tuning searches each named group on one fixed subset of the train songs, keeps a change only if it

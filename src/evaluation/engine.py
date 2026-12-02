@@ -151,18 +151,23 @@ class Engine:
         try:
             with ThreadPoolExecutor(n) as ex, prog.heartbeat("run", None, overall, first=300, every=300, force=True):
                 futs = {ex.submit(locked, j): j for j in ordered}
-                for fut in as_completed(futs):
-                    res = fut.result()
-                    results.append(res)
-                    done += 1
-                    bars.song_done(res.status == "failed")
-                    left = (time.time() - t0) / done * (len(jobs) - done)
-                    if res.error:
-                        log.error(f"{res.job.label} | {res.job.song.name} failed: {error_summary(res.error)}\n"
-                                  f"{res.error.strip()}")
-                    else:
-                        log.info(f"[{done}/{len(jobs)}] {res.status} {res.job.label} | {res.job.song.name} "
-                                 f"({res.seconds:.0f} s; ~{prog.fmt(left)} left)")
+                try:
+                    for fut in as_completed(futs):
+                        res = fut.result()
+                        results.append(res)
+                        done += 1
+                        bars.song_done(res.status == "failed")
+                        left = (time.time() - t0) / done * (len(jobs) - done)
+                        if res.error:
+                            log.error(f"{res.job.label} | {res.job.song.name} failed: {error_summary(res.error)}\n"
+                                      f"{res.error.strip()}")
+                        else:
+                            log.info(f"[{done}/{len(jobs)}] {res.status} {res.job.label} | {res.job.song.name} "
+                                     f"({res.seconds:.0f} s; ~{prog.fmt(left)} left)")
+                except BaseException:           # stopped (Ctrl-C, us ui stop): the queued jobs never start
+                    for f in futs:
+                        f.cancel()
+                    raise
         finally:
             self.store.flush()
         order = {id(j): i for i, j in enumerate(jobs)}

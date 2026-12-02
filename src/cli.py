@@ -12,6 +12,7 @@
   us check [--values] [--soak 12]        tests, configuration, every search value once, a soak run
   us review [--songs "A - B,C - D"]      where the note score is lost, line by line (HTML; train songs)
   us rescore engines [--variants a,b]    an experiment's stored charts under other metric parameters
+  us ui [--open]                         the workbench in the browser: start and watch runs, results, metrics
   us exp|tune ... --songs 5              the same run on 5 songs: small, then medium, then the full size
   us exp|tune|check ... --detach         run in the background (one run at a time; rerun = resume)
   us follow                              watch the background run; returns when it has finished
@@ -106,6 +107,10 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--plan", default=PLAN)
         p.add_argument("--config", help="another configuration than the plan's (e.g. a candidate)")
         p.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    w = sub.add_parser("ui", help="the local workbench in the browser (runs, results, metrics)")
+    w.add_argument("--port", type=int, default=8765)
+    w.add_argument("--open", action="store_true", help="open it in the browser")
+    w.add_argument("--plan", default=PLAN)
     rs = sub.add_parser("rescore", help="an experiment's stored charts under other metric parameters")
     rs.add_argument("name")
     rs.add_argument("--variants", default="", help="comma-separated metric_variants (default: all)")
@@ -263,6 +268,11 @@ def _long_run(a, plan, argv) -> int:
     log_path = os.environ.get(jobs.RUN_LOG_ENV) or jobs.new_log(results, argv)
     os.environ[jobs.RUN_LOG_ENV] = log_path
     live = not detached and not getattr(a, "debug", False) and plog._state["console"].isatty()
+    import signal
+
+    def stopped(*_):                  # us ui "stop": end like Ctrl-C (running songs finish, the store is saved)
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stopped)
     if live:
         plog.console(f"log: {log_path}")
     try:
@@ -270,6 +280,9 @@ def _long_run(a, plan, argv) -> int:
                 bars.session(bars.status_path(log_path), plog._state["console"] if live else None):
             try:
                 rc = _evaluation(a, plan)
+            except KeyboardInterrupt:
+                logging.getLogger("ultrasinger").warning(f"us {' '.join(argv)} stopped: rerun the same command to resume")
+                rc = 130
             except Exception:  # noqa: BLE001  (into the log, with its traceback; the screen gets one line)
                 logging.getLogger("ultrasinger").exception(f"us {' '.join(argv)} failed")
                 rc = 1
@@ -318,6 +331,16 @@ def _evaluation(a, plan) -> int:
     elif a.cmd == "check":
         from evaluation import checks
         return checks.run(plan, a.soak, device(a.device), a.values)
+    elif a.cmd == "ui":
+        from ui.server import serve
+        httpd = serve(plan, a.port, a.open)
+        print(f"workbench: http://127.0.0.1:{httpd.server_port}/  (Ctrl-C ends it; runs it started keep going)")
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            httpd.server_close()
     elif a.cmd == "rescore":
         from evaluation import rescore
         names = [x.strip() for x in a.variants.split(",") if x.strip()] or None
