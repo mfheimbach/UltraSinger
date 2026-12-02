@@ -20,13 +20,15 @@ DEFAULT_WEIGHTS = {"start": 1.0, "end": 1.0, "pitch": 1.0, "text": 1.0}
 
 
 def note_pairing(gt: Song, pred: Song, pair_window: float = 1.0, start_cap: float = 1.0, end_cap: float = 1.0,
-                 pitch_cap: float = 6.0, weights: dict | None = None) -> dict | None:
+                 pitch_cap: float = 6.0, weights: dict | None = None, weighting: str = "notes") -> dict | None:
     """The pairing behind note_score: chart notes x our notes. Pair similarity = 1 - weighted mean of
     the aspect costs (start, end, pitch, text; each min(error / cap, 1)); pairs are one-to-one and
     maximise total similarity (starts within pair_window). Unpitched notes (freestyle, rap) meet
     unpitched at no pitch cost and pitched at full cost; text is skipped for languages whose charts are
-    romanized. Returns the paired indices (rows: chart, cols: ours), the n x m aspect costs, weights,
-    similarities and signed errors; None when either chart has no notes."""
+    romanized. weighting: what a note counts: "notes" (each note 1) or "duration" (its length in seconds,
+    closer to the game's per-beat score); a pair counts its two notes' weights. Returns the paired indices
+    (rows: chart, cols: ours), the n x m aspect costs, aspect weights, note weights (wg, wp), similarities
+    and signed errors; None when either chart has no notes."""
     import Levenshtein
     from scipy.optimize import linear_sum_assignment
     g, p = gt.notes, pred.notes
@@ -59,15 +61,24 @@ def note_pairing(gt: Song, pred: Song, pair_window: float = 1.0, start_cap: floa
     w = {k: float(v) for k, v in weights.items() if k != "text" or text_on}
     sim = 1.0 - sum(w[k] * cost[k] for k in w) / sum(w.values())
     sim = np.where(near, sim, 0.0)
-    rows, cols = linear_sum_assignment(-sim)
+    if weighting == "notes":
+        wg, wp = np.ones(n), np.ones(m)
+    elif weighting == "duration":
+        wg, wp = np.maximum(ge - gs, 1e-3), np.maximum(pe - ps, 1e-3)
+    else:
+        raise ValueError(f"note_score.weighting: notes | duration, not {weighting!r}")
+    pair_w = wg[:, None] + wp[None, :]
+    rows, cols = linear_sum_assignment(-(sim * pair_w))
     keep = sim[rows, cols] > 0
     return {"n": n, "m": m, "rows": rows[keep], "cols": cols[keep], "cost": cost, "weights": w, "sim": sim,
+            "wg": wg, "wp": wp, "pair_w": pair_w, "total_w": float(wg.sum() + wp.sum()),
             "ds": ds, "de": de, "dp": dp, "both": both, "pitched": pitched, "p_pitched": p_pitched,
             "use_text": text_on, "text_cost": text_cost}
 
 
 def note_score(gt: Song, pred: Song, **params) -> dict:
-    """Soft note F1 over note_pairing: score = 2 x total pair similarity / (chart notes + our notes).
+    """Soft note F1 over note_pairing: score = sum over pairs of similarity x the pair's two note weights /
+    all note weights (weighting notes: 2 x total pair similarity / (chart notes + our notes)).
     Also per aspect the same score with only that aspect, signed mean errors of the pairs (biases),
     missing / extra counts and pitched-unpitched pairs."""
     pr = note_pairing(gt, pred, **params)
@@ -77,10 +88,11 @@ def note_score(gt: Song, pred: Song, **params) -> dict:
     ds, de, dp, both, pitched, p_pitched = pr["ds"], pr["de"], pr["dp"], pr["both"], pr["pitched"], pr["p_pitched"]
     use_text, text_cost = pr["use_text"], pr["text_cost"]
     k = len(rows)
-    out = {"note_score": float(2 * sim[rows, cols].sum() / (n + m)),
+    pw, total = pr["pair_w"][rows, cols], pr["total_w"]
+    out = {"note_score": float((sim[rows, cols] * pw).sum() / total),
            "note_pairs": k, "note_missing": n - k, "note_extra": m - k}
     for a in w:
-        out[f"note_score_{a}"] = float(2 * (1.0 - cost[a][rows, cols]).sum() / (n + m))
+        out[f"note_score_{a}"] = float(((1.0 - cost[a][rows, cols]) * pw).sum() / total)
     if k:
         out["start_bias_ms"] = float(ds[rows, cols].mean() * 1000)
         out["end_bias_ms"] = float(de[rows, cols].mean() * 1000)
@@ -97,6 +109,6 @@ def note_score(gt: Song, pred: Song, **params) -> dict:
 
 
 @family("note_score", order=7, pair_window=1.0, start_cap=1.0, end_cap=1.0, pitch_cap=6.0,
-        weights=dict(DEFAULT_WEIGHTS))
+        weights=dict(DEFAULT_WEIGHTS), weighting="notes")
 def score(gt: Song, pred: Song, **p) -> dict:
     return note_score(gt, pred, **p)

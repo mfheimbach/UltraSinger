@@ -184,3 +184,30 @@ def test_a_metric_variant_changes_the_score_without_touching_code():
     base = metrics.evaluate(GT, pred)["note_score"]
     no_text = metrics.evaluate(GT, pred, {"note_score": {"weights": {"text": 0.0}}})["note_score"]
     assert base < no_text == 1.0
+
+
+def test_duration_weighting_counts_long_notes_more():
+    from evaluation import metrics
+    longest = max(range(len(GT.notes)), key=lambda i: GT.notes[i].end - GT.notes[i].start)
+    shortest = min(range(len(GT.notes)), key=lambda i: GT.notes[i].end - GT.notes[i].start)
+
+    def without(i, weighting):
+        pred = copy.deepcopy(GT)
+        del pred.notes[i]
+        return metrics.evaluate(GT, pred, {"note_score": {"weighting": weighting}})["note_score"]
+    assert metrics.evaluate(GT, GT, {"note_score": {"weighting": "duration"}})["note_score"] == 1.0
+    assert without(longest, "notes") == without(shortest, "notes")
+    assert without(longest, "duration") < without(shortest, "duration") < 1.0
+
+
+def test_review_terms_add_up_under_duration_weighting():
+    from evaluation import metrics, review
+    pred = copy.deepcopy(GT)
+    for n in pred.notes[::3]:
+        n.start += 0.12
+        n.pitch += 2
+    del pred.notes[5]
+    p = {"weighting": "duration", "pair_window": 1.0, "start_cap": 1.0, "end_cap": 1.0, "pitch_cap": 6.0,
+         "weights": {"start": 1.0, "end": 1.0, "pitch": 1.0, "text": 1.0}}
+    tr = review.terms(GT, pred, p)
+    assert abs(tr["score"] - metrics.evaluate(GT, pred, {"note_score": p})["note_score"]) < 1e-12

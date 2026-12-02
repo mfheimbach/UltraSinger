@@ -11,6 +11,7 @@
   us adopt results/tuning/<time>/candidate.yaml   write a tuning result into config.yaml
   us check [--values] [--soak 12]        tests, configuration, every search value once, a soak run
   us review [--songs "A - B,C - D"]      where the note score is lost, line by line (HTML; train songs)
+  us rescore engines [--variants a,b]    an experiment's stored charts under other metric parameters
   us exp|tune|check ... --detach         run in the background (one run at a time; rerun = resume)
   us follow                              watch the background run; returns when it has finished
   us cache --older-than-hours 48 [--delete]      clean the evaluation stage cache
@@ -102,6 +103,13 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--plan", default=PLAN)
         p.add_argument("--config", help="another configuration than the plan's (e.g. a candidate)")
         p.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    rs = sub.add_parser("rescore", help="an experiment's stored charts under other metric parameters")
+    rs.add_argument("name")
+    rs.add_argument("--variants", default="", help="comma-separated metric_variants (default: all)")
+    rs.add_argument("--plan", default=PLAN)
+    rs.add_argument("--config", help="another configuration than the plan's (e.g. a candidate)")
+    rs.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"],
+                    help="the device the charts were made on (part of their key)")
     v = sub.add_parser("review", help="where the note score is lost, line by line, for a few train songs (HTML)")
     v.add_argument("--songs", default="", help="comma-separated train song names (default: 3 in different languages)")
     v.add_argument("--n", type=int, default=3, help="songs picked when --songs is not given")
@@ -305,6 +313,10 @@ def _evaluation(a, plan) -> int:
     elif a.cmd == "check":
         from evaluation import checks
         return checks.run(plan, a.soak, device(a.device), a.values)
+    elif a.cmd == "rescore":
+        from evaluation import rescore
+        names = [x.strip() for x in a.variants.split(",") if x.strip()] or None
+        rescore.run(plan, a.name, device(a.device), names)
     elif a.cmd == "review":
         from evaluation import review
         from pipeline import workers

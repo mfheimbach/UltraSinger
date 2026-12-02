@@ -43,7 +43,7 @@ def terms(gt: usdx.Song, pred: usdx.Song, params: dict | None = None) -> dict:
     if pr is None:
         raise ValueError("no notes to compare")
     n, m, w = pr["n"], pr["m"], pr["weights"]
-    total_w, denom = sum(w.values()), n + m
+    total_w, denom, wg, wp = sum(w.values()), pr["total_w"], pr["wg"], pr["wp"]
     partner = {int(r): int(c) for r, c in zip(pr["rows"], pr["cols"])}
     taken = set(partner.values())
     notes = []
@@ -52,17 +52,17 @@ def terms(gt: usdx.Song, pred: usdx.Song, params: dict | None = None) -> dict:
         loss = dict.fromkeys(TERMS, 0.0)
         info = {"i": i, "j": j, "note": gn, "loss": loss}
         if j is None:
-            loss["missing"] = 1.0 / denom
+            loss["missing"] = float(wg[i]) / denom
         else:
             for a in w:
-                loss[a] = 2.0 * w[a] * float(pr["cost"][a][i, j]) / total_w / denom
+                loss[a] = float(wg[i] + wp[j]) * w[a] * float(pr["cost"][a][i, j]) / total_w / denom
             info.update(ours=p[j], cost={a: float(pr["cost"][a][i, j]) for a in w},
                         ds=float(pr["ds"][i, j]), de=float(pr["de"][i, j]),
                         dp=float(pr["dp"][i, j]) if pr["both"][i, j] else None,
                         text_cost=float(pr["text_cost"][i, j]) if pr["use_text"] else None,
                         sim=float(pr["sim"][i, j]))
         notes.append(info)
-    extras = [{"j": j, "note": p[j], "loss": {**dict.fromkeys(TERMS, 0.0), "extra": 1.0 / denom}}
+    extras = [{"j": j, "note": p[j], "loss": {**dict.fromkeys(TERMS, 0.0), "extra": float(wp[j]) / denom}}
               for j in range(m) if j not in taken]
     lines = _lines(g)
     starts = [g[ix[0]].start for ix in lines]

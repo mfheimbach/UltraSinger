@@ -21,9 +21,16 @@ metrics:                  # parameters of the metric families (src/evaluation/me
     end_cap: 1.0          # s
     pitch_cap: 6.0        # semitones, octave-folded (6 = the furthest pitch class)
     weights: {start: 1.0, end: 1.0, pitch: 1.0, text: 1.0}
+    weighting: notes      # notes: each note counts 1 | duration: its length in seconds
   con: {onset_tol: 0.05, pitch_tol_cents: 50.0, offset_ratio: 0.2, offset_min: 0.05}   # COn/COnP/COnPOff
   timing: {tau: 0.1}      # s: start/end score, truncated quadratic
   lines: {tol: 0.5}       # s: line starts matched within
+metric_variants:          # us rescore <experiment>: the stored charts under other parameters (over `metrics:`)
+  no_text: {note_score: {weights: {text: 0.0}}}            # notes only: what text decides
+  by_duration: {note_score: {weighting: duration}}         # a note counts its length (closer to the game's per-beat score)
+  tight_timing: {note_score: {start_cap: 0.5, end_cap: 0.5}}   # timing fully lost at 0.5 s instead of 1 s
+  narrow_pairing: {note_score: {pair_window: 0.5}}         # notes pair only with starts within 0.5 s
+  pitch_heavy: {note_score: {weights: {pitch: 2.0}}}       # pitch counts as much as start and end together
 objective:                # per song: weighted sum (x floor + (1 - floor) x each `multiply` metric)
   sum: {note_score: 1.0}  # notes paired one-to-one, start/end/pitch/text costs linear up to a cap (evaluation.metrics)
 checks:

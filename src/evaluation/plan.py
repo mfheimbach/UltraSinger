@@ -32,4 +32,6 @@ def load(path: str = ROOT, config_path: str | None = None) -> dict:
         plan["evaluation"][key] = os.path.join(here, plan["evaluation"][key])
     from evaluation import metrics
     plan["metrics"] = metrics.resolve(plan.get("metrics"))     # defaults + overrides; unknown names refused
+    from evaluation.rescore import variants
+    variants(plan)                                             # metric variants: same check
     return plan

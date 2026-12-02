@@ -258,3 +258,29 @@ def test_review_terms_split_the_loss_exactly_and_the_page_renders():
     assert [len(x) for x in tr["lines"]] == [2, 2] and len(tr["line_extras"][1]) == 1
     html = review.page([review.song_section("A - B", gt, pred)], "test")
     assert html.startswith("<!DOCTYPE html>") and "missing" in html and "<svg" in html and "C5" not in html.split("<h2>")[0]
+
+
+def test_rescore_reads_stored_charts_under_each_metric_variant(tmp_path, monkeypatch):
+    from evaluation import engine as eng_mod, metrics, rescore
+    from evaluation import plan as plan_mod
+    from evaluation.songs import Song
+    chart = os.path.join(os.path.dirname(__file__), "fixtures", "golden_tail.txt")
+    plan = plan_mod.load()
+    plan["evaluation"] = {**plan["evaluation"], "results": str(tmp_path)}
+    plan["experiments"] = {"t": {"songs": {"split": "train", "n": 1}, "configs": {"a": [], "b": ["notes.merge.slides=true"]},
+                                 "reference": "a", "report": ["paired"]}}
+    plan["metric_variants"] = {"no_text": {"note_score": {"weights": {"text": 0.0}}}}
+    song = Song("Test - Song", chart)
+    monkeypatch.setattr("evaluation.songs.songs", lambda *a, **k: [song])
+    e = eng_mod.Engine(plan, "cpu")
+    with open(chart, encoding="utf-8") as f:
+        text = f.read()
+    for ov in ([], ["notes.merge.slides=true"]):                 # the reference itself as both charts
+        e.store.put(song.name, song.gt_sha(), e.key(e.pipeline(song, ov)), "x", "[]", "cpu", text, 1.0, "old", {})
+    e.store.flush()
+    path = rescore.run(plan, "t", "cpu", workers=1)
+    out = open(path, encoding="utf-8").read()
+    assert "| a | 1.0000 (1) | 1.0000 (1) |" in out and "no_text" in out and "never made" in out
+    again = rescore.run(plan, "t", "cpu", workers=1)           # second time: from the store
+    assert os.path.exists(again)
+    assert metrics.version(plan["metrics"]) != metrics.version(rescore.variants(plan)["no_text"])
