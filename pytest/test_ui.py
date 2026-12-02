@@ -99,7 +99,7 @@ def test_pipeline_view(ui):
     assert {g["status"] for g in steps["separate"]["gaps"][1:]} == {"no", "stuck"}   # nothing runs without stems
     groups = {g["family"]: g for g in out["groups"]}                             # families stick together
     assert groups["syllables"]["members"] == ["syllables.hyphenate", "syllables.silence_split", "syllables.trim_overlaps"]
-    assert "separate" not in groups                                              # separate.lead is not its neighbour
+    assert groups["separate"]["members"] == ["separate", "separate.lead"]        # a disabled member still belongs
     notes = steps["notes.calibrate"]["gaps"]
     assert all(g["status"] == "stuck" for g in notes[:12]) and "stays with the notes group" in notes[0]["why"]
     assert steps["key"]["gaps"][7]["status"] == "stuck" and "split the syllables group" in steps["key"]["gaps"][7]["why"]
@@ -107,11 +107,14 @@ def test_pipeline_view(ui):
     modules = {m["use"]: m for m in out["modules"]}                              # optional modules, insertable
     assert "write.midi" in modules and "pitch.crepe" not in modules              # engines are swapped, not added
     assert any(g["status"] == "ok" for g in modules["write.midi"]["gaps"])
+    assert {g["status"] for g in modules["lyrics.lrclib"]["gaps"]} >= {"unused"}     # nothing reads lyrics yet
+    code, out = _post(base + "/api/pipeline", {"overrides": ["+lyrics.lrclib@after=prepare", "transcribe.whisper.use=words.align_text"]})
+    assert code == 200 and not out["problems"]                                   # known lyrics in place of transcription
     assert steps["separate.lead"]["enabled"] is False and steps["separate.lead"]["gaps"] is None
     assert steps["pitch.rmvpe"]["alternatives"] == ["pitch.rmvpe", "pitch.crepe", "pitch.fcpe"]
     assert "segment.contour" in steps["segment.game"]["alternatives"]            # declared in the config's space
     assert steps["notes.calibrate"]["alternatives"] == ["notes.calibrate"]       # a transform, not an engine
-    assert "unused" in {g["status"] for g in steps["notes.merge"]["gaps"]}       # its syllables output is read by no one
+    assert not out["notes"]                                                      # notes.merge's side output (syllables) is no "no effect"
     code, out = _post(base + "/api/pipeline", {"overrides": ["segment.game.use=segment.rosvot"]})
     seg = next(s for s in out["steps"] if s["id"] == "segment.game")             # the name overrides use stays
     assert seg["use"] == "segment.rosvot" and out["defaults"]["segment.game"]["use"] == "segment.game"

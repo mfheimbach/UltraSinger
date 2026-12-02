@@ -561,11 +561,11 @@ stages:
 pipeline:
   steps:
     - separate
-    - prepare
     - use: separate.lead
       enabled: false
       space:
         enabled: [false, true]
+    - prepare
     - tempo
     - key
     - transcribe.whisper

@@ -390,20 +390,26 @@ class Pipeline:
         return problems
 
     def unused_outputs(self, initial) -> list[str]:
-        """Steps whose output nothing reads afterwards (type-checks, but has no effect)."""
+        """Steps none of whose outputs is read afterwards (type-checks, but has no effect). A step whose
+        main output is read and a side output not (notes.merge also rewrites syllables) has an effect.
+        Files and aux.* side channels are not counted."""
         self.bind(initial)
         notes = []
         for i, st in enumerate(self.stages):
+            counted, dead = 0, []
             for art in st.output_names.values():
                 if art.startswith("file.") or art.startswith("aux."):
                     continue
+                counted += 1
                 later = self.stages[i + 1:]
                 read = any(art in s.input_names.values() for s in later)
                 overwritten_first = next((s for s in later if art in s.output_names.values()
                                           and art not in s.input_names.values()), None)
                 if not read or (overwritten_first is not None and not any(
                         art in s.input_names.values() for s in later[:later.index(overwritten_first)])):
-                    notes.append(f"{st.id}: nothing reads '{art}' afterwards")
+                    dead.append(art)
+            if counted and len(dead) == counted:
+                notes.append(f"{st.id}: nothing reads {', '.join(repr(a) for a in dead)} afterwards")
         return notes
 
     def where(self, step_id: str, initial) -> list[int]:

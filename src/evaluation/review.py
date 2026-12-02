@@ -99,7 +99,8 @@ EXPLAIN = {
     "overview": "Every chart note is paired with at most one of our notes (their starts within 1 s; the pairing "
                 "maximises the total similarity). A pair loses up to four equal parts: start, end, pitch and text. "
                 "A note without a partner loses everything. Loss = 100 − note score, and the terms below add up to "
-                "it exactly. Grey bars are the chart, dark bars are ours.",
+                "it exactly. Grey bars are the chart; our notes inside them take the colour of their largest error "
+                "(start, end, pitch, text), dark ones are close to the chart.",
     "start": "How far our note starts from the chart's: cost = |difference| ÷ 1 s, capped at 1 (100 ms late = 0.1). "
              "It is one of four equal parts of a pair. The coloured line joins the two starts, and the stronger "
              "the colour of our note, the larger its start cost.",
@@ -114,44 +115,70 @@ EXPLAIN = {
     "missing": "Notes without a partner cost 1 each: a chart note we didn't sing (outlined in pink) or a note of "
                "ours the chart doesn't have (violet). Paired notes are faded.",
 }
+DOMINANT = 0.15        # a pair whose largest cost is below this is drawn as close to the chart (no colour)
 TERM_OF = {"start": ["start"], "end": ["end"], "pitch": ["pitch"], "text": ["text"], "missing": ["missing", "extra"],
            "overview": TERMS}
 
 CSS = """
 .viz-root { color-scheme: light; --surface-1:#ffffff; --surface-2:#f4f4f4; --grid:#e6e6e6;
-  --text-primary:#191919; --text-secondary:#666666; --chart:#d9d9d9; --ours:#4a4a4a;
+  --text-primary:#191919; --text-secondary:#666666; --chart:#d3d8de; --ours:#2f3338;
   --t-start:#257de0; --t-end:#f47230; --t-pitch:#00b894; --t-text:#f2a600; --t-missing:#ee7fac; --t-extra:#6a4ce2; }
 @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .viz-root { color-scheme: dark;
   --surface-1:#191919; --surface-2:#232323; --grid:#333333; --text-primary:#efefef; --text-secondary:#9c9c9c;
-  --chart:#4a4a4a; --ours:#e0e0e0;
+  --chart:#3d434a; --ours:#e6e6e6;
   --t-start:#338ced; --t-end:#e76624; --t-pitch:#00a888; --t-text:#d28e05; --t-missing:#e24d8b; --t-extra:#9887ef; } }
 :root[data-theme="dark"] .viz-root { color-scheme: dark;
   --surface-1:#191919; --surface-2:#232323; --grid:#333333; --text-primary:#efefef; --text-secondary:#9c9c9c;
-  --chart:#4a4a4a; --ours:#e0e0e0;
+  --chart:#3d434a; --ours:#e6e6e6;
   --t-start:#338ced; --t-end:#e76624; --t-pitch:#00a888; --t-text:#d28e05; --t-missing:#e24d8b; --t-extra:#9887ef; }
 body { margin:0; }
 .viz-root { background:var(--surface-1); color:var(--text-primary); font:13px/1.45 system-ui, sans-serif; padding:0 16px 80px; }
-h1 { font-size:18px; margin:16px 0 4px; } h2 { font-size:15px; margin:28px 0 2px; }
+h1 { font-size:18px; margin:16px 0 4px; } h2 { font-size:16px; margin:0 0 2px; }
 .sub { color:var(--text-secondary); margin:0 0 8px; }
 .bar-top { position:sticky; top:0; z-index:2; background:var(--surface-1); padding:8px 0 6px; border-bottom:1px solid var(--grid); }
 .chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
 .chip { border:1px solid var(--grid); background:var(--surface-2); color:var(--text-primary); border-radius:14px;
   padding:4px 11px; font:inherit; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
-.chip[aria-pressed="true"] { border-color:var(--text-primary); font-weight:600; }
+.chip[aria-pressed="true"] { border-color:var(--text-primary); background:var(--text-primary); color:var(--surface-1); font-weight:600; }
 .chip .sw { width:10px; height:10px; border-radius:3px; }
 .sort { margin-left:auto; color:var(--text-secondary); }
 .explain { margin:8px 0 0; max-width:900px; color:var(--text-primary); }
 .legend { display:flex; flex-wrap:wrap; gap:4px 14px; margin:6px 0 0; color:var(--text-secondary); font-size:12px; }
 .legend span { display:inline-flex; align-items:center; gap:6px; }
+/* a song: its score, its loss by term, its lines */
+section.song { margin:26px 0 0; }
+.songhead { display:flex; gap:20px; align-items:flex-start; padding:14px 0 12px; border-top:2px solid var(--text-primary); }
+.score { display:flex; flex-direction:column; align-items:center; min-width:86px; }
+.score b { font-size:30px; line-height:1.1; font-variant-numeric:tabular-nums; letter-spacing:-.02em; }
+.score span { color:var(--text-secondary); font-size:12px; }
+.loss { display:flex; align-items:center; gap:10px; margin-top:6px; }
+.loss .lt { color:var(--text-secondary); font-variant-numeric:tabular-nums; min-width:112px; }
+.parts { display:flex; flex-wrap:wrap; gap:4px 16px; margin:6px 0 0 122px; font-size:12px; color:var(--text-secondary); }
+.parts i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+.parts b { color:var(--text-primary); font-variant-numeric:tabular-nums; }
+.track { fill:var(--surface-2); }
+.viz-root:not([data-metric="overview"]) svg.head .seg { opacity:.22; }
+.viz-root[data-metric="start"] svg.head .seg-start, .viz-root[data-metric="end"] svg.head .seg-end,
+.viz-root[data-metric="pitch"] svg.head .seg-pitch, .viz-root[data-metric="text"] svg.head .seg-text,
+.viz-root[data-metric="missing"] svg.head .seg-missing, .viz-root[data-metric="missing"] svg.head .seg-extra { opacity:1; }
+.viz-root:not([data-metric="overview"]) table.lines tr { box-shadow:none; }
 table.lines { border-collapse:collapse; width:100%; }
-table.lines td { vertical-align:middle; padding:4px 6px; border-top:1px solid var(--grid); }
-td.lyr { width:20%; } td.lyr .pts { color:var(--text-secondary); font-variant-numeric:tabular-nums; font-size:12px; }
+table.lines td { vertical-align:middle; padding:6px 8px; border-top:1px solid var(--grid); }
+table.lines tr { box-shadow:inset 3px 0 0 var(--lt, transparent); }
+td.lyr { width:20%; } td.lyr .words { display:block; font-size:14px; font-weight:500; }
+td.lyr .pts { color:var(--text-secondary); font-variant-numeric:tabular-nums; font-size:12px; }
+td.lyr .pts b { color:var(--text-primary); font-weight:650; }
 td.roll { width:58%; } td.bar { width:22%; }
-svg text { fill:var(--text-secondary); font:10px system-ui, sans-serif; }
+svg text { fill:var(--text-secondary); font:11px system-ui, sans-serif; }
 svg text.syl { fill:var(--text-primary); }
 .chart { fill:var(--chart); }
-.chart.missing { fill:none; stroke:var(--t-missing); stroke-width:2; stroke-dasharray:4 2; }
+.chart.missing { stroke:var(--t-missing); stroke-width:2; stroke-dasharray:4 2; }
 .ours { fill:var(--ours); }
+.viz-root[data-metric="overview"] .ours.dom-start { fill:var(--t-start); }
+.viz-root[data-metric="overview"] .ours.dom-end { fill:var(--t-end); }
+.viz-root[data-metric="overview"] .ours.dom-pitch { fill:var(--t-pitch); }
+.viz-root[data-metric="overview"] .ours.dom-text { fill:var(--t-text); }
+.chart.missing { fill:color-mix(in srgb, var(--t-missing) 14%, transparent); }
 .ours.extra { fill:var(--t-extra); }
 .hl { fill:none; }
 .link { stroke:var(--text-secondary); stroke-width:1; opacity:.6; }
@@ -223,20 +250,23 @@ def _esc(s) -> str:
     return html.escape(str(s), quote=True)
 
 
-def _bar(loss: dict, scale: float, terms_: list[str], cls: str = "", width: int = 220, height: int = 14) -> str:
-    """A horizontal stacked bar of loss terms (points), 2px surface gaps between segments."""
-    x, parts = 0.0, []
+def _bar(loss: dict, scale: float, terms_: list[str], cls: str = "", width: int = 220, height: int = 14,
+         label: bool = True) -> str:
+    """A horizontal stacked bar of loss terms (points) on a faint track (the scale), 2px surface gaps
+    between segments, the total after it."""
+    room = width - (44 if label else 0)
+    x, parts = 0.0, [f'<rect class="track" x="0" y="0" width="{room:.1f}" height="{height}" rx="3"/>']
     for t in terms_:
         v = loss.get(t, 0.0)
         if v <= 0:
             continue
-        wd = max(1.0, v / scale * (width - 44))
-        parts.append(f'<rect x="{x:.1f}" y="0" width="{max(0.5, wd - 2):.1f}" height="{height}" rx="2" '
+        wd = max(1.0, v / scale * room)
+        parts.append(f'<rect class="seg seg-{t}" x="{x:.1f}" y="0" width="{max(0.5, wd - 2):.1f}" height="{height}" rx="2" '
                      f'style="fill:var(--t-{t})"><title>{_esc(LABEL[t])}: {v * 100:.2f} points</title></rect>')
         x += wd
     total = sum(loss.get(t, 0.0) for t in terms_) * 100
     return (f'<svg class="{cls}" width="{width}" height="{height}" role="img" aria-label="loss {total:.1f} points">'
-            f'{"".join(parts)}<text x="{x + 4:.1f}" y="{height - 3}">{total:.1f}</text></svg>')
+            f'{"".join(parts)}{f"<text x={room + 5:.1f} y={height - 2}>{total:.1f}</text>" if label else ""}</svg>')
 
 
 def _tip(x: dict, shift: int) -> str:
@@ -276,8 +306,8 @@ def _roll(tr: dict, k: int, px_per_s: float, width: int) -> str:
     ys += [drawn(c["ours"], c["note"].pitch if c["note"].pitched else centre) for c in chart if "ours" in c]
     ys += [drawn(e["note"]) for e in extras]
     lo, hi = min(ys) - 1, max(ys) + 1
-    row = max(6.0, min(11.0, 130.0 / (hi - lo + 1)))
-    top = 12                                                   # room for chart syllables (text view)
+    row = max(7.0, min(13.0, 150.0 / (hi - lo + 1)))
+    top = 14                                                   # room for chart syllables (text view)
     height = int(top + (hi - lo + 1) * row) + 24
 
     def X(t):
@@ -306,12 +336,14 @@ def _roll(tr: dict, k: int, px_per_s: float, width: int) -> str:
         style = (f'--cs:{cost.get("start", 0):.3f};--ce:{cost.get("end", 0):.3f};'
                  f'--cp:{cost.get("pitch", 0):.3f};--ct:{cost.get("text", 0):.3f}')
         ym_r, ym_o = Y(yr) + row / 2, Y(yo) + row / 2
-        inner = row * 0.5
+        inner = row * 0.56
+        dom = max(("start", "end", "pitch", "text"), key=lambda t: cost.get(t, 0) or 0)
+        tone = f"dom dom-{dom}" if (cost.get(dom) or 0) >= DOMINANT else "close"   # its largest error, or close to the chart
         out.append(
             f'<g class="n pair" style="{style}" data-tip="{_esc(_tip(c, shift))}">'
             f'<rect class="chart" x="{x0:.1f}" y="{Y(yr) + 0.5:.1f}" width="{x1 - x0:.1f}" height="{row - 1:.1f}" rx="2"/>'
             f'<line class="link" x1="{x0:.1f}" y1="{ym_r:.1f}" x2="{ox0:.1f}" y2="{ym_o:.1f}"/>'
-            f'<rect class="ours" x="{ox0:.1f}" y="{ym_o - inner / 2:.1f}" width="{ox1 - ox0:.1f}" height="{inner:.1f}" rx="1.5"/>'
+            f'<rect class="ours {tone}" x="{ox0:.1f}" y="{ym_o - inner / 2:.1f}" width="{ox1 - ox0:.1f}" height="{inner:.1f}" rx="1.5"/>'
             f'<rect class="hl" x="{ox0:.1f}" y="{Y(yo) + 0.5:.1f}" width="{ox1 - ox0:.1f}" height="{row - 1:.1f}" rx="2"/>'
             f'<line class="m m-start" x1="{x0:.1f}" y1="{ym_o:.1f}" x2="{ox0:.1f}" y2="{ym_o:.1f}"/>'
             f'<line class="m m-end" x1="{x1:.1f}" y1="{ym_o:.1f}" x2="{ox1:.1f}" y2="{ym_o:.1f}"/>'
@@ -349,22 +381,28 @@ def song_section(title: str, gt: usdx.Song, pred: usdx.Song, note: str = "", par
     for k, idx in enumerate(tr["lines"]):
         words = "".join(tr["notes"][i]["note"].text for i in idx).strip()
         data = " ".join(f'data-l{m}="{sum(line_loss[k][t] for t in TERM_OF[m]) * 100:.3f}"' for m in METRICS)
-        bars = "".join(_bar(line_loss[k], scales[m], TERM_OF[m], f"lb lb-{m}") for m in METRICS)
+        bars = "".join(_bar(line_loss[k], scales[m], TERM_OF[m], f"lb lb-{m}", width=210, height=12) for m in METRICS)
+        worst = max(TERMS, key=lambda t: line_loss[k][t])
+        tone = f' style="--lt:var(--t-{worst})"' if line_loss[k][worst] > 0 else ""
         pts = "".join(f'<span class="lb lb-{m}">{sum(line_loss[k][t] for t in TERM_OF[m]) * 100:.1f}</span>' for m in METRICS)
-        rows.append(f'<tr data-k="{k}" {data}><td class="lyr">{_esc(words)}<br><span class="pts">line {k + 1} · loss '
-                    f'{pts} points</span></td><td class="roll">{_roll(tr, k, px, width)}</td><td class="bar">{bars}</td></tr>')
+        rows.append(f'<tr data-k="{k}" {data}{tone}><td class="lyr"><span class="words">{_esc(words)}</span>'
+                    f'<span class="pts">line {k + 1} · <b>−{pts}</b> points</span></td>'
+                    f'<td class="roll">{_roll(tr, k, px, width)}</td><td class="bar">{bars}</td></tr>')
     tot = tr["totals"]
     table = "".join(f"<tr><td>{_esc(LABEL[t])}</td><td>{tot[t] * 100:.2f}</td></tr>" for t in TERMS if tr["use_text"] or t != "text")
     lines_tab = "".join(f"<tr><td>{k + 1}</td>" + "".join(f"<td>{line_loss[k][t] * 100:.2f}</td>" for t in TERMS)
                         + "</tr>" for k in range(len(line_loss)))
-    head_bars = "".join(_bar(tot, sum(tot[t] for t in TERM_OF[m]) or 1.0, TERM_OF[m], f"lb lb-{m}", width=420, height=16)
-                        for m in METRICS)
-    return (f'<h2>{_esc(title)}</h2><p class="sub">{_esc(gt.language or "language ?")} · note score '
-            f'{tr["score"] * 100:.1f} · {tr["pairs"]} pairs, {tr["missing"]} missing, {tr["extra"]} extra'
-            f'{" · " + _esc(note) if note else ""}</p><div>loss: {head_bars}</div>'
+    loss_total = sum(tot.values())
+    head_bars = _bar(tot, loss_total or 1.0, TERMS, "head", width=560, height=18, label=False)   # the chosen term stays lit
+    parts = "".join(f'<span class="part"><i style="background:var(--t-{t})"></i>{_esc(t)} <b>{tot[t] * 100:.1f}</b></span>'
+                    for t in TERMS if tot[t] > 0)
+    return (f'<section class="song"><div class="songhead"><div class="score"><b>{tr["score"] * 100:.1f}</b><span>note score</span></div>'
+            f'<div class="what"><h2>{_esc(title)}</h2><p class="sub">{_esc(gt.language or "language ?")} · {tr["pairs"]} pairs, '
+            f'{tr["missing"]} missing, {tr["extra"]} extra{" · " + _esc(note) if note else ""}</p>'
+            f'<div class="loss"><span class="lt">loss {loss_total * 100:.1f} points</span>{head_bars}</div><div class="parts">{parts}</div></div></div>'
             f'<table class="lines"><tbody>{"".join(rows)}</tbody></table>'
             f'<details><summary>table: loss by term (points)</summary><table class="tab"><tr><th>term</th><th>points</th></tr>{table}</table>'
-            f'<table class="tab"><tr><th>line</th>' + "".join(f"<th>{t}</th>" for t in TERMS) + f'</tr>{lines_tab}</table></details>')
+            f'<table class="tab"><tr><th>line</th>' + "".join(f"<th>{t}</th>" for t in TERMS) + f'</tr>{lines_tab}</table></details></section>')
 
 
 def page(sections: list[str], subtitle: str) -> str:
@@ -373,8 +411,11 @@ def page(sections: list[str], subtitle: str) -> str:
                     f'{sw.get(m, f"<i class=sw style=background:var(--t-{m})></i>")}{CHIP[m]}</button>' for m in METRICS)
     legend = ('<span><svg width="24" height="10"><rect x="1" y="1" width="22" height="8" rx="2" class="chart"/></svg>chart note</span>'
               '<span><svg width="24" height="10"><rect x="1" y="1" width="22" height="8" rx="2" class="chart"/>'
-              '<rect x="4" y="3" width="18" height="4" rx="1.5" class="ours"/></svg>our note (chart\'s octave)</span>'
-              '<span><svg width="24" height="10"><rect x="1" y="1" width="22" height="8" rx="2" class="chart missing"/></svg>missing</span>'
+              '<rect x="4" y="2.5" width="18" height="5" rx="1.5" class="ours close"/></svg>our note, close (chart\'s octave)</span>'
+              + "".join(f'<span><svg width="24" height="10"><rect x="1" y="1" width="22" height="8" rx="2" class="chart"/>'
+                        f'<rect x="4" y="2.5" width="18" height="5" rx="1.5" style="fill:var(--t-{t})"/></svg>{t} off</span>'
+                        for t in ("start", "end", "pitch", "text"))
+              + '<span><svg width="24" height="10"><rect x="1" y="1" width="22" height="8" rx="2" class="chart missing"/></svg>missing</span>'
               '<span><svg width="24" height="10"><rect x="1" y="3" width="22" height="4" rx="1.5" class="ours extra"/></svg>extra</span>'
               '<span>bars on the right: the line\'s loss in points (one scale per song and term)</span>')
     return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'

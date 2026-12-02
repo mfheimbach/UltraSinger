@@ -3,10 +3,12 @@
 :root { color-scheme: light;
   --bg: #eef0f3; --panel: #ffffff; --ink: #1a1d21; --muted: #66707c; --rule: #dde1e6; --hover: #f4f6f8;
   --signal: #2b5fd9; --signal-soft: #e8eefc; --ok: #1e9e57; --warn: #c88704; --bad: #cf3a3a;
-  --row: 38px; --rail-x: 22px; }
+  --row: 38px; --rail-x: 22px;
+  --d-audio: #6a4ce2; --d-lyrics: #f2a600; --d-syllables: #257de0; --d-pitch: #ee7fac; --d-notes: #00b894; --d-output: #f47230; --d-other: #66707c; }
 @media (prefers-color-scheme: dark) { :root { color-scheme: dark;
   --bg: #121417; --panel: #1a1d21; --ink: #e6e8eb; --muted: #959fab; --rule: #2a2f36; --hover: #20242a;
-  --signal: #6b9bff; --signal-soft: #1f2a40; --ok: #3cc178; --warn: #e0a42a; --bad: #f06a6a; } }
+  --signal: #6b9bff; --signal-soft: #1f2a40; --ok: #3cc178; --warn: #e0a42a; --bad: #f06a6a;
+  --d-audio: #9887ef; --d-lyrics: #d28e05; --d-syllables: #338ced; --d-pitch: #e24d8b; --d-notes: #00a888; --d-output: #e76624; --d-other: #959fab; } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
@@ -212,3 +214,21 @@ pre.log .w { color: var(--warn); } pre.log .e { color: var(--bad); }
 .range .x { border: 0; background: none; color: var(--muted); cursor: pointer; }
 .stops { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; color: var(--muted); font-size: 12px; }
 .stops input { width: 56px; padding: 2px 6px; border: 1px solid var(--rule); border-radius: 5px; background: var(--panel); color: var(--ink); }
+
+/* domains: what a step works on colours its node and its group (identity; labels carry it too) */
+.d-audio { --dc: var(--d-audio); } .d-lyrics { --dc: var(--d-lyrics); } .d-syllables { --dc: var(--d-syllables); }
+.d-pitch { --dc: var(--d-pitch); } .d-notes { --dc: var(--d-notes); } .d-output { --dc: var(--d-output); } .d-other { --dc: var(--d-other); }
+.step .node { background: var(--dc, var(--ink)); width: 12px; height: 12px; }
+.step.off .node { background: var(--panel); border: 2px solid var(--dc, var(--muted)); width: 8px; height: 8px; }
+.group { border-left: 4px solid var(--dc); background: color-mix(in srgb, var(--dc) 7%, var(--panel)); margin-left: 0; }
+.group .step::before, .group .ghead::before { left: calc(var(--rail-x) - 4px); }
+.group .step { grid-template-columns: 36px minmax(0, 1fr) auto; }
+.group .ghead { padding-left: 40px; }
+.group .ghead > span:nth-child(2)::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--dc); margin-right: 6px; }
+.domains { display: flex; gap: 14px; margin: 0 0 8px 4px; color: var(--muted); font-size: 12px; max-width: 900px; }
+.domains span { display: inline-flex; align-items: center; gap: 5px; } .domains i { width: 9px; height: 9px; border-radius: 50%; background: var(--dc); }
+.module .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--dc); margin-right: 7px; }
+/* while placing, status colours speak: domain colours step back */
+.chain.placing .step:not(.sel) .node { background: var(--muted); border-color: var(--muted); }
+.chain.placing .group { border-left-color: var(--rule); background: color-mix(in srgb, var(--hover) 55%, var(--panel)); }
+.chain.placing .ghead > span:nth-child(2)::before { background: var(--muted); }

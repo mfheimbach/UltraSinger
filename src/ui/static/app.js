@@ -78,6 +78,10 @@ function mover() {
   return s ? {kind: "step", key: s.id, gaps: s.gaps, rest: L.order.filter(id => id !== s.id), own: s.group} : null;
 }
 const fits = g => g.status === "ok" || g.status === "unused";
+// what a step works on, by its family: the colour of its node and its group (validated palette, fixed order)
+const DOMAIN = {separate: "audio", prepare: "audio", tempo: "audio", key: "audio", transcribe: "lyrics", words: "lyrics",
+                lyrics: "lyrics", syllables: "syllables", segment: "syllables", pitch: "pitch", notes: "notes", write: "output"};
+const domainOf = id => DOMAIN[id.split(".")[0]] || "other";
 
 function renderChain() {
   const L = ui.layout, mv = mover();
@@ -96,7 +100,7 @@ function renderChain() {
   const row = s => {
     const set = ui.overrides.some(o => slotOf(o)[0] === s.id);
     const range = !mv ? "" : moving(s.id) ? " moving" : near[s.id] ? ` near ${near[s.id]}` : " far";
-    return `<li class="step${s.enabled ? "" : " off"}${s.id === ui.sel ? " sel" : ""}${s.problems.length ? " bad" : ""}${range}" data-id="${esc(s.id)}">
+    return `<li class="step d-${domainOf(s.id)}${s.enabled ? "" : " off"}${s.id === ui.sel ? " sel" : ""}${s.problems.length ? " bad" : ""}${range}" data-id="${esc(s.id)}">
       <span class="node"></span>
       <span class="name">${esc(s.id)}${s.use !== s.id ? ` <span class="swap">${esc(s.use)}</span>` : ""}</span>
       <span class="flow">${s.problems.length ? `<span class="tag bad">input missing</span>` : ""}${s.notes.length ? `<span class="tag warn">no effect</span>` : ""}
@@ -108,13 +112,15 @@ function renderChain() {
     const s = L.steps[i];
     if (s.group === null || s.group === undefined) { html += row(s); i++; continue; }
     const g = L.groups[s.group], members = L.steps.slice(i, i + g.members.length);
-    html += `<li class="group${ui.selGroup === s.group ? " sel" : ""}${mv && mv.kind === "group" && mv.key === s.group ? " moving" : ""}" data-g="${s.group}">
+    html += `<li class="group d-${domainOf(g.family)}${ui.selGroup === s.group ? " sel" : ""}${mv && mv.kind === "group" && mv.key === s.group ? " moving" : ""}" data-g="${s.group}">
       <div class="ghead" title="Drag to move the ${esc(g.family)} steps together"><span class="grip"></span><span>${esc(g.family)}</span>
         <span class="muted">${members.length} steps</span></div>
       <ol>${members.map(row).join("")}</ol></li>`;
     i += g.members.length;
   }
   $("#chain").innerHTML = html;
+  $("#chain").classList.toggle("placing", !!mv);
+  $("#domains").innerHTML = ["audio", "lyrics", "syllables", "pitch", "notes", "output"].map(d => `<span class="d-${d}"><i></i>${d}</span>`).join("");
   $$("#chain .step").forEach(li => li.addEventListener("pointerdown", e => pointerDown(e, {kind: "step", key: li.dataset.id, el: li})));
   $$("#chain .ghead").forEach(h => h.addEventListener("pointerdown", e => pointerDown(e, {kind: "group", key: +h.parentElement.dataset.g, el: h.parentElement})));
   placeSlots();
@@ -298,8 +304,8 @@ function renderPalette() {
   const el = $("#palette"); if (!el) return;
   el.innerHTML = ui.layout.modules.map(m => {
     const n = m.gaps ? m.gaps.filter(fits).length : 0;
-    return `<li class="module${ui.placing === m.use ? " placing" : ""}${n ? "" : " nofit"}" data-use="${esc(m.use)}">
-      <span class="name">${esc(m.use)}</span><span class="flow">${tok(m.inputs)} <span class="to">→</span> ${tok(m.outputs)}</span>
+    return `<li class="module d-${domainOf(m.use)}${ui.placing === m.use ? " placing" : ""}${n ? "" : " nofit"}" data-use="${esc(m.use)}">
+      <span class="name"><i class="dot"></i>${esc(m.use)}</span><span class="flow">${tok(m.inputs)} <span class="to">→</span> ${tok(m.outputs)}</span>
       <span class="fit">${m.why ? esc(m.why) : n ? `fits in ${n} place${n > 1 ? "s" : ""}` : "fits nowhere in this pipeline (an input is missing)"}</span></li>`;
   }).join("") || `<li class="hint">Every module is in the pipeline.</li>`;
   $$("li.module", el).forEach(li => li.addEventListener("pointerdown", e => pointerDown(e, {kind: "module", key: li.dataset.use, el: li})));
