@@ -98,7 +98,8 @@ def detach(results: str, argv: list[str]) -> int:
     cmd = [sys.executable, "-m", "cli", *args]
     if _can_inhibit():                         # keep the machine awake while it runs (where available)
         cmd = ["systemd-inhibit", "--what=sleep:idle", f"--why=us {' '.join(args)}", *cmd]
-    env = {**os.environ, RUN_LOG_ENV: log,
+    run_scoped = ("ULTRASINGER_SEEN_WARNINGS", "ULTRASINGER_LOG")   # this process's; the run makes its own
+    env = {**{k: v for k, v in os.environ.items() if k not in run_scoped}, RUN_LOG_ENV: log,
            "PYTHONPATH": os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.pathsep
            + os.environ.get("PYTHONPATH", "")}
     with open(log, "w", encoding="utf-8") as out:

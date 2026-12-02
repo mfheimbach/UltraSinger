@@ -127,3 +127,16 @@ def test_workers_end_when_the_runner_process_dies():
     while _alive(pid) and time.time() < deadline:
         time.sleep(0.1)
     assert not _alive(pid)
+
+
+def test_shutdown_stops_every_worker_at_once():
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    two = {**S, "recycle_calls": 100, "cpu_workers": 2}
+    with tempfile.TemporaryDirectory() as tmp:
+        with ThreadPoolExecutor(2) as ex:
+            pids = set(ex.map(lambda _: _run("test.w.sleep", tmp, two, seconds=0.3), range(2)))
+        procs = [w.proc for w in workers._RUNNER.workers.values()]
+        t = time.time()
+        workers.shutdown()
+        assert time.time() - t < 5 and not any(p.is_alive() for p in procs) and pids

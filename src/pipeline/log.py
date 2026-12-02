@@ -97,13 +97,21 @@ def _first_time(key: str, seen: set) -> bool:
     if not folder:
         return True
     import hashlib
-    try:
-        os.close(os.open(os.path.join(folder, hashlib.sha1(key.encode()).hexdigest()), os.O_CREAT | os.O_EXCL))
-        return True
-    except FileExistsError:
-        return False
-    except OSError:
-        return True
+    marker = os.path.join(folder, hashlib.sha1(key.encode()).hexdigest())
+    for _ in range(2):
+        try:
+            os.close(os.open(marker, os.O_CREAT | os.O_EXCL))
+            return True
+        except FileExistsError:
+            return False
+        except FileNotFoundError:             # the folder went away (its creator ended): make it again
+            try:
+                os.makedirs(folder, exist_ok=True)
+            except OSError:
+                return True
+        except OSError:
+            return True
+    return True
 
 
 class _ConsoleFilter(logging.Filter):

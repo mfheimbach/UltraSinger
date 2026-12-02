@@ -163,13 +163,16 @@ class Worker:
         self.last_used = time.time()
         return status, payload, rss
 
-    def stop(self, kill: bool = False) -> None:
+    def ask_to_stop(self) -> None:
+        try:
+            self.conn.send(None)
+        except (OSError, BrokenPipeError):
+            pass
+
+    def stop(self, kill: bool = False, grace: float = 10.0) -> None:
         if self.proc.is_alive() and not kill:
-            try:
-                self.conn.send(None)
-                self.proc.join(10)
-            except (OSError, BrokenPipeError):
-                pass
+            self.ask_to_stop()
+            self.proc.join(grace)
         if self.proc.is_alive():
             self.proc.kill()
             self.proc.join(5)
@@ -211,8 +214,15 @@ class Runner:
     def shutdown(self) -> None:
         if os.getpid() != self.pid:
             return
-        for w in list(self.workers.values()):
-            w.stop()
+        ws = list(self.workers.values())
+        for w in ws:                        # all at once: a model worker can take seconds to exit
+            if w.proc.is_alive():
+                w.ask_to_stop()
+        deadline = time.time() + 10
+        for w in ws:
+            w.proc.join(max(0.0, deadline - time.time()))
+        for w in ws:
+            w.stop(kill=True)               # whatever is left
         self.gpu.clear()
         self.cpu_idle.clear()
         self.cpu_busy.clear()

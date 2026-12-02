@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
+import uuid
 
 DEFAULT_LOG = os.path.join(os.path.expanduser("~"), ".cache", "ultrasinger", "runtimes.jsonl")
 
@@ -33,6 +35,7 @@ def record(entry: dict) -> None:
 KEEP = 50                       # records per (stage, device, parameters) used by the fit; older ones go
 COMPACT_BYTES = 32 * 2**20      # the log is compacted to the last KEEP per key above this size
 _MEM: dict = {"path": None, "offset": 0, "by": {}}   # (stage, device) -> [(params json, audio s, seconds)]
+_LOCK = threading.Lock()        # songs run in threads: one reader / compactor at a time
 
 
 def _key_params(r: dict) -> str:
@@ -41,7 +44,16 @@ def _key_params(r: dict) -> str:
 
 def _refresh() -> dict:
     """The records by (stage, device), read once per process and then only the lines appended since
-    (every stage call asks for an estimate; re-reading the whole log each time cost seconds)."""
+    (every stage call asks for an estimate; re-reading the whole log each time cost seconds). Never
+    raises: runtime records are a convenience."""
+    with _LOCK:
+        try:
+            return _refresh_locked()
+        except (OSError, ValueError):
+            return _MEM["by"]
+
+
+def _refresh_locked() -> dict:
     path = log_path()
     try:
         size = os.path.getsize(path)
@@ -70,7 +82,8 @@ def _refresh() -> dict:
 
 
 def compact() -> None:
-    """Keep the last KEEP records per (stage, device, parameters): all the fit ever uses."""
+    """Keep the last KEEP records per (stage, device, parameters): all the fit ever uses. Called under
+    _LOCK; other processes may compact at the same time (each writes its own temporary file)."""
     path = log_path()
     try:
         with open(path, encoding="utf-8") as f:
@@ -87,10 +100,15 @@ def compact() -> None:
         if seen.get(k, 0) < KEEP:
             seen[k] = seen.get(k, 0) + 1
             keep.append(line if line.endswith("\n") else line + "\n")
-    tmp = f"{path}.tmp{os.getpid()}"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.writelines(reversed(keep))
-    os.replace(tmp, path)
+    tmp = f"{path}.tmp{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.writelines(reversed(keep))
+        os.replace(tmp, path)
+    except OSError:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        return
     _MEM.update(path=path, offset=0, by={})
 
 

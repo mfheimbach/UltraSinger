@@ -307,8 +307,12 @@ def _evaluation(a, plan) -> int:
         return checks.run(plan, a.soak, device(a.device), a.values)
     elif a.cmd == "review":
         from evaluation import review
+        from pipeline import workers
         names = [x.strip() for x in a.songs.split(",") if x.strip()]
-        review.run(plan, device(a.device), names, a.n, a.set)
+        try:
+            review.run(plan, device(a.device), names, a.n, a.set)
+        finally:
+            workers.shutdown()
     return 0
 
 

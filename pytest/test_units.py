@@ -257,6 +257,28 @@ def test_runtime_log_is_read_once_then_incrementally_and_compacted(tmp_path, mon
     assert runtimes.estimate([st], 100, "cpu")[0][0][1] == 2.0
 
 
+def test_runtime_log_compaction_from_many_threads_never_fails(tmp_path, monkeypatch):
+    """Regression (2026-12-02): songs run in threads; two threads compacting at once shared one
+    temporary file name and a job failed on the rename."""
+    from concurrent.futures import ThreadPoolExecutor
+    from pipeline import runtimes
+    log = tmp_path / "rt.jsonl"
+    monkeypatch.setenv("ULTRASINGER_RUNTIME_LOG", str(log))
+    monkeypatch.setattr(runtimes, "COMPACT_BYTES", 2000)
+    for i in range(400):
+        runtimes.record({"stage": f"s{i % 7}", "params": {"a": i % 3}, "device": "cpu", "audio_seconds": 100,
+                         "seconds": 1.0})
+
+    def hammer(_):
+        for _ in range(30):
+            runtimes._MEM.update(path=None, offset=0, by={})      # force a fresh read (and compaction)
+            runtimes._refresh()
+            runtimes.record({"stage": "s0", "params": {"a": 0}, "device": "cpu", "audio_seconds": 100, "seconds": 1.0})
+    with ThreadPoolExecutor(8) as ex:
+        list(ex.map(hammer, range(8)))
+    assert not list(tmp_path.glob("rt.jsonl.tmp*"))
+
+
 def test_trim_overlaps_merges_items_left_without_length():
     from modules.Midi.note_ops import trim_overlaps
     from modules.Speech_Recognition.TranscribedData import TranscribedData as T
@@ -340,3 +362,13 @@ def test_bars_three_lines_and_no_ops_outside_a_session(tmp_path):
         assert bars.lines({**snap, "stages": {"b": snap["stages"]["b"]}})[2][0] is None   # unknown: moving bar
     assert not bars.active()
     assert json.load(open(path, encoding="utf-8"))["finished"]
+
+
+def test_warning_kinds_stay_once_when_their_folder_is_gone(tmp_path, monkeypatch):
+    """Regression (2026-12-02): a background run inherited the launching process's warnings folder,
+    which went away with it, and every FALLBACK line showed again."""
+    from pipeline import log as plog
+    folder = tmp_path / "seen"
+    monkeypatch.setenv(plog.SEEN_ENV, str(folder))          # does not exist
+    assert plog._first_time("console:kind", set()) is True
+    assert plog._first_time("console:kind", set()) is False  # another process, same kind: not again
