@@ -75,7 +75,7 @@ export function renderChain() {
       <span class="flow">${s.problems.length ? `<span class="tag bad">input missing</span>` : ""}${s.notes.length ? `<span class="tag warn">no effect</span>` : ""}
         ${overrideFor(s.id, "insert") ? `<span class="tag set">added</span>` : set ? `<span class="tag set">changed</span>` : ""}${s.enabled ? "" : `<span class="tag">off</span>`}
         ${(S.notes || {})[s.use] ? `<span class="memo" title="Notes on ${esc(s.use)}:\n${esc((S.notes[s.use] || "").slice(0, 400))}" aria-label="has notes"><i></i><i></i><i></i></span>` : ""}
-        ${ui.dataflow ? `<span class="io">${tok(s.inputs) || "<span class='tok'>–</span>"}<span class="to">→</span>${tok(s.outputs)}</span>` : ""}</span>
+        ${ui.dataflow ? `<span class="dflow">${tok(s.inputs) || "<span class='tok'>–</span>"}<span class="to">→</span>${tok(s.outputs)}</span>` : ""}</span>
       <span class="score">${ckPill(s)}</span></li>`;
   };
   let html = "", i = 0;

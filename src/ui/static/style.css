@@ -59,7 +59,7 @@ button.danger { color: var(--bad); }
 .step.bad .node { background: var(--bad); }
 .name { font-size: 13.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .name .swap { font-weight: 400; color: var(--signal); }
-.flow { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.flow { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; max-width: 380px; }
 .flow .tag { margin-right: 6px; }
 .flow .tok { color: var(--muted); } .flow .to { margin: 0 5px; } .flow .to { opacity: .6; }
 .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--rule); border-radius: 9px; padding: 0 7px; }
@@ -309,7 +309,7 @@ svg.arrows text.sg { fill: var(--ink); font-size: 11px; }
 .switch.small { font-size: 12px; color: var(--muted); }
 .step .score { justify-self: end; }
 .step .score .ckpill { margin: 0; }
-.flow .io { color: var(--muted); }
+.flow .dflow { display: inline; color: var(--muted); }
 .tag.note { color: var(--ink); border-color: var(--muted); }
 .modules-block { max-width: 900px; margin-top: 10px; }
 .modules-block .palette { margin-top: 8px; }
