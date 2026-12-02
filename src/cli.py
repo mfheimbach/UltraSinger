@@ -12,6 +12,7 @@
   us check [--values] [--soak 12]        tests, configuration, every search value once, a soak run
   us review [--songs "A - B,C - D"]      where the note score is lost, line by line (HTML; train songs)
   us rescore engines [--variants a,b]    an experiment's stored charts under other metric parameters
+  us exp|tune ... --smoke 3              the same on 3 songs and few trials first (never adoptable)
   us exp|tune|check ... --detach         run in the background (one run at a time; rerun = resume)
   us follow                              watch the background run; returns when it has finished
   us cache --older-than-hours 48 [--delete]      clean the evaluation stage cache
@@ -100,6 +101,8 @@ def parser() -> argparse.ArgumentParser:
                    help="tune in the current configuration with these overrides (e.g. an engine swapped in)")
     t.add_argument("--list", action="store_true")
     for p in (x, t):
+        p.add_argument("--smoke", type=int, default=0, metavar="N",
+                       help="a quick run on N songs (and few trials) to see that everything works; never adoptable")
         p.add_argument("--plan", default=PLAN)
         p.add_argument("--config", help="another configuration than the plan's (e.g. a candidate)")
         p.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
@@ -234,6 +237,8 @@ def main(argv=None) -> int:
 
     from evaluation import jobs, plan as plan_mod
     plan = plan_mod.load(a.plan, getattr(a, "config", None))
+    if getattr(a, "smoke", 0):
+        plan_mod.smoke(plan, a.smoke, getattr(a, "name", None))
     if a.cmd == "follow":
         return jobs.follow(plan["evaluation"]["results"])
     listing = getattr(a, "list", False) or (a.cmd == "exp" and not a.name)

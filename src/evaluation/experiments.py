@@ -63,7 +63,8 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
     df = pd.DataFrame(rows, columns=["song", "label", "metric", "value"])
     failed = [r for r in results if r.status == "failed"]
 
-    out = os.path.join(plan["evaluation"]["results"], "reports", name, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
+    out = os.path.join(plan["evaluation"]["results"], "reports", name,
+                       datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + ("-smoke" if plan.get("smoke") else ""))
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "jobs.csv"), "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
@@ -72,7 +73,7 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
             w.writerow([r.job.song.name, r.job.label, r.key, r.status, round(r.seconds, 1),
                         error_summary(r.error) if r.error else ""])
     ev = plan["evaluation"]
-    lines = [f"# Experiment {name}", "", f"{len(songs)} songs ({spec['songs']}), {len(labels)} configurations, "
+    lines = [f"# Experiment {name}" + (" (smoke run)" if plan.get("smoke") else ""), "", f"{len(songs)} songs ({spec['songs']}), {len(labels)} configurations, "
              f"device {device}, {(time.time() - t0) / 60:.0f} min; {len(failed)} failed jobs.", "",
              f"objective: {plan['objective']}", ""]
     if not df.empty:

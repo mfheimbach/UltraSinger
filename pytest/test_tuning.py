@@ -129,3 +129,16 @@ def test_noise_starts_at_the_swapped_step_not_at_the_top():
     t.score = lambda *a, **k: (_ for _ in ()).throw(AssertionError(f"re-rolled a seed upstream: {a}"))
     sd, src = t.noise_sd(tuning.dims_of(t.cfg, ["segment.game.threshold"]))
     assert (sd, src) == (0.0, "deterministic downstream")
+
+
+def test_a_smoke_run_is_small_and_never_adoptable(tmp_path):
+    from evaluation import plan as plan_mod
+    p = plan_mod.load()
+    plan_mod.smoke(p, 3, "engines")
+    assert p["experiments"]["engines"]["songs"]["n"] == 3 and p["tuning"]["songs"]["n"] == 3
+    assert p["tuning"]["holdout"]["n"] == 3 and p["tuning"]["trials"] <= 4
+    assert all(g.get("trials", 0) <= 4 for g in p["tuning"]["groups"])
+    cand = tmp_path / "candidate.yaml"
+    cand.write_text("name: candidate\nsmoke: true\noverrides: [notes.merge.slides=true]\n")
+    with pytest.raises(SystemExit, match="smoke run"):
+        tuning.adopt(p, str(cand), "")

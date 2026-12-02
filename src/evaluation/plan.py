@@ -16,6 +16,23 @@ ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.absp
 REQUIRED = ("config", "songs", "evaluation", "objective", "checks", "experiments")
 
 
+def smoke(plan: dict, n: int, experiment: str | None = None) -> None:
+    """A smoke run: the same commands on n songs and few trials, to see that a changed pipeline works
+    before the long run. Its results are real charts (kept in the store) but never adoptable."""
+    plan["smoke"] = n
+    if experiment and experiment in plan["experiments"]:
+        plan["experiments"][experiment]["songs"]["n"] = n
+    t = plan["tuning"]
+    t["songs"] = {**t["songs"], "n": n}
+    t["holdout"] = {**t["holdout"], "n": n}
+    t["probe_songs"] = min(int(t["probe_songs"]), n)
+    t["noise_seeds"] = list(t["noise_seeds"])[:2]
+    t["trials"], t["patience"], t["patience_per_dim"] = min(int(t["trials"]), 4), 2, 1
+    for g in t["groups"]:
+        if "trials" in g:
+            g["trials"] = min(int(g["trials"]), 4)
+
+
 def load(path: str = ROOT, config_path: str | None = None) -> dict:
     with open(path, encoding="utf-8") as f:
         plan = yaml.safe_load(f)
