@@ -37,8 +37,14 @@ the code version that made it) and `run_log.jsonl`.
 - `config.yaml`: the effective configuration and its history. Per stage: every parameter (value,
   meaning, search space, preferred value), device, disk cache, seed; the step order; how stages run
   (`runner`: every stage in an isolated worker process; limits are measured on the machine).
-- `src/pipeline/stages/`: one shim per stage, code only. A new model is a shim plus its entry in
-  `config.yaml`; tests are generated from the config.
+- `src/pipeline/stages/<domain>/`: one shim per stage, code only, in one package per domain (audio,
+  lyrics, syllables, pitch, notes, output; the workbench colours steps by it). A stage's family is the
+  part of its name before the first dot (`notes.merge`): neighbouring steps of one family stick together.
+  A new model is a shim plus its entry in `config.yaml`; tests are generated from the config.
+- `src/ui/`: the workbench (`us ui`): `server.py` serves the CLI's functions on 127.0.0.1; the page's
+  modules follow the code: `pipeline.js` (Pipeline.layout), `overrides.js` (load_preset's grammar),
+  `stage.js` (config.yaml's stage table, tuning groups), `configuration.js` (review, experiments),
+  `runs.js` (jobs), `sheet.js` (results, the plan).
 - `experiments.yaml`: how we measure. Songs are chosen automatically (seeded split by artist group,
   stratified by edition; songs tuned on before never go to test; the test split is protected), the
   objective (note score: notes paired one-to-one, start/end/pitch/syllable costs linear up to a cap; tests prove it cannot be gamed), declared experiments and tuning groups.

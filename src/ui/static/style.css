@@ -232,3 +232,6 @@ pre.log .w { color: var(--warn); } pre.log .e { color: var(--bad); }
 .chain.placing .step:not(.sel) .node { background: var(--muted); border-color: var(--muted); }
 .chain.placing .group { border-left-color: var(--rule); background: color-mix(in srgb, var(--hover) 55%, var(--panel)); }
 .chain.placing .ghead > span:nth-child(2)::before { background: var(--muted); }
+
+.inspector .where { margin: 4px 0 2px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 12px; }
+.inspector .where i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--dc); margin-right: 5px; }

@@ -200,6 +200,7 @@ class Workbench:
         """The configuration's step list with the plan's evaluation overrides and these on top."""
         import pipeline.stages  # noqa: F401  (registers the stages)
         from evaluation.plan import INITIAL
+        from pipeline.stages import DOMAINS
         from pipeline import config
         from pipeline.core import load_preset
         if not isinstance(overrides, list) or not all(isinstance(o, str) for o in overrides):
@@ -210,8 +211,13 @@ class Workbench:
         except (KeyError, ValueError) as e:
             raise BadRequest(str(e).strip('"')) from None
         out = p.layout(INITIAL, config.declared_engines(cfg))
+        out["domains"] = list(DOMAINS)
         for row in out["steps"]:                 # the search space and doc of each value (config.yaml)
-            table = ((cfg.get("stages") or {}).get(row["use"]) or {}).get("params") or {}
+            entry = (cfg.get("stages") or {}).get(row["use"]) or {}
+            table = entry.get("params") or {}
+            row["resources"] = {"device": (entry.get("resources") or {}).get("device"), "cache": entry.get("cache"),
+                                "cache_code": entry.get("cache_code")}
+            row["file"] = "src/" + row.pop("module").replace(".", "/") + ".py" if row.get("module") else None
             row["params"] = [{"name": k, "value": v, "source": row["sources"].get(k, "?"),
                               "space": (table.get(k) or {}).get("space") if isinstance(table.get(k), dict) else None,
                               "doc": (table.get(k) or {}).get("doc") if isinstance(table.get(k), dict) else None}

@@ -122,6 +122,9 @@ def _imports(src: str) -> set[str]:
     return out
 
 
+_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
 def code_dependencies(cls: type) -> dict[str, str]:
     """Every modules.* file a stage depends on, transitively, with its content hash."""
     import inspect
@@ -140,7 +143,7 @@ def code_dependencies(cls: type) -> dict[str, str]:
             path = _module_file(name)
             if not path:
                 continue
-            files[os.path.relpath(path)] = _file_fingerprint(path)
+            files[os.path.relpath(path, _REPO)] = _file_fingerprint(path)   # the same from any working directory
             with open(path, encoding="utf-8", errors="replace") as f:
                 todo.extend(_imports(f.read()) - seen)
         _CLOSURE[key] = dict(sorted(files.items()))
@@ -245,6 +248,12 @@ class Stage:
     @dataclass
     class Params:
         pass
+
+    @classmethod
+    def domain(cls) -> str:
+        """What the stage works on: its package under pipeline.stages (audio, lyrics, ..., notes, output)."""
+        parts = cls.__module__.split(".")
+        return parts[2] if parts[:2] == ["pipeline", "stages"] and len(parts) > 3 else "other"
 
     def __init__(self, params: dict | None = None, inputs: dict | None = None, outputs: dict | None = None,
                  id: str | None = None):
@@ -541,10 +550,11 @@ class Pipeline:
                 st = cls({**self.params.get(name, {})}, {}, {}, id=name)
             except Exception as e:  # noqa: BLE001  (a stage without values in the config cannot be placed)
                 modules.append({"use": name, "inputs": dict(cls.inputs), "outputs": dict(cls.outputs), "gaps": None,
+                                "domain": cls.domain(),
                                 "why": f"no values for it in the configuration ({e})"})
                 continue
             fam = family(name)
-            modules.append({"use": name, "inputs": dict(cls.inputs), "outputs": dict(cls.outputs), "why": "",
+            modules.append({"use": name, "inputs": dict(cls.inputs), "outputs": dict(cls.outputs), "why": "", "domain": cls.domain(),
                             "gaps": self._gaps([st], list(self.stages), None, initial,
                                                lambda pos, fam=fam: split_msg(j) if (j := interior(self.stages, pos)) is not None
                                                and groups[j]["family"] != fam else "", ref)})
@@ -560,6 +570,7 @@ class Pipeline:
             sources = {k: spec.sources.get(k) or self.param_sources.get(spec.use, {}).get(k, "?") for k in values}
             steps.append({
                 "id": name, "use": spec.use, "enabled": st is not None, "group": group_of.get(name),
+                "domain": cls.domain() if cls else "other", "module": cls.__module__ if cls else None,
                 "inputs": dict(st.input_names) if st else dict(cls.inputs if cls else {}),
                 "outputs": dict(st.output_names) if st else dict(cls.outputs if cls else {}),
                 "alternatives": list(dict.fromkeys([*alternatives(spec.use),
@@ -568,6 +579,9 @@ class Pipeline:
                 "notes": [n for n in notes if n.startswith(sid + ":")],
                 "gaps": gaps.get(id(st)) if st else None,
                 "params": values, "sources": sources})
+        for g in groups:                            # a group's domain: its first step's
+            first = next(x for x in steps if x["id"] == g["members"][0])
+            g["domain"] = first["domain"]
         return {"order": [ref[id(st)] for st in self.stages], "steps": steps, "groups": groups,
                 "modules": modules, "problems": problems, "notes": notes}
 
