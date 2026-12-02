@@ -149,7 +149,7 @@ def test_repeated_contract_warnings_show_once_then_count():
 def test_untimed_words_stay_none_until_the_fallback_step_places_them(caplog):
     from modules.Speech_Recognition.Whisper import convert_to_transcribed_data
     from pipeline.core import Context
-    from pipeline.stages import PlaceUntimedWords
+    from pipeline.stages.lyrics.words_place_untimed import PlaceUntimedWords
     words = convert_to_transcribed_data({"segments": [{"words": [
         {"word": "1", "score": 0.0}, {"word": "a", "start": 1.0, "end": 1.4, "score": 0.9},
         {"word": "2", "score": 0.0}, {"word": "b", "start": 2.0, "end": 2.4, "score": 0.9}]}]})
