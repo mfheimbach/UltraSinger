@@ -284,3 +284,24 @@ def test_rescore_reads_stored_charts_under_each_metric_variant(tmp_path, monkeyp
     again = rescore.run(plan, "t", "cpu", workers=1)           # second time: from the store
     assert os.path.exists(again)
     assert metrics.version(plan["metrics"]) != metrics.version(rescore.variants(plan)["no_text"])
+
+
+def test_review_page_is_one_zoomable_timeline_per_song():
+    import json as _json
+    import re as _re
+    from evaluation import review, usdx
+
+    def song(notes):
+        s = usdx.Song(path="x.txt", headers={"LANGUAGE": "English"})
+        s.notes = [usdx.Note(":", a, b, p, t, line_start=ls) for a, b, p, t, ls in notes]
+        return s
+    gt = song([(0.0, 0.4, 0, "la", True), (0.5, 0.9, 2, "di", False), (2.0, 2.5, 4, "</da", True)])
+    pred = song([(0.05, 0.45, 12, "la", True), (0.6, 1.0, 9, "do", False), (5.0, 5.3, 0, "new", False)])
+    html = review.page([review.song_section("A - B", gt, pred)], "test")
+    blob = _re.search(r'<script type="application/json" class="song-data">(.*?)</script>', html, _re.S).group(1)
+    d = _json.loads(blob)                                           # "</" in a syllable does not end the script
+    assert [ln["words"] for ln in d["lines"]] == ["ladi", "</da"]
+    assert d["notes"][0]["o"][2] == 0                               # ours drawn in the chart's octave (12 -> 0)
+    assert d["notes"][1]["dom"] == "pitch" and d["notes"][2]["o"] is None and len(d["extras"]) == 1
+    assert abs(sum(sum(ln["loss"].values()) for ln in d["lines"]) - (100 - 100 * review.terms(gt, pred)["score"])) < 1e-3
+    assert 'id="zoom"' in html and "drawTimeline" in html and ".chart {" in html   # assets inlined: one file, offline
