@@ -2,13 +2,20 @@
 
 The UI holds no logic of its own: every action is a CLI command started in the background (as
 `--detach` does) and every view reads what those commands write (results/: run logs and status
-files, reports, review pages, the store). Reads are files under results/ only; writes are runs.
+files, reports, review pages, the store). Reads are files under results/ only; writes are runs and
+the plan (experiments.yaml: checked like `us check` does, the old file kept under results/plans/).
+The pipeline view is Pipeline.layout() of the configuration with a list of overrides.
 
     GET  /                   the page (static/)
     GET  /api/state          the active run (its bars), recent runs, results
     GET  /api/plan           experiments, tuning groups, metric variants, train songs
     GET  /api/file?path=     a result file (results/ only: .md, .html, .yaml, .csv)
     GET  /api/log?path=&n=   the last n lines of a run log
+    GET  /api/plan/text      experiments.yaml as text, and its version
+    POST /api/plan/check     {text}: would it load (every configuration builds and type-checks)?
+    POST /api/plan/save      {text, version}: check, keep the old file (results/plans/), write, reload
+    POST /api/plan/add       {text, experiment, name, overrides}: the text with that configuration added
+    POST /api/pipeline       {overrides}: the step list with valid positions, engines, problems
     POST /api/start {...}    start exp | tune | rescore | review (validated against the plan)
     POST /api/stop {now}     stop the active run (now: at once)
 
@@ -105,6 +112,7 @@ class Workbench:
     def plan_info(self) -> dict:
         p = self.plan
         exps = {n: {"songs": s.get("songs"), "configs": list((s.get("configs") or {}).keys()),
+                    "overrides": {k: list(v or []) for k, v in (s.get("configs") or {}).items()},
                     "reference": s.get("reference"), "report": s.get("report")} for n, s in p["experiments"].items()}
         groups = [{"name": g["name"], "params": g["params"], "with": g.get("with") or []} for g in p["tuning"]["groups"]]
         return {"experiments": exps, "groups": groups, "metric_variants": p.get("metric_variants") or {},
@@ -120,6 +128,59 @@ class Workbench:
                 except (OSError, ValueError):
                     self._train = []
             return self._train
+
+    # --- the plan as text, and the pipeline
+    def plan_text(self) -> dict:
+        from evaluation.plan import version
+        with open(self.plan["plan_path"], encoding="utf-8") as f:
+            text = f.read()
+        return {"text": text, "version": version(text), "path": os.path.basename(self.plan["plan_path"])}
+
+    def plan_check(self, text: str) -> None:
+        from evaluation.plan import check_text
+        try:
+            check_text(text, self.plan["plan_path"])
+        except ValueError as e:
+            raise BadRequest(str(e)) from None
+
+    def plan_save(self, text: str, expected: str) -> dict:
+        from evaluation.plan import save_text, version
+        with self._lock:
+            try:
+                new = save_text(text, expected, self.plan["plan_path"], keep=os.path.join(self.results, "plans"))
+            except ValueError as e:
+                raise BadRequest(str(e)) from None
+            new["evaluation"]["results"] = self.plan["evaluation"]["results"]   # the folder this server reads
+            self.plan, self._train = new, None
+        return {"version": version(text)}
+
+    def plan_add(self, req: dict) -> dict:
+        from evaluation.plan import add_config
+        overrides = req.get("overrides") or []
+        if not isinstance(overrides, list) or not all(isinstance(o, str) for o in overrides):
+            raise BadRequest("overrides: a list of strings")
+        try:
+            return {"text": add_config(req.get("text") or "", str(req.get("experiment")), str(req.get("name") or ""), overrides)}
+        except Exception as e:  # noqa: BLE001  (ruamel parse errors have no common base)
+            raise BadRequest(str(e)) from None
+
+    def pipeline(self, overrides: list) -> dict:
+        """The configuration's step list with the plan's evaluation overrides and these on top."""
+        import pipeline.stages  # noqa: F401  (registers the stages)
+        from evaluation.plan import INITIAL
+        from pipeline import config
+        from pipeline.core import load_preset
+        if not isinstance(overrides, list) or not all(isinstance(o, str) for o in overrides):
+            raise BadRequest("overrides: a list of strings")
+        cfg, base = self.plan["config"], list(self.plan["evaluation"].get("overrides") or [])
+        try:
+            p = load_preset(cfg, base + overrides)
+        except (KeyError, ValueError) as e:
+            raise BadRequest(str(e).strip('"')) from None
+        out = p.layout(INITIAL, config.declared_engines(cfg))
+        plain = load_preset(cfg, base)
+        out["defaults"] = {(s.ref or s.id or s.use): {"enabled": s.enabled, "use": s.use} for s in plain.declared}
+        return out
 
     # --- starting and stopping
     def argv(self, req: dict) -> tuple[list[str], bool]:
@@ -213,6 +274,8 @@ def handler(bench: Workbench):
                     return self._json(bench.state())
                 if u.path == "/api/plan":
                     return self._json(bench.plan_info())
+                if u.path == "/api/plan/text":
+                    return self._json(bench.plan_text())
                 if u.path == "/api/file":
                     path = bench.inside(q.get("path", ""))
                     with open(path, "rb") as f:
@@ -233,6 +296,15 @@ def handler(bench: Workbench):
                     return self._json(bench.start(body))
                 if self.path == "/api/stop":
                     return self._json(bench.stop(bool(body.get("now"))))
+                if self.path == "/api/plan/check":
+                    bench.plan_check(str(body.get("text") or ""))
+                    return self._json({"ok": True})
+                if self.path == "/api/plan/save":
+                    return self._json(bench.plan_save(str(body.get("text") or ""), str(body.get("version") or "")))
+                if self.path == "/api/plan/add":
+                    return self._json(bench.plan_add(body))
+                if self.path == "/api/pipeline":
+                    return self._json(bench.pipeline(body.get("overrides") or []))
                 self._json({"error": "not found"}, 404)
             except (BadRequest, ValueError) as e:
                 self._json({"error": str(e)}, 400)

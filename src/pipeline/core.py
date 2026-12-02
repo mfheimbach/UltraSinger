@@ -323,6 +323,7 @@ class StepSpec:
     outputs: dict = field(default_factory=dict)
     enabled: bool = True
     sources: dict = field(default_factory=dict)    # param -> where a per-step value came from
+    ref: str = ""                                  # the name overrides use (stays when `use` swaps the stage)
 
 
 class Pipeline:
@@ -335,6 +336,7 @@ class Pipeline:
         self.runner = runner
         self.params = params or {}
         self.param_sources = param_sources or {}
+        self.declared = list(steps)                 # every step, disabled ones included (the layout view)
         self.specs = [s for s in steps if s.enabled]
         self.stages = []
         for s in self.specs:
@@ -436,6 +438,51 @@ class Pipeline:
             lines.append(f"after {after}{mark}")
         self.bind(initial)
         return "\n".join(lines)
+
+    def layout(self, initial, declared: dict | None = None) -> dict:
+        """The step list as the workbench draws it: every declared step (disabled ones in place), what
+        each reads and writes, the engines that could stand in (alternatives()), and for every enabled
+        step each gap between the other enabled steps: 'here' (where it is), 'ok' (every input
+        available), 'unused' (runs, but nothing reads its output there) or 'no'. Steps are named by
+        the name overrides use (`ref`: it stays when `use` swaps the stage).
+        declared: {step: [stage, ...]} engines the configuration names for a step (its space)."""
+        problems, notes = self.validate(initial), self.unused_outputs(initial)
+        ref = {id(st): spec.ref or st.id for spec, st in zip(self.specs, self.stages)}
+        gaps = {}
+        for idx, st in enumerate(self.stages):
+            rest = self.stages[:idx] + self.stages[idx + 1:]
+            valid = set(self.where(st.id, initial))
+            row = []
+            for pos in range(len(rest) + 1):
+                if pos == idx:
+                    status = "here"
+                elif pos not in valid:
+                    status = "no"
+                else:
+                    trial = Pipeline.__new__(Pipeline)
+                    trial.name, trial.stages = self.name, rest[:pos] + [st] + rest[pos:]
+                    dead = any(n.startswith(st.id + ":") for n in trial.unused_outputs(initial))
+                    status = "unused" if dead else "ok"
+                row.append({"after": ref[id(rest[pos - 1])] if pos else None, "status": status})
+            gaps[id(st)] = row
+        self.bind(initial)
+        live = {id(spec): st for spec, st in zip(self.specs, self.stages)}
+        steps = []
+        for spec in self.declared:
+            name = spec.ref or spec.id or spec.use
+            st = live.get(id(spec))
+            cls = REGISTRY.get(spec.use)
+            sid = st.id if st else (spec.id or spec.use)
+            steps.append({
+                "id": name, "use": spec.use, "enabled": st is not None,
+                "inputs": dict(st.input_names) if st else dict(cls.inputs if cls else {}),
+                "outputs": dict(st.output_names) if st else dict(cls.outputs if cls else {}),
+                "alternatives": list(dict.fromkeys([*alternatives(spec.use),
+                                                    *sorted((declared or {}).get(name, []))])),
+                "problems": [p for p in problems if p.startswith(sid + ":")],
+                "notes": [n for n in notes if n.startswith(sid + ":")],
+                "gaps": gaps.get(id(st)) if st else None})
+        return {"order": [ref[id(st)] for st in self.stages], "steps": steps, "problems": problems, "notes": notes}
 
     def run(self, ctx: Context, store: dict) -> dict:
         # production order matters for "a|b" slots (most recent wins); it travels with the store,
@@ -649,6 +696,7 @@ def load_preset(path_or_dict, overrides: list[str] | None = None) -> Pipeline:
     steps = [StepSpec(**{k: v for k, v in s.items()}) for s in copy.deepcopy(r["steps"])]
     for s in steps:
         s.sources = {k: r["name"] + " (step)" for k in s.params}
+        s.ref = s.id or s.use
     by_id = {(s.id or s.use): s for s in steps}
 
     def place(spec, where, ref, ov):
@@ -665,7 +713,7 @@ def load_preset(path_or_dict, overrides: list[str] | None = None) -> Pipeline:
             if not m:
                 raise ValueError(f"override '{ov}': expected +stage[#id][@after=step|@before=step]")
             spec = StepSpec(use=m.group(1), id=m.group(2))
-            sid = spec.id or spec.use
+            sid = spec.ref = spec.id or spec.use
             if sid in by_id:
                 raise ValueError(f"override '{ov}': step '{sid}' exists; give the new one an id with #id")
             by_id[sid] = spec
@@ -700,6 +748,25 @@ def load_preset(path_or_dict, overrides: list[str] | None = None) -> Pipeline:
             by_id[step_id].params[key] = parsed
             by_id[step_id].sources[key] = origin
     return Pipeline(steps, r["name"], r["params"], r["sources"], r.get("resources"), r.get("runner"))
+
+
+def _in_place(cls) -> bool:
+    """A transform: every output rewrites one of its inputs (notes -> notes); not an engine."""
+    reads = {a for spec in cls.inputs.values() for a in spec.split("|")}
+    return all(v.startswith("@") or v in reads for v in cls.outputs.values())
+
+
+def alternatives(stage_name: str) -> list[str]:
+    """Engines that could stand in for stage_name (pitch.rmvpe | pitch.crepe | pitch.fcpe): registered
+    stages writing the same artifacts, stage_name first (what they read may differ: validate() says
+    whether the swap runs). In-place transforms (notes -> notes) are steps of their own, not engines:
+    no alternatives found for them (a configuration can still declare some). Test stages left out."""
+    cls = REGISTRY.get(stage_name)
+    if cls is None or _in_place(cls):
+        return [stage_name]
+    same = sorted(n for n, c in REGISTRY.items() if n != stage_name and not n.startswith("test.")
+                  and dict(c.outputs) == dict(cls.outputs) and not _in_place(c))
+    return [stage_name, *same]
 
 
 def describe(params: dict | None = None) -> str:

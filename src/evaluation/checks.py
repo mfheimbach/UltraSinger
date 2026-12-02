@@ -51,16 +51,8 @@ def run(plan: dict, soak: int, device: str, values: bool = False) -> int:
         _line("onnxruntime on CUDA in a GPU worker", *_onnx_cuda())
 
     try:
-        from evaluation.tuning import dims_of
-        from pipeline import config
-        from pipeline.core import load_preset
-        load_preset(plan["config"]).validate({"audio.mix", "media"})
-        for g in plan["tuning"]["groups"]:
-            dims_of(config.with_steps(plan["config"], g.get("with")), g["params"])
-            load_preset(plan["config"], g.get("with") or []).validate({"audio.mix", "media"})
-        from evaluation.experiments import configs
-        for spec in plan["experiments"].values():
-            configs(plan, spec)
+        from evaluation.plan import verify
+        verify(plan)
         _line("configuration, experiments, tuning groups", True)
     except Exception as e:  # noqa: BLE001
         _line("configuration, experiments, tuning groups", False, f"{type(e).__name__}: {e}")

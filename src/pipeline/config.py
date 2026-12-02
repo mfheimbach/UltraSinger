@@ -134,6 +134,16 @@ def chaos_param(data: dict, stage: str) -> str | None:
     return ((data["stages"].get(stage) or {}).get("chaos") or {}).get("seed")
 
 
+def declared_engines(data: dict) -> dict[str, list[str]]:
+    """{step id: [stage, ...]}: the engines a step's search space names (space: use:)."""
+    out = {}
+    for s in _steps(data):
+        use = (s.get("space") or {}).get("use")
+        if use:
+            out[s.get("id") or s["use"]] = [s["use"], *[u for u in use if u != s["use"]]]
+    return out
+
+
 def _step(data: dict, step_id: str) -> dict:
     for s in _steps(data):
         if (s.get("id") or s["use"]) == step_id:

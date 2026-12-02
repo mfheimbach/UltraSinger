@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>UltraSinger workbench</title>
 <link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:,">
 </head>
 <body>
 <div class="app">
@@ -12,6 +13,8 @@
     <h1>UltraSinger workbench</h1>
     <nav role="tablist">
       <button role="tab" data-tab="runs" aria-selected="true">Runs</button>
+      <button role="tab" data-tab="pipeline" aria-selected="false">Pipeline</button>
+      <button role="tab" data-tab="plan" aria-selected="false">Plan</button>
       <button role="tab" data-tab="results" aria-selected="false">Results</button>
       <button role="tab" data-tab="metrics" aria-selected="false">Metrics</button>
     </nav>
@@ -59,6 +62,54 @@
     <div class="card">
       <h2>Recent runs</h2>
       <ul id="runs" class="list"></ul>
+    </div>
+  </section>
+
+  <section id="tab-pipeline" class="tab" hidden>
+    <div class="card toolbar">
+      <label>Start from <select id="pl-base"></select></label>
+      <div id="pl-overrides" class="chips"></div>
+      <button class="btn secondary" id="pl-reset">Reset</button>
+    </div>
+    <div id="pl-problems"></div>
+    <div class="pl-split">
+      <div class="card"><ol id="pl-steps" class="steps"></ol></div>
+      <div class="pl-side">
+        <div class="card" id="pl-detail"><p class="muted">Click a step (or drag it): the gaps show where it can go.</p></div>
+        <div class="card legend">
+          <h2>Gaps</h2>
+          <div><span class="sw ok"></span>runs there: every input available</div>
+          <div><span class="sw unused"></span>runs, but nothing reads its output afterwards</div>
+          <div><span class="sw here"></span>the selected step: where it is now</div>
+          <div><span class="sw no"></span>an input would be missing</div>
+          <p class="hint">Moves, switches and engine swaps become overrides (<code>step.after=…</code>, <code>step.enabled=…</code>,
+            <code>step.use=…</code>). A swapped engine takes its values from config.yaml's stage table.</p>
+        </div>
+        <form class="card" id="pl-save">
+          <h2>Add to the plan</h2>
+          <label>Experiment <select name="experiment"></select></label>
+          <label>Name <input name="cname" placeholder="e.g. rosvot_late" required pattern="[A-Za-z0-9_.\-]+"></label>
+          <button type="submit">Add as configuration</button>
+          <p class="hint">Opens the Plan tab with the configuration added; check and save there.</p>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-plan" class="tab" hidden>
+    <div class="card">
+      <div class="toolbar">
+        <h2 id="plan-name">experiments.yaml</h2>
+        <span id="plan-state" class="muted"></span>
+        <span class="spacer"></span>
+        <button class="btn secondary" id="plan-reload">Reload from disk</button>
+        <button class="btn secondary" id="plan-check">Check</button>
+        <button class="btn" id="plan-save">Save</button>
+      </div>
+      <div id="plan-msg"></div>
+      <textarea id="plan-text" spellcheck="false" wrap="off"></textarea>
+      <p class="hint">Ctrl+S saves. Saving checks first (every experiment configuration and tuning group must build and
+        type-check) and keeps the previous file under results/plans/. A run already going keeps the plan it started with.</p>
     </div>
   </section>
 
