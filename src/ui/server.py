@@ -16,7 +16,7 @@ The pipeline view is Pipeline.layout() of the configuration with a list of overr
     POST /api/plan/save      {text, version}: check, keep the old file (results/plans/), write, reload
     POST /api/plan/add       {text, experiment, name, overrides}: the text with that configuration added
     POST /api/pipeline       {overrides}: the step list with valid positions, engines, problems
-    POST /api/start {...}    start exp | tune | rescore | review (validated against the plan)
+    POST /api/start {...}    start exp [configs] | tune | rescore | review [overrides] (validated against the plan)
     POST /api/stop {now}     stop the active run (now: at once)
 
 POST requests need the header X-Ultrasinger: 1, which a page from another site cannot send.
@@ -85,15 +85,17 @@ class Workbench:
         found = []
         r = self.results
 
-        def add(kind, name, rel):
+        def add(kind, name, rel, **extra):
             p = os.path.join(r, rel)
             if os.path.isfile(p):
-                found.append({"kind": kind, "name": name, "path": rel, "time": os.path.getmtime(p)})
+                m = re.search(r"-(\d+)songs$", os.path.dirname(rel) if kind != "review" else "")
+                found.append({"kind": kind, "name": name, "path": rel, "time": os.path.getmtime(p),
+                              "songs": int(m.group(1)) if m else None, **extra})
         for exp in _ls(os.path.join(r, "reports")):
             for run in _ls(os.path.join(r, "reports", exp)):
-                add("experiment", f"{exp} · {run}", f"reports/{exp}/{run}/summary.md")
+                add("experiment", f"{exp} · {run}", f"reports/{exp}/{run}/summary.md", experiment=exp)
         for run in _ls(os.path.join(r, "tuning")):
-            add("tuning", run, f"tuning/{run}/report.md")
+            add("tuning", run, f"tuning/{run}/report.md", groups=_groups(os.path.join(r, "tuning", run, "candidate.yaml")))
         for f in _ls(os.path.join(r, "rescore")):
             add("rescore", f[:-3], f"rescore/{f}")
         for f in _ls(os.path.join(r, "review")):
@@ -178,6 +180,13 @@ class Workbench:
         except (KeyError, ValueError) as e:
             raise BadRequest(str(e).strip('"')) from None
         out = p.layout(INITIAL, config.declared_engines(cfg))
+        for row in out["steps"]:                 # the search space and doc of each value (config.yaml)
+            table = ((cfg.get("stages") or {}).get(row["use"]) or {}).get("params") or {}
+            row["params"] = [{"name": k, "value": v, "source": row["sources"].get(k, "?"),
+                              "space": (table.get(k) or {}).get("space") if isinstance(table.get(k), dict) else None,
+                              "doc": (table.get(k) or {}).get("doc") if isinstance(table.get(k), dict) else None}
+                             for k, v in row["params"].items()]
+            del row["sources"]
         plain = load_preset(cfg, base)
         out["defaults"] = {(s.ref or s.id or s.use): {"enabled": s.enabled, "use": s.use} for s in plain.declared}
         return out
@@ -196,7 +205,11 @@ class Workbench:
             name = req.get("name")
             if name not in self.plan["experiments"]:
                 raise BadRequest(f"no experiment {name!r}")
-            return ["exp", name, *size], True
+            only = req.get("configs") or []
+            known = (self.plan["experiments"][name].get("configs") or {})
+            if not isinstance(only, list) or any(c not in known for c in only):
+                raise BadRequest(f"experiment {name}: configurations are {sorted(known)}")
+            return ["exp", name, *(["--configs", ",".join(only)] if only else []), *size], True
         if cmd == "tune":
             known = {g["name"]: g for g in self.plan["tuning"]["groups"]}
             groups = req.get("groups") or []
@@ -217,7 +230,13 @@ class Workbench:
             train = set(self.train())
             if any(s not in train for s in picked) or len(picked) > 8:
                 raise BadRequest("review: up to 8 train songs")
-            return ["review", *(["--songs", ",".join(picked)] if picked else [])], False
+            overrides = [f"{o[1:]}.enabled=false" if o.startswith("-") else o for o in req.get("overrides") or []]
+            if overrides:
+                problems = self.pipeline(overrides)["problems"]     # builds, or BadRequest with the reason
+                if problems:
+                    raise BadRequest("this configuration does not run: " + "; ".join(problems))
+            return ["review", *(["--songs", ",".join(picked)] if picked else []),
+                    *(["--set", *overrides] if overrides else [])], False
         raise BadRequest("cmd: exp | tune | rescore | review")
 
     def start(self, req: dict) -> dict:
@@ -235,6 +254,17 @@ class Workbench:
         if not held:
             raise BadRequest("no active run")
         return {"stopped": held.get("pid"), "now": now}
+
+
+def _groups(candidate: str) -> list[str]:
+    """The groups a tuning run searched (its candidate.yaml)."""
+    import yaml
+    try:
+        with open(candidate, encoding="utf-8") as f:
+            ev = (yaml.safe_load(f) or {}).get("evidence") or {}
+        return [g.get("name") for g in ev.get("groups") or [] if isinstance(g, dict)]
+    except (OSError, yaml.YAMLError):
+        return []
 
 
 def _ls(path: str) -> list[str]:

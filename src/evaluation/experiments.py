@@ -42,7 +42,9 @@ def configs(plan: dict, spec: dict) -> dict[str, list[str]]:
     return out
 
 
-def run(plan: dict, name: str, device: str, allow_protected: bool = False, progress=None) -> str:
+def run(plan: dict, name: str, device: str, allow_protected: bool = False, progress=None,
+        only: list[str] | None = None) -> str:
+    """only: these configurations and the reference (the rest of the experiment is left out)."""
     from pipeline.log import console
     progress = progress or console
     spec = plan["experiments"].get(name)
@@ -50,6 +52,11 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
         raise SystemExit(f"no experiment {name!r} (experiments.yaml: {sorted(plan['experiments'])})")
     songs = select(plan, spec["songs"], allow_protected)
     labels = configs(plan, spec)
+    if only:
+        unknown = sorted(set(only) - set(labels))
+        if unknown:
+            raise SystemExit(f"experiment {name}: no configuration {unknown} (has {sorted(labels)})")
+        labels = {k: v for k, v in labels.items() if k in only or k == spec.get("reference")}
     jobs = [Job(s, label, ov) for s in songs for label, ov in labels.items()]
     progress(f"experiment {name}: {len(songs)} songs x {len(labels)} configurations = {len(jobs)} jobs on {device}")
     from pipeline import bars

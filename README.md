@@ -60,7 +60,7 @@ us adopt results/tuning/<time>/candidate.yaml --note "why"   # into config.yaml,
 us exp engines --songs 3         # any run on fewer songs first: small, then medium, then the full size
 us review                        # where the note score is lost, line by line (HTML, train songs)
 us rescore engines               # stored charts under other metric parameters (metric_variants)
-us ui --open                     # the workbench in the browser: runs, pipeline (move/switch/swap steps), plan editor, results, metrics
+us ui --open                     # the workbench: the pipeline as the bench (move, switch, swap, set values; run, tune, review), results, plan
 ```
 
 Tuning searches each named group on one fixed subset of the train songs, keeps a change only if it

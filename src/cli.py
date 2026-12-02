@@ -95,6 +95,7 @@ def parser() -> argparse.ArgumentParser:
     x.add_argument("name", nargs="?")
     x.add_argument("--list", action="store_true")
     x.add_argument("--allow-protected", action="store_true", help="read a decision-only split (holdout, test): the final test only")
+    x.add_argument("--configs", default="", help="comma-separated configurations to run (with the reference; default: all)")
     t = sub.add_parser("tune", help="tune named groups of experiments.yaml (nothing by default)")
     t.add_argument("--groups", default="", help="comma-separated group names")
     t.add_argument("--changed", action="store_true", help="groups whose stage code changed since the last tuning")
@@ -303,7 +304,8 @@ def _evaluation(a, plan) -> int:
                 print(f"{n:16s} songs {spec['songs']}, reports {spec['report']}")
             return 0
         from evaluation import experiments
-        experiments.run(plan, a.name, device(a.device), a.allow_protected)
+        only = [x.strip() for x in a.configs.split(",") if x.strip()] or None
+        experiments.run(plan, a.name, device(a.device), a.allow_protected, only=only)
     elif a.cmd == "tune":
         from evaluation import tuning
         if a.list:

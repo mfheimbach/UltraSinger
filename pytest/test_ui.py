@@ -144,3 +144,23 @@ def test_plan_text_check_save_and_add(ui, plan_copy):
     assert len(kept) == 1 and open(os.path.join(bench.results, "plans", kept[0])).read() == text
     assert "late_rosvot" in json.loads(_get(base + "/api/plan")[1])["experiments"]["engines"]["configs"]
     assert bench.plan["evaluation"]["results"] == bench.results
+
+
+def test_bench_runs_a_configuration_reviews_overrides_and_lists_tuned_groups(ui, monkeypatch):
+    base, bench = ui
+    started = []
+    monkeypatch.setattr("evaluation.jobs.start", lambda results, argv, exclusive=True: started.append(argv)
+                        or {"pid": 1, "log": os.path.join(results, "runs", "x.log"), "command": argv})
+    assert _post(base + "/api/start", {"cmd": "exp", "name": "engines", "configs": ["rosvot"], "songs": "3"})[0] == 200
+    assert started[-1] == ["exp", "engines", "--configs", "rosvot", "--songs", "3"]
+    assert _post(base + "/api/start", {"cmd": "exp", "name": "engines", "configs": ["nope"]})[0] == 400
+    assert _post(base + "/api/start", {"cmd": "review", "overrides": ["-notes.merge", "notes.calibrate.offset=-0.2"]})[0] == 200
+    assert started[-1] == ["review", "--set", "notes.merge.enabled=false", "notes.calibrate.offset=-0.2"]   # no "-x" for argparse
+    code, err = _post(base + "/api/start", {"cmd": "review", "overrides": ["tempo.before=separate"]})
+    assert code == 400 and "does not run" in err["error"]
+    run = os.path.join(bench.results, "tuning", "20261202-0900-3songs")
+    os.makedirs(run)
+    open(os.path.join(run, "report.md"), "w").write("# Tuning\n")
+    open(os.path.join(run, "candidate.yaml"), "w").write("evidence:\n  groups:\n  - {name: note timing, adopted: []}\n")
+    t = next(r for r in json.loads(_get(base + "/api/state")[1])["results"] if r["kind"] == "tuning")
+    assert t["groups"] == ["note timing"] and t["songs"] == 3

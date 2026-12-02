@@ -443,7 +443,8 @@ class Pipeline:
         """The step list as the workbench draws it: every declared step (disabled ones in place), what
         each reads and writes, the engines that could stand in (alternatives()), and for every enabled
         step each gap between the other enabled steps: 'here' (where it is), 'ok' (every input
-        available), 'unused' (runs, but nothing reads its output there) or 'no'. Steps are named by
+        available), 'unused' (runs, but nothing reads its output there) or 'no' (with `why`: the first
+        input that would be missing, of this step or of one after it). Steps are named by
         the name overrides use (`ref`: it stays when `use` swaps the stage).
         declared: {step: [stage, ...]} engines the configuration names for a step (its space)."""
         problems, notes = self.validate(initial), self.unused_outputs(initial)
@@ -463,7 +464,12 @@ class Pipeline:
                     trial.name, trial.stages = self.name, rest[:pos] + [st] + rest[pos:]
                     dead = any(n.startswith(st.id + ":") for n in trial.unused_outputs(initial))
                     status = "unused" if dead else "ok"
-                row.append({"after": ref[id(rest[pos - 1])] if pos else None, "status": status})
+                why = ""
+                if status == "no":
+                    trial = Pipeline.__new__(Pipeline)
+                    trial.name, trial.stages = self.name, rest[:pos] + [st] + rest[pos:]
+                    why = next(iter(trial.validate(initial)), "")
+                row.append({"after": ref[id(rest[pos - 1])] if pos else None, "status": status, "why": why})
             gaps[id(st)] = row
         self.bind(initial)
         live = {id(spec): st for spec, st in zip(self.specs, self.stages)}
@@ -473,6 +479,11 @@ class Pipeline:
             st = live.get(id(spec))
             cls = REGISTRY.get(spec.use)
             sid = st.id if st else (spec.id or spec.use)
+            if st:
+                values = dataclasses.asdict(st.params)
+            else:
+                values = {**self.params.get(spec.use, {}), **spec.params}
+            sources = {k: spec.sources.get(k) or self.param_sources.get(spec.use, {}).get(k, "?") for k in values}
             steps.append({
                 "id": name, "use": spec.use, "enabled": st is not None,
                 "inputs": dict(st.input_names) if st else dict(cls.inputs if cls else {}),
@@ -481,7 +492,8 @@ class Pipeline:
                                                     *sorted((declared or {}).get(name, []))])),
                 "problems": [p for p in problems if p.startswith(sid + ":")],
                 "notes": [n for n in notes if n.startswith(sid + ":")],
-                "gaps": gaps.get(id(st)) if st else None})
+                "gaps": gaps.get(id(st)) if st else None,
+                "params": values, "sources": sources})
         return {"order": [ref[id(st)] for st in self.stages], "steps": steps, "problems": problems, "notes": notes}
 
     def run(self, ctx: Context, store: dict) -> dict:
