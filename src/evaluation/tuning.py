@@ -57,8 +57,9 @@ class Dim:
     prefer: object = None
 
 
-def dims_of(cfg: dict, params: list[str]) -> list[Dim]:
-    """The group's parameters as dimensions (conditionals from config.search: enabled / when / use)."""
+def dims_of(cfg: dict, params: list[str], spaces: dict | None = None) -> list[Dim]:
+    """The group's parameters as dimensions (conditionals from config.search: enabled / when / use);
+    spaces: the group's own ranges or value lists (experiments.yaml) over the configuration's."""
     out: list[Dim] = []
 
     def add(tree, parent):
@@ -78,7 +79,7 @@ def dims_of(cfg: dict, params: list[str]) -> list[Dim]:
                             add(sub, (key, v))
             else:
                 out.append(Dim(key, "choice", list(sp), parent=parent, prefer=prefer))
-    add(config.search(cfg, params), None)
+    add(config.search(cfg, params, spaces), None)
     return out
 
 
@@ -91,8 +92,11 @@ def _prefer(cfg: dict, key: str):
     return e.get("prefer") if isinstance(e, dict) else None
 
 
-def patience(t: dict, n_dims: int) -> int:
-    """TPE trials without a gain before a group stops: more dimensions, more patience."""
+def patience(t: dict, n_dims: int, g: dict | None = None) -> int:
+    """TPE trials without a gain before a group stops: more dimensions, more patience. A group's own
+    `patience` replaces both."""
+    if g and g.get("patience") is not None:
+        return int(g["patience"])
     return max(int(t["patience"]), int(t.get("patience_per_dim", 0)) * n_dims)
 
 
@@ -182,7 +186,7 @@ class Tuner:
         """An upper bound of the jobs a group runs: effect probe, noise replicates, base, candidates
         (grid points, or the TPE budget plus the response-surface point)."""
         n = len(self.songs)
-        dims = dims_of(self.cfg, g["params"]) if dims is None else dims
+        dims = dims_of(self.cfg, g["params"], g.get("spaces")) if dims is None else dims
         probe = 0
         if self.t["effect_probe"] and not probed:
             probe = sum(len(d.choices) if d.kind == "choice" else 2 for d in dims) * min(int(self.t["probe_songs"]), n)
@@ -232,7 +236,7 @@ class Tuner:
 
     # --- one group
     def group(self, g: dict) -> dict:
-        dims = dims_of(self.cfg, g["params"])
+        dims = dims_of(self.cfg, g["params"], g.get("spaces"))
         self.progress(f"\n=== {g['name']}: {[d.key for d in dims]}")
         self.lines += [f"## {g['name']}", ""]
         if self.t["effect_probe"]:
@@ -253,7 +257,7 @@ class Tuner:
                 bars.run(detail=f"candidate {i}/{len(pts)}: {' '.join(overrides(p, dims))}")
                 cand.append((p, *self.score(overrides(p, dims))[:2]))
         else:
-            cand = self.tpe(dims, trials, base_mean)
+            cand = self.tpe(dims, trials, base_mean, g)
         k = max(2, len(cand))
         thr = max(float(self.t["min_gain"]), sd * math.sqrt(2 * math.log(k)))
         best = max(cand, key=lambda c: c[1])
@@ -270,7 +274,7 @@ class Tuner:
         self.base += adopted
         return {"name": g["name"], "adopted": adopted, "gain": gain, "threshold": thr}
 
-    def tpe(self, dims: list[Dim], trials: int, base_mean: float) -> list:
+    def tpe(self, dims: list[Dim], trials: int, base_mean: float, g: dict | None = None) -> list:
         import optuna
         optuna.logging.set_verbosity(optuna.logging.WARNING)
         study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=int(self.t["seed"])))
@@ -293,7 +297,7 @@ class Tuner:
             cand.append((point, m, y))
             since = 0 if m > best + float(self.t["min_gain"]) else since + 1
             best = max(best, m)
-            if since >= patience(self.t, len(dims)):
+            if since >= patience(self.t, len(dims), g):
                 break
         surf = _surface_optimum(cand, dims)
         if surf is not None:

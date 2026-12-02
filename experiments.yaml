@@ -61,9 +61,10 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   effect_probe: true             # drop dimensions that change no chart ...
   probe_songs: 3                 # ... on this many songs
   sampler: auto                  # grid when everything is a list and fits the budget, else TPE
-  trials: 50                     # per group unless the group sets its own
+  trials: 50                     # per group unless the group sets its own (trials:)
   patience: 20                   # TPE stops after this many trials without a gain > min_gain ...
-  patience_per_dim: 8            # ... or this many per searched dimension, whichever is more
+  patience_per_dim: 8            # ... or this many per searched dimension, whichever is more (a group's patience: replaces both)
+  # a group's spaces: {param: {low, high} | [values]} replace config.yaml's ranges for that group
   seed: 0
   groups:
   - name: separation model

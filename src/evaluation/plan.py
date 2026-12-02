@@ -91,7 +91,10 @@ def verify(plan: dict) -> None:
     for g in plan.get("tuning", {}).get("groups") or []:
         check(f"tuning group {g.get('name')}", g.get("with") or [])
         try:
-            dims_of(config.with_steps(cfg, g.get("with")), g["params"])
+            dims_of(config.with_steps(cfg, g.get("with")), g["params"], g.get("spaces"))
+            for k in ("trials", "patience"):
+                if g.get(k) is not None and (not isinstance(g[k], int) or isinstance(g[k], bool) or g[k] < 1):
+                    raise ValueError(f"{k}: a whole number above 0, got {g[k]!r}")
         except (KeyError, ValueError) as e:
             raise ValueError(f"tuning group {g.get('name')}: {e}") from None
 
@@ -140,7 +143,10 @@ def save_text(text: str, expected: str, path: str = ROOT, keep: str | None = Non
     if keep:
         os.makedirs(keep, exist_ok=True)
         stem = os.path.splitext(os.path.basename(path))[0]
-        with open(os.path.join(keep, f"{stem}-{time.strftime('%Y%m%d-%H%M%S')}.yaml"), "w", encoding="utf-8") as f:
+        name, n = f"{stem}-{time.strftime('%Y%m%d-%H%M%S')}", 1
+        while os.path.exists(os.path.join(keep, f"{name}{'' if n == 1 else f'-{n}'}.yaml")):    # two saves in a second
+            n += 1
+        with open(os.path.join(keep, f"{name}{'' if n == 1 else f'-{n}'}.yaml"), "w", encoding="utf-8") as f:
             f.write(current)
     tmp = f"{path}.tmp{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -151,13 +157,8 @@ def save_text(text: str, expected: str, path: str = ROOT, keep: str | None = Non
 
 def add_config(text: str, experiment: str, name: str, overrides: list[str]) -> str:
     """The text with configuration `name: [overrides]` in experiment's configs (comments kept)."""
-    from ruamel.yaml import YAML
     from ruamel.yaml.comments import CommentedMap, CommentedSeq
-    ry = YAML()
-    ry.preserve_quotes = True
-    ry.width = 4096                         # no re-wrapping of long lines
-    ry.indent(mapping=2, sequence=2, offset=0)
-    doc = ry.load(text)
+    ry, doc = _ruamel(text)
     exps = doc.get("experiments") or {}
     if experiment not in exps:
         raise ValueError(f"no experiment {experiment!r}")
@@ -170,6 +171,48 @@ def add_config(text: str, experiment: str, name: str, overrides: list[str]) -> s
     seq = CommentedSeq(list(overrides))
     seq.fa.set_flow_style()
     exps[experiment]["configs"][name] = seq
+    return _dump(ry, doc)
+
+
+def set_group(text: str, name: str, spaces: dict | None, trials: int | None, patience: int | None) -> str:
+    """The text with tuning group `name`'s own spaces, trials and patience set (None: the plan's
+    defaults, the key removed); comments kept."""
+    from ruamel.yaml.comments import CommentedMap, CommentedSeq
+    ry, doc = _ruamel(text)
+    groups = (doc.get("tuning") or {}).get("groups") or []
+    g = next((x for x in groups if x.get("name") == name), None)
+    if g is None:
+        raise ValueError(f"no tuning group {name!r}")
+    for key, value in (("trials", trials), ("patience", patience)):
+        if value is None:
+            g.pop(key, None)
+        else:
+            g[key] = int(value)
+    if spaces:
+        m = CommentedMap()
+        for k, sp in spaces.items():
+            if isinstance(sp, list):
+                v = CommentedSeq(sp)
+            else:
+                v = CommentedMap((kk, sp[kk]) for kk in ("low", "high", "log") if kk in sp)
+            v.fa.set_flow_style()
+            m[k] = v
+        g["spaces"] = m
+    else:
+        g.pop("spaces", None)
+    return _dump(ry, doc)
+
+
+def _ruamel(text: str):
+    from ruamel.yaml import YAML
+    ry = YAML()
+    ry.preserve_quotes = True
+    ry.width = 4096                         # no re-wrapping of long lines
+    ry.indent(mapping=2, sequence=2, offset=0)
+    return ry, ry.load(text)
+
+
+def _dump(ry, doc) -> str:
     out = io.StringIO()
     ry.dump(doc, out)
     return out.getvalue()

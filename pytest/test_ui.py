@@ -96,7 +96,17 @@ def test_pipeline_view(ui):
     assert code == 200 and not out["problems"]
     steps = {s["id"]: s for s in out["steps"]}
     assert steps["separate"]["gaps"][0]["status"] == "here"
-    assert all(g["status"] == "no" for g in steps["separate"]["gaps"][1:])       # nothing runs without stems
+    assert {g["status"] for g in steps["separate"]["gaps"][1:]} == {"no", "stuck"}   # nothing runs without stems
+    groups = {g["family"]: g for g in out["groups"]}                             # families stick together
+    assert groups["syllables"]["members"] == ["syllables.hyphenate", "syllables.silence_split", "syllables.trim_overlaps"]
+    assert "separate" not in groups                                              # separate.lead is not its neighbour
+    notes = steps["notes.calibrate"]["gaps"]
+    assert all(g["status"] == "stuck" for g in notes[:12]) and "stays with the notes group" in notes[0]["why"]
+    assert steps["key"]["gaps"][7]["status"] == "stuck" and "split the syllables group" in steps["key"]["gaps"][7]["why"]
+    assert any(g["status"] == "ok" for g in groups["syllables"]["gaps"])         # the group moves as a whole
+    modules = {m["use"]: m for m in out["modules"]}                              # optional modules, insertable
+    assert "write.midi" in modules and "pitch.crepe" not in modules              # engines are swapped, not added
+    assert any(g["status"] == "ok" for g in modules["write.midi"]["gaps"])
     assert steps["separate.lead"]["enabled"] is False and steps["separate.lead"]["gaps"] is None
     assert steps["pitch.rmvpe"]["alternatives"] == ["pitch.rmvpe", "pitch.crepe", "pitch.fcpe"]
     assert "segment.contour" in steps["segment.game"]["alternatives"]            # declared in the config's space
@@ -164,3 +174,31 @@ def test_bench_runs_a_configuration_reviews_overrides_and_lists_tuned_groups(ui,
     open(os.path.join(run, "candidate.yaml"), "w").write("evidence:\n  groups:\n  - {name: note timing, adopted: []}\n")
     t = next(r for r in json.loads(_get(base + "/api/state")[1])["results"] if r["kind"] == "tuning")
     assert t["groups"] == ["note timing"] and t["songs"] == 3
+
+
+def test_tuning_ranges_and_stops_go_to_the_plan(ui, plan_copy):
+    base, bench = ui
+    bench.plan["plan_path"] = str(plan_copy / "experiments.yaml")
+    g = next(x for x in json.loads(_get(base + "/api/plan")[1])["groups"] if x["name"] == "note timing")
+    assert g["config_spaces"]["notes.calibrate.offset"] == {"low": -0.35, "high": 0.06} and g["spaces"] == {}
+    req = {"name": "note timing", "trials": 30, "patience": 12,
+           "spaces": {"notes.calibrate.offset": {"low": -0.5, "high": 0.0}, "notes.calibrate.end_extension": [-0.2, -0.1, 0.0]}}
+    assert _post(base + "/api/tuning/group", req)[0] == 200
+    text = (plan_copy / "experiments.yaml").read_text()
+    assert "      notes.calibrate.offset: {low: -0.5, high: 0.0}\n      notes.calibrate.end_extension: [-0.2, -0.1, 0.0]\n" in text
+    g = next(x for x in bench.plan["tuning"]["groups"] if x["name"] == "note timing")
+    assert g["trials"] == 30 and g["patience"] == 12 and g["spaces"]["notes.calibrate.end_extension"] == [-0.2, -0.1, 0.0]
+    from evaluation.tuning import dims_of, patience
+    from pipeline import config
+    dims = {d.key: d for d in dims_of(config.with_steps(bench.plan["config"], g.get("with")), g["params"], g["spaces"])}
+    assert (dims["notes.calibrate.offset"].low, dims["notes.calibrate.offset"].high) == (-0.5, 0.0)
+    assert dims["notes.calibrate.end_extension"].choices == [-0.2, -0.1, 0.0]
+    assert patience(bench.plan["tuning"], 2, g) == 12
+    bad = dict(req, spaces={"notes.calibrate.offset": {"low": 1, "high": 0}})
+    code, err = _post(base + "/api/tuning/group", bad)
+    assert code == 400 and "low < high" in err["error"]
+    assert _post(base + "/api/tuning/group", dict(req, spaces={"prepare.denoise": [True]}))[0] == 400   # not its parameter
+    assert _post(base + "/api/tuning/group", {"name": "note timing"})[0] == 200                          # back to the defaults
+    g = next(x for x in bench.plan["tuning"]["groups"] if x["name"] == "note timing")
+    assert "spaces" not in g and "trials" not in g and "patience" not in g
+    assert len(os.listdir(os.path.join(bench.results, "plans"))) == 2                                    # every save kept the old file

@@ -15,6 +15,7 @@ The pipeline view is Pipeline.layout() of the configuration with a list of overr
     POST /api/plan/check     {text}: would it load (every configuration builds and type-checks)?
     POST /api/plan/save      {text, version}: check, keep the old file (results/plans/), write, reload
     POST /api/plan/add       {text, experiment, name, overrides}: the text with that configuration added
+    POST /api/tuning/group   {name, spaces, trials, patience}: a tuning group's own ranges and stops
     POST /api/pipeline       {overrides}: the step list with valid positions, engines, problems
     POST /api/start {...}    start exp [configs] | tune | rescore | review [overrides] (validated against the plan)
     POST /api/stop {now}     stop the active run (now: at once)
@@ -116,8 +117,22 @@ class Workbench:
         exps = {n: {"songs": s.get("songs"), "configs": list((s.get("configs") or {}).keys()),
                     "overrides": {k: list(v or []) for k, v in (s.get("configs") or {}).items()},
                     "reference": s.get("reference"), "report": s.get("report")} for n, s in p["experiments"].items()}
-        groups = [{"name": g["name"], "params": g["params"], "with": g.get("with") or []} for g in p["tuning"]["groups"]]
-        return {"experiments": exps, "groups": groups, "metric_variants": p.get("metric_variants") or {},
+        from pipeline import config
+        groups = []
+        for g in p["tuning"]["groups"]:
+            c = config.with_steps(p["config"], g.get("with"))
+            base = {}
+            for k in g["params"]:
+                try:
+                    base[k] = config.space(c, k)[0]
+                except KeyError:
+                    base[k] = None
+            groups.append({"name": g["name"], "params": g["params"], "with": g.get("with") or [],
+                           "trials": g.get("trials"), "patience": g.get("patience"), "spaces": dict(g.get("spaces") or {}),
+                           "config_spaces": base})
+        t = p["tuning"]
+        tuning = {k: t.get(k) for k in ("trials", "patience", "patience_per_dim", "min_gain", "sampler")}
+        return {"experiments": exps, "groups": groups, "tuning": tuning, "metric_variants": p.get("metric_variants") or {},
                 "metrics": p["metrics"], "objective": p["objective"], "songs_choices": list(SONGS_CHOICES),
                 "tuning_songs": p["tuning"]["songs"].get("n"), "train": self.train()}
 
@@ -165,6 +180,21 @@ class Workbench:
             return {"text": add_config(req.get("text") or "", str(req.get("experiment")), str(req.get("name") or ""), overrides)}
         except Exception as e:  # noqa: BLE001  (ruamel parse errors have no common base)
             raise BadRequest(str(e)) from None
+
+    def set_group(self, req: dict) -> dict:
+        """A tuning group's own ranges and stops written to the plan (checked, old file kept)."""
+        from evaluation.plan import set_group, version
+        spaces = req.get("spaces") or {}
+        if not isinstance(spaces, dict):
+            raise BadRequest("spaces: {parameter: [values] | {low, high}}")
+        num = lambda v: None if v in (None, "") else v                                   # noqa: E731
+        with open(self.plan["plan_path"], encoding="utf-8") as f:
+            text = f.read()
+        try:
+            new = set_group(text, str(req.get("name")), spaces, num(req.get("trials")), num(req.get("patience")))
+        except (ValueError, TypeError) as e:
+            raise BadRequest(str(e)) from None
+        return self.plan_save(new, version(text))
 
     def pipeline(self, overrides: list) -> dict:
         """The configuration's step list with the plan's evaluation overrides and these on top."""
@@ -333,6 +363,8 @@ def handler(bench: Workbench):
                     return self._json(bench.plan_save(str(body.get("text") or ""), str(body.get("version") or "")))
                 if self.path == "/api/plan/add":
                     return self._json(bench.plan_add(body))
+                if self.path == "/api/tuning/group":
+                    return self._json(bench.set_group(body))
                 if self.path == "/api/pipeline":
                     return self._json(bench.pipeline(body.get("overrides") or []))
                 self._json({"error": "not found"}, 404)

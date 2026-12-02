@@ -439,53 +439,121 @@ class Pipeline:
         self.bind(initial)
         return "\n".join(lines)
 
+    def _gaps(self, block: list, rest: list, here, initial, allowed, ref: dict) -> list[dict]:
+        """Each place for `block` (stages kept in order) among `rest`: 'here', 'stuck' (the families
+        stick: see layout), 'no' (an input would be missing; `why`), 'unused' (runs, nothing reads its
+        output there) or 'ok'."""
+        out = []
+        for pos in range(len(rest) + 1):
+            status, why = "ok", ""
+            if pos == here:
+                status = "here"
+            elif allowed(pos):
+                status, why = "stuck", allowed(pos)
+            else:
+                trial = Pipeline.__new__(Pipeline)
+                trial.name, trial.stages = self.name, rest[:pos] + block + rest[pos:]
+                problems = trial.validate(initial)
+                if problems:
+                    status, why = "no", problems[0]
+                elif any(n.split(":", 1)[0] in {st.id for st in block} for n in trial.unused_outputs(initial)):
+                    status = "unused"
+            out.append({"after": ref.get(id(rest[pos - 1])) if pos else None, "status": status, "why": why})
+        return out
+
     def layout(self, initial, declared: dict | None = None) -> dict:
-        """The step list as the workbench draws it: every declared step (disabled ones in place), what
-        each reads and writes, the engines that could stand in (alternatives()), and for every enabled
-        step each gap between the other enabled steps: 'here' (where it is), 'ok' (every input
-        available), 'unused' (runs, but nothing reads its output there) or 'no' (with `why`: the first
-        input that would be missing, of this step or of one after it). Steps are named by
-        the name overrides use (`ref`: it stays when `use` swaps the stage).
+        """The step list as the workbench draws it.
+        steps: every declared step (disabled ones in place) with what it reads and writes, the engines
+          that could stand in (alternatives()), its family group, and for an enabled step each place
+          among the other enabled steps (_gaps). Steps are named by the name overrides use (`ref`: it
+          stays when `use` swaps the stage).
+        groups: families stick together: neighbouring steps of one family (words.*, notes.*: the part
+          before the first dot), two or more, form a group. A member moves within its group, the group
+          moves as a whole (its own places), nothing else lands between two of its members.
+        modules: registered stages not in the pipeline (and no engine of one of its steps), each with
+          the places it could be inserted.
         declared: {step: [stage, ...]} engines the configuration names for a step (its space)."""
         problems, notes = self.validate(initial), self.unused_outputs(initial)
         ref = {id(st): spec.ref or st.id for spec, st in zip(self.specs, self.stages)}
+        names = [spec.ref or spec.id or spec.use for spec in self.declared]
+        family = lambda name: name.split(".", 1)[0]                                  # noqa: E731
+        groups, run_ = [], [names[0]] if names else []
+        for name in names[1:] + [None]:
+            if name is not None and family(name) == family(run_[-1]):
+                run_.append(name)
+                continue
+            if len(run_) > 1:
+                groups.append({"family": family(run_[0]), "members": run_})
+            run_ = [name] if name is not None else []
+        group_of = {m: i for i, g in enumerate(groups) for m in g["members"]}
+        enabled_of = lambda g: [m for m in g["members"] if m in ref.values()]       # noqa: E731
+
+        def interior(rest, pos, skip=None):
+            """The group (index) whose two enabled members would sit on both sides of this place."""
+            if 0 < pos < len(rest):
+                a, b = group_of.get(ref.get(id(rest[pos - 1]))), group_of.get(ref.get(id(rest[pos])))
+                if a is not None and a == b and a != skip:
+                    return a
+            return None
+
+        def split_msg(i):
+            return f"would split the {groups[i]['family']} group"
+
         gaps = {}
         for idx, st in enumerate(self.stages):
+            me = ref[id(st)]
             rest = self.stages[:idx] + self.stages[idx + 1:]
-            valid = set(self.where(st.id, initial))
-            row = []
-            for pos in range(len(rest) + 1):
-                if pos == idx:
-                    status = "here"
-                elif pos not in valid:
-                    status = "no"
-                else:
-                    trial = Pipeline.__new__(Pipeline)
-                    trial.name, trial.stages = self.name, rest[:pos] + [st] + rest[pos:]
-                    dead = any(n.startswith(st.id + ":") for n in trial.unused_outputs(initial))
-                    status = "unused" if dead else "ok"
-                why = ""
-                if status == "no":
-                    trial = Pipeline.__new__(Pipeline)
-                    trial.name, trial.stages = self.name, rest[:pos] + [st] + rest[pos:]
-                    why = next(iter(trial.validate(initial)), "")
-                row.append({"after": ref[id(rest[pos - 1])] if pos else None, "status": status, "why": why})
-            gaps[id(st)] = row
+            g = group_of.get(me)
+            mates = [m for m in enabled_of(groups[g]) if m != me] if g is not None else []
+
+            def allowed(pos, rest=rest, g=g, mates=mates, me=me):
+                other = interior(rest, pos, skip=g)
+                if other is not None:
+                    return split_msg(other)
+                if mates:
+                    near = {ref.get(id(rest[pos - 1])) if pos else None, ref.get(id(rest[pos])) if pos < len(rest) else None}
+                    if not near & set(mates):
+                        return f"stays with the {groups[g]['family']} group: drag the group to move it"
+                return ""
+            gaps[id(st)] = self._gaps([st], rest, idx, initial, allowed, ref)
+
+        for i, g in enumerate(groups):             # a group moves as a whole
+            on = set(enabled_of(g))
+            block = [st for st in self.stages if ref[id(st)] in on]
+            rest = [st for st in self.stages if ref[id(st)] not in on]
+            here = next((k for k, st in enumerate(self.stages) if ref[id(st)] in on), None)
+            g["gaps"] = None if not block else self._gaps(
+                block, rest, here, initial, lambda pos, rest=rest, i=i: split_msg(j) if (j := interior(rest, pos, skip=i)) is not None else "", ref)
+
+        used = {spec.use for spec in self.declared}            # engines of a step are swapped, not added
+        used |= {a for spec in self.declared for a in alternatives(spec.use)}
+        used |= {a for alts in (declared or {}).values() for a in alts}
+        modules = []
+        for name in sorted(n for n in REGISTRY if not n.startswith("test.") and n not in used):
+            cls = REGISTRY[name]
+            try:
+                st = cls({**self.params.get(name, {})}, {}, {}, id=name)
+            except Exception as e:  # noqa: BLE001  (a stage without values in the config cannot be placed)
+                modules.append({"use": name, "inputs": dict(cls.inputs), "outputs": dict(cls.outputs), "gaps": None,
+                                "why": f"no values for it in the configuration ({e})"})
+                continue
+            fam = family(name)
+            modules.append({"use": name, "inputs": dict(cls.inputs), "outputs": dict(cls.outputs), "why": "",
+                            "gaps": self._gaps([st], list(self.stages), None, initial,
+                                               lambda pos, fam=fam: split_msg(j) if (j := interior(self.stages, pos)) is not None
+                                               and groups[j]["family"] != fam else "", ref)})
+
         self.bind(initial)
         live = {id(spec): st for spec, st in zip(self.specs, self.stages)}
         steps = []
-        for spec in self.declared:
-            name = spec.ref or spec.id or spec.use
+        for spec, name in zip(self.declared, names):
             st = live.get(id(spec))
             cls = REGISTRY.get(spec.use)
             sid = st.id if st else (spec.id or spec.use)
-            if st:
-                values = dataclasses.asdict(st.params)
-            else:
-                values = {**self.params.get(spec.use, {}), **spec.params}
+            values = dataclasses.asdict(st.params) if st else {**self.params.get(spec.use, {}), **spec.params}
             sources = {k: spec.sources.get(k) or self.param_sources.get(spec.use, {}).get(k, "?") for k in values}
             steps.append({
-                "id": name, "use": spec.use, "enabled": st is not None,
+                "id": name, "use": spec.use, "enabled": st is not None, "group": group_of.get(name),
                 "inputs": dict(st.input_names) if st else dict(cls.inputs if cls else {}),
                 "outputs": dict(st.output_names) if st else dict(cls.outputs if cls else {}),
                 "alternatives": list(dict.fromkeys([*alternatives(spec.use),
@@ -494,7 +562,8 @@ class Pipeline:
                 "notes": [n for n in notes if n.startswith(sid + ":")],
                 "gaps": gaps.get(id(st)) if st else None,
                 "params": values, "sources": sources})
-        return {"order": [ref[id(st)] for st in self.stages], "steps": steps, "problems": problems, "notes": notes}
+        return {"order": [ref[id(st)] for st in self.stages], "steps": steps, "groups": groups,
+                "modules": modules, "problems": problems, "notes": notes}
 
     def run(self, ctx: Context, store: dict) -> dict:
         # production order matters for "a|b" slots (most recent wins); it travels with the store,

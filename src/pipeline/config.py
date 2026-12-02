@@ -166,10 +166,31 @@ def space(data: dict, key: str) -> tuple:
     return e["space"], e.get("when")
 
 
-def search(data: dict, keys: list[str]) -> dict:
-    """A tuning group's parameters -> the tuner's nested search dict (conditionals from enabled/when)."""
+def check_spaces(keys: list[str], spaces: dict | None) -> None:
+    """A tuning group's own spaces (over the configuration's): for its parameters only, each a
+    non-empty list of values or {low, high[, log]} with low < high (and low > 0 for log)."""
+    for k, sp in (spaces or {}).items():
+        if k not in keys:
+            raise ValueError(f"space for {k}: not one of the group's parameters {list(keys)}")
+        if isinstance(sp, list):
+            if not sp:
+                raise ValueError(f"space for {k}: an empty list")
+        elif isinstance(sp, dict) and {"low", "high"} <= set(sp) and set(sp) <= {"low", "high", "log"}:
+            lo, hi = sp["low"], sp["high"]
+            if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (lo, hi)) or not lo < hi:
+                raise ValueError(f"space for {k}: needs numbers with low < high, got {lo}..{hi}")
+            if sp.get("log") and lo <= 0:
+                raise ValueError(f"space for {k}: a log range needs low > 0")
+        else:
+            raise ValueError(f"space for {k}: a list of values or {{low, high[, log]}}, got {sp!r}")
+
+
+def search(data: dict, keys: list[str], spaces: dict | None = None) -> dict:
+    """A tuning group's parameters -> the tuner's nested search dict (conditionals from enabled/when).
+    spaces: the group's own spaces for some parameters (in place of the configuration's)."""
     keys = list(keys)
-    sp = {k: space(data, k) for k in keys}
+    check_spaces(keys, spaces)
+    sp = {k: ((spaces[k], space(data, k)[1]) if k in (spaces or {}) else space(data, k)) for k in keys}
     parent = {}
     for k in keys:
         step_id, attr = k.rsplit(".", 1)
