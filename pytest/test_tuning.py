@@ -131,14 +131,14 @@ def test_noise_starts_at_the_swapped_step_not_at_the_top():
     assert (sd, src) == (0.0, "deterministic downstream")
 
 
-def test_a_smoke_run_is_small_and_never_adoptable(tmp_path):
+def test_a_smaller_run_changes_only_the_songs_and_is_never_adoptable(tmp_path):
     from evaluation import plan as plan_mod
     p = plan_mod.load()
-    plan_mod.smoke(p, 3, "engines")
-    assert p["experiments"]["engines"]["songs"]["n"] == 3 and p["tuning"]["songs"]["n"] == 3
-    assert p["tuning"]["holdout"]["n"] == 3 and p["tuning"]["trials"] <= 4
-    assert all(g.get("trials", 0) <= 4 for g in p["tuning"]["groups"])
+    trials = p["tuning"]["trials"]
+    plan_mod.fewer_songs(p, 5, "engines")
+    assert p["experiments"]["engines"]["songs"]["n"] == 5 and p["tuning"]["songs"]["n"] == 5
+    assert p["tuning"]["holdout"]["n"] == 5 and p["tuning"]["trials"] == trials          # same run, fewer songs
     cand = tmp_path / "candidate.yaml"
-    cand.write_text("name: candidate\nsmoke: true\noverrides: [notes.merge.slides=true]\n")
-    with pytest.raises(SystemExit, match="smoke run"):
+    cand.write_text("name: candidate\nsongs: 5\nplan_songs: 50\noverrides: [notes.merge.slides=true]\n")
+    with pytest.raises(SystemExit, match="5 of 50 songs"):
         tuning.adopt(p, str(cand), "")

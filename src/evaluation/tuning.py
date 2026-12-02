@@ -285,8 +285,9 @@ class Tuner:
             need = [o for o in groups[n].get("with") or [] if o not in self.with_]
             if need:
                 raise SystemExit(f"group '{n}' is searched only with --with {' '.join(need)}")
-        smoke = self.plan.get("smoke")
-        self.lines = [f"# Tuning {datetime.date.today()}" + (" (smoke run: not adoptable)" if smoke else ""), "",
+        small = self.t.get("plan_songs") and len(self.songs) < self.t["plan_songs"]
+        self.lines = [f"# Tuning {datetime.date.today()}" + (f" ({len(self.songs)} of {self.t['plan_songs']} songs: "
+                                                             "not adoptable)" if small else ""), "",
                       f"{len(self.songs)} songs ({self.t['songs']}), device {self.device}, objective {self.plan['objective']}", ""]
         if self.with_:
             self.lines += [f"configuration: current with {self.with_}", ""]
@@ -309,13 +310,13 @@ class Tuner:
                        f"gain {d.mean():+.4f} (95% CI {lo:+.4f} .. {hi:+.4f})", "",
                        f"candidate overrides: {self.base}"]
         out = os.path.join(self.plan["evaluation"]["results"], "tuning",
-                           datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + ("-smoke" if smoke else ""))
+                           datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + (f"-{len(self.songs)}songs" if small else ""))
         os.makedirs(out, exist_ok=True)
         with open(os.path.join(out, "report.md"), "w", encoding="utf-8") as f:
             f.write("\n".join(self.lines) + "\n")
         with open(os.path.join(out, "candidate.yaml"), "w", encoding="utf-8") as f:
             yaml.safe_dump({"name": "candidate", "base": self.plan["config_path"], "overrides": self.base,
-                            "smoke": bool(smoke),
+                            "songs": len(self.songs), "plan_songs": int(self.t.get("plan_songs") or len(self.songs)),
                             "evidence": {"groups": results, "holdout_gain": float(d.mean()),
                                          "holdout_ci": [float(lo), float(hi)],
                                          "holdout_songs": [s.name for s in hold]}}, f, sort_keys=False, allow_unicode=True)
@@ -381,8 +382,9 @@ def adopt(plan: dict, candidate: str, note: str) -> list[str]:
     from pipeline.core import REGISTRY, code_fingerprint
     with open(candidate, encoding="utf-8") as f:
         cand = yaml.safe_load(f)
-    if cand.get("smoke"):
-        raise SystemExit(f"{candidate} comes from a smoke run (a few songs and trials): not adoptable")
+    if cand.get("songs") and cand.get("plan_songs") and cand["songs"] < cand["plan_songs"]:
+        raise SystemExit(f"{candidate} was tuned on {cand['songs']} of {cand['plan_songs']} songs: "
+                         "not adoptable (run it at the plan's size)")
     path = plan["config_path"]
     ry = YAML()
     ry.preserve_quotes = True
