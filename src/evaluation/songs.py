@@ -19,6 +19,7 @@ from evaluation import usdx
 LANG_ALIASES = {"englisch": "en", "deutsch": "de", "german": "de", "english": "en", "spanisch": "es",
                 "französisch": "fr", "italienisch": "it", "niederländisch": "nl", "dutch": "nl",
                 "polnisch": "pl", "polish": "pl", "french": "fr", "italian": "it"}
+NO_EDITION = "(no collection)"
 LANGUAGE_STEPS = ("transcribe.whisper", "transcribe.qwen3", "words.align_text")
 
 
@@ -114,7 +115,8 @@ def catalog(path: str) -> Catalog:
             f"{len(missing)} songs in the pool have no audio (left out), e.g. {missing[0]}")
     exc, hrd = c.get("exclude") or {}, c.get("hard") or {}
     for name, txt, lang in found:
-        edition = os.path.relpath(txt, pool).split(os.sep)[0]
+        parts = os.path.relpath(txt, pool).split(os.sep)
+        edition = parts[0] if len(parts) > 2 else NO_EDITION       # a song folder right in the pool: no collection
         song = (Song(name, txt, edition, lang), edition)
         (excluded if name in exc else hard if name in hrd else usable).append(song)
     notes = tuple((n, str(r)) for d in (exc, hrd) if isinstance(d, dict) for n, r in d.items() if r)

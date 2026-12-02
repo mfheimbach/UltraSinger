@@ -91,7 +91,7 @@ def by_group(w: pd.DataFrame, group: dict[str, str], title: str, reference: str 
     labels = list(w["label"].unique())
     others = [lb for lb in labels if lb != reference] if reference else labels
     head = [f"{reference} (mean)"] if reference else []
-    lines = [f"{metric} by {title}" + (f": paired difference to {reference} [bootstrap 95% CI]" if reference else ""),
+    lines = [f"{metric} by {title}" + (f": paired difference to {reference} [bootstrap 95% CI]" if reference and others else ""),
              "", f"| {title} | songs | " + " | ".join(head + others) + " |", "|---|---|" + "---|" * (len(head) + len(others))]
     for g, sub in sorted(w.groupby("_g"), key=lambda kv: (-kv[1]["song"].nunique(), kv[0])):
         cells = []

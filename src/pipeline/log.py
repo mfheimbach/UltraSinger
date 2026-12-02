@@ -148,12 +148,27 @@ class _ConsoleFilter(logging.Filter):
         return False
 
 
+_SITE = re.compile(r"[\\/]site-packages[\\/]([^\\/]+)[\\/][^:]*:\d+: (\w+): ?(.*)", re.S)
+
+
+def _library_warning(record) -> str:
+    """A library's warning (py.warnings, from site-packages) as one line: package, category, the
+    first line of its text; the full text stays in the JSON debug log."""
+    msg = record.getMessage()
+    m = _SITE.search(msg) if record.name == "py.warnings" else None
+    if not m:
+        return msg
+    first = next((ln.strip() for ln in m.group(3).splitlines() if ln.strip()), "")
+    return f"{m.group(1)}: {m.group(2)}: {first[:200]}"
+
+
 class PlainFormatter(logging.Formatter):
-    """The log file's line: ISO 8601 time with offset, level, logger, message (+ traceback lines)."""
+    """The log file's line: ISO 8601 time with offset, level, logger, message (+ traceback lines);
+    a library's warning in one line."""
 
     def format(self, record):
         stamp = datetime.datetime.fromtimestamp(record.created).astimezone().isoformat(timespec="milliseconds")
-        out = f"{stamp} {record.levelname:<7} {record.name}: {_ANSI.sub('', record.getMessage())}"
+        out = f"{stamp} {record.levelname:<7} {record.name}: {_ANSI.sub('', _library_warning(record))}"
         if record.exc_info:
             out += "\n" + self.formatException(record.exc_info)
         return out
@@ -162,7 +177,7 @@ class PlainFormatter(logging.Formatter):
 class _ConsoleFormatter(logging.Formatter):
     def format(self, record):
         from modules.console_colors import ULTRASINGER_HEAD
-        msg = record.getMessage() if (_ours(record) or _state["debug"]) else _short(record.getMessage())
+        msg = record.getMessage() if (_ours(record) or _state["debug"]) else _short(_library_warning(record))
         if _state["mode"] == "live" and "\n" in msg.strip():      # above the bars: the first line only
             msg = msg.strip().split("\n", 1)[0] + " (details in the log)"
         if not _ours(record) and record.name != "py.warnings":

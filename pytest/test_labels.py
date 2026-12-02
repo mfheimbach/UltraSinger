@@ -97,3 +97,24 @@ def test_set_pool_writes_the_catalog(tmp_path):
         labels.set_pool(p, str(tmp_path / "data"))
     with pytest.raises(ValueError, match="not a folder"):
         labels.set_pool(p, str(tmp_path / "nope"))
+
+
+def test_a_song_folder_right_in_the_pool_has_no_collection(tmp_path):
+    for rel in ("Ed/A - B", "C - D"):
+        d = tmp_path / "pool" / rel
+        d.mkdir(parents=True)
+        (d / "song.txt").write_text("#TITLE:x\n#ARTIST:y\n#MP3:a.mp3\n#BPM:100\n: 0 1 0 la\nE\n", encoding="utf-8")
+        (d / "a.mp3").write_bytes(b"")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "catalog.yaml").write_text(f"pool: {tmp_path / 'pool'}\n", encoding="utf-8")
+    cat = S.catalog(str(tmp_path / "data" / "catalog.yaml"))
+    assert {s.name: e for s, e in cat.songs} == {"A - B": "Ed", "C - D": S.NO_EDITION}
+
+
+def test_a_library_warning_is_one_line_in_the_log():
+    import logging
+    from pipeline import log
+    r = logging.LogRecord("py.warnings", logging.WARNING, "", 0, "/v/lib/python3.13/site-packages/pyannote/audio/core/io.py:47: "
+                          "UserWarning: \ntorchcodec is not installed correctly.\nTraceback ...\n  File x\n", None, None)
+    assert log._library_warning(r) == "pyannote: UserWarning: torchcodec is not installed correctly."
+    assert "\n" not in log.PlainFormatter().format(r)

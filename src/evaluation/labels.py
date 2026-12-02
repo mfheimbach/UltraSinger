@@ -229,7 +229,7 @@ def table(plan: dict) -> dict:
         others = sorted({labels[m]["split"] for v in voices(n) for m in by_voice.get(v, ()) if m != n} - {x["split"]}) \
             if x["split"] in fractions else []
         rows.append({"name": n, "split": x["split"], "by": x.get("by", "auto"), "since": str(x.get("since", "")),
-                     "edition": x.get("edition", ""), "note": x.get("note", ""), "language": s.language if s else "",
+                     "edition": s.edition if s else x.get("edition", ""), "note": x.get("note", ""), "language": s.language if s else "",
                      "present": s is not None, "burned": n in doc["burned"], "voice_in": others})
     counts = {k: sum(1 for r in rows if r["split"] == k and r["present"]) for k in SETS}
     return {"pool": cat.pool, "catalog": plan["songs"]["catalog"], "labels": path_of(plan), "songs": rows,
