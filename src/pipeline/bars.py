@@ -4,8 +4,10 @@
     ━━━━━━━━━━━━━━━━━━━━━━━──────  41/50 · 6m left     songs · rosvot 0.75 | Agnes - Release Me (+5)
     ━━━━━━━━━━━━━━━━━━━━━━━━━━━──  52s / ~58s          Agnes - Release Me | segment.rosvot · step 12/21
 
-Line 1: what the command is doing (tuning group and trial, experiment, check). Line 2: the jobs of the
-current batch, with the song started last. Line 3: the longest-running stage right now.
+Line 1: what the command is doing (tuning group and trial, experiment, check), with the whole run's
+estimate when the command says how many jobs it expects (expect()): jobs done of expected, time left
+from the recent throughput, and the clock time it ends. Line 2: the jobs of the current batch, with the
+song started last. Line 3: the longest-running stage right now.
 
 A run (us exp | tune | check --values/--soak) opens a session(): the state is written to the run's
 status file every second; in a terminal the bars are drawn live at the bottom and print() puts text
@@ -36,7 +38,8 @@ def active() -> bool:
 def _state() -> dict:
     now = time.time()
     return {"pid": os.getpid(), "t0": now, "finished": False,
-            "run": {"title": "", "detail": "", "total": None, "done": 0},
+            "run": {"title": "", "detail": "", "total": None, "done": 0, "jobs": None, "jobs_done": 0, "upper": False},
+            "finished_at": [],
             "songs": {"total": 0, "done": 0, "failed": 0, "running": 0, "current": "", "t0": now},
             "stages": {}}
 
@@ -58,6 +61,16 @@ def run(title: str | None = None, total: int | None = None, done: int | None = N
             r["done"] = done
         if detail is not None:
             r["detail"] = detail
+
+
+def expect(jobs: int, upper_bound: bool = False) -> None:
+    """The whole run's expected number of jobs (song x configuration), revised as the command learns
+    more (a tuning group that stops early); upper_bound: it may finish with fewer."""
+    if _S is None:
+        return
+    with _lock:
+        _S["run"]["jobs"] = int(jobs)
+        _S["run"]["upper"] = bool(upper_bound)
 
 
 def songs(total: int) -> None:
@@ -84,6 +97,9 @@ def song_done(failed: bool = False) -> None:
         s["done"] += 1
         s["running"] = max(0, s["running"] - 1)
         s["failed"] += int(failed)
+        _S["run"]["jobs_done"] += 1
+        _S["finished_at"].append(time.time())
+        del _S["finished_at"][:-500]            # the recent throughput is all the estimate needs
 
 
 def stage_started(key: str, text: str, expected: float | None = None) -> None:
@@ -119,15 +135,45 @@ def _eta(done: int, total: int | None, elapsed: float) -> str:
     return f"{_fmt(elapsed / done * (total - done))} left"
 
 
+WINDOW = 1200                   # s of recent finished jobs the throughput is measured on
+
+
+def run_estimate(snap: dict) -> tuple[float | None, str]:
+    """The whole run: fraction of expected jobs done, and 'N/M jobs · ~T left (ends HH:MM)' from the
+    throughput of the last WINDOW seconds (all of the run while it is shorter)."""
+    import datetime
+    r, now = snap["run"], snap["now"]
+    total, done = r.get("jobs"), r.get("jobs_done", 0)
+    if not total:
+        return None, ""
+    total = max(total, done)
+    times = [t for t in snap.get("finished_at", []) if t >= now - WINDOW]
+    if len(times) >= 5 and now - times[0] > 60:
+        rate = len(times) / (now - times[0])
+    elif done:
+        rate = done / max(1.0, now - snap["t0"])
+    else:
+        return 0.0, f"0/{total} jobs"
+    left = (total - done) / rate if rate > 0 else None
+    upto = "≤" if r.get("upper") else ""
+    if left is None or done >= total:
+        return 1.0, f"{done}/{total} jobs"
+    end = datetime.datetime.fromtimestamp(now + left).strftime("%H:%M")
+    return done / total, f"{done}/{upto}{total} jobs · ~{_fmt(left)} left (ends ~{end})"
+
+
 def lines(snap: dict) -> list[tuple[float | None, str, str]]:
     """The three bars as (fraction or None when unknown, numbers, text)."""
     now = snap["now"]
     r, s = snap["run"], snap["songs"]
     out = []
-    frac = r["done"] / r["total"] if r["total"] else None
-    nums = f"{r['done']}/{r['total']} · {_eta(r['done'], r['total'], now - snap['t0'])}" if r["total"] \
-        else _fmt(now - snap["t0"])
-    out.append((frac, nums, " · ".join(x for x in (r["title"], r["detail"]) if x) or "starting"))
+    frac, nums = run_estimate(snap)
+    if not nums:
+        frac = r["done"] / r["total"] if r["total"] else None
+        nums = f"{r['done']}/{r['total']} · {_eta(r['done'], r['total'], now - snap['t0'])}" if r["total"] \
+            else _fmt(now - snap["t0"])
+    steps = f"step {min(r['done'] + 1, r['total'])} of {r['total']}" if r["total"] and r.get("jobs") else ""
+    out.append((frac, nums, " · ".join(x for x in (r["title"], steps, r["detail"]) if x) or "starting"))
     if s["total"]:
         more = f" (+{s['running'] - 1})" if s["running"] > 1 else ""
         failed = f", {s['failed']} failed" if s["failed"] else ""
@@ -163,7 +209,7 @@ def table(snap: dict):
     from rich.table import Table
     t = Table.grid(padding=(0, 1), expand=True)
     t.add_column(no_wrap=True, width=WIDTH)
-    t.add_column(no_wrap=True, width=24)
+    t.add_column(no_wrap=True, width=44)
     t.add_column(no_wrap=True, overflow="ellipsis", ratio=1)
     for frac, nums, text in lines(snap):
         t.add_row(bar(frac, snap["now"]), nums, text)

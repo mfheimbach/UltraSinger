@@ -142,3 +142,20 @@ def test_a_smaller_run_changes_only_the_songs_and_is_never_adoptable(tmp_path):
     cand.write_text("name: candidate\nsongs: 5\nplan_songs: 50\noverrides: [notes.merge.slides=true]\n")
     with pytest.raises(SystemExit, match="5 of 50 songs"):
         tuning.adopt(p, str(cand), "")
+
+
+def test_a_groups_job_estimate_counts_probe_noise_base_and_candidates():
+    import pipeline.stages  # noqa: F401  (registers the stages)
+    from pipeline.core import load_preset
+
+    class Eng:
+        def pipeline(self, song, ov):
+            return load_preset(config.ROOT, ov)
+
+    t = tuning.Tuner.__new__(tuning.Tuner)
+    t.with_ = ["segment.game.use=segment.rosvot"]
+    t.cfg, t.base, t.songs, t.eng, t.t, t.plan = config.with_steps(CFG, t.with_), list(t.with_), [None] * 10, Eng(), PLAN["tuning"], PLAN
+    g = next(x for x in PLAN["tuning"]["groups"] if x["name"] == "ROSVOT settings")
+    probe = (3 + 2) * min(int(PLAN["tuning"]["probe_songs"]), 10)
+    assert t.group_jobs(g) == probe + 10 + 6 * 10                # deterministic downstream: no noise replicates
+    assert t.group_jobs(g, probed=True) == 10 + 6 * 10

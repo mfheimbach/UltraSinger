@@ -372,3 +372,17 @@ def test_warning_kinds_stay_once_when_their_folder_is_gone(tmp_path, monkeypatch
     monkeypatch.setenv(plog.SEEN_ENV, str(folder))          # does not exist
     assert plog._first_time("console:kind", set()) is True
     assert plog._first_time("console:kind", set()) is False  # another process, same kind: not again
+
+
+def test_the_whole_run_estimate_uses_recent_throughput(monkeypatch):
+    from pipeline import bars
+    now = 10_000.0
+    snap = {"now": now, "t0": now - 1000, "run": {"title": "t", "detail": "", "total": 6, "done": 1, "jobs": 100,
+                                                  "jobs_done": 20, "upper": True},
+            "finished_at": [now - 200 + 10 * i for i in range(20)], "songs": {"total": 0}, "stages": {}}
+    frac, text = bars.run_estimate(snap)
+    assert frac == 0.2 and text.startswith("20/≤100 jobs · ~") and "ends ~" in text
+    assert "13m" in text or "14m" in text                     # 80 jobs at ~0.1 per second
+    assert bars.lines(snap)[0][2] == "t · step 2 of 6"
+    snap["run"]["jobs"] = None
+    assert bars.run_estimate(snap) == (None, "")               # no estimate without an expected count

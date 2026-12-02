@@ -148,11 +148,14 @@ class Tuner:
         self.songs = select(plan, self.t["songs"])
         self.base: list[str] = list(self.with_)   # the run's configuration + overrides adopted so far
         self.lines: list[str] = []
+        self.jobs_done = 0                         # jobs evaluated so far (the run's estimate, bars.expect)
+        self.jobs_ahead = 0                        # expected jobs of the groups not started yet + the holdout
 
     # --- scoring
     def score(self, ov: list[str], songs=None, label="trial") -> tuple[float, np.ndarray, list]:
         songs = songs or self.songs
         res = self.eng.evaluate([Job(s, label, self.base + ov) for s in songs])
+        self.jobs_done += len(res)
         failed = [r for r in res if r.status == "failed"]
         if failed:
             raise RuntimeError(f"{len(failed)} jobs failed, e.g. {failed[0].job.song.name}:\n{failed[0].error}")
@@ -160,28 +163,52 @@ class Tuner:
         y = report.objective(w, self.plan["objective"]).to_numpy()
         return float(y.mean()), y, res
 
-    def noise_sd(self, dims: list[Dim]) -> tuple[float, str]:
-        """SD of the mean objective for the first random stage at or after the group's earliest step."""
+    def noise_stage(self, dims: list[Dim]):
+        """(stage, seed parameter) of the first random stage at or after the group's earliest step, or None."""
         p = self.eng.pipeline(self.songs[0], self.base)
         ids = [st.id for st in p.stages]
         steps = {d.key.rsplit(".", 1)[0] for d in dims}
-        names = steps | {config._step(self.cfg, s)["use"] for s in steps}   # a swapped step runs under its stage's name
+        names = steps | {config._step(self.cfg, s)["use"] for s in steps}
         pos = [i for i, sid in enumerate(ids) if sid in names]
         if not pos:
             raise RuntimeError(f"tuning: none of the group's steps {sorted(steps)} is in the pipeline {ids}")
-        first = min(pos)
-        for st in p.stages[first:]:
+        for st in p.stages[min(pos):]:
             seed = config.chaos_param(self.plan["config"], st.name)
-            if seed is None:
-                continue
-            seeds = self.t["noise_seeds"]
-            ys = []
-            for s in seeds:
-                bars.run(detail=f"noise: {st.name} seed {s}")
-                ys.append(self.score([f"{st.id}.{seed}={s}"], label=f"noise {st.name} {s}")[1])
-            y = np.vstack(ys).T                       # songs x seeds
-            return float(np.sqrt(y.var(axis=1, ddof=1).mean() / len(y))), st.name
-        return 0.0, "deterministic downstream"
+            if seed is not None:
+                return st, seed
+        return None
+
+    def group_jobs(self, g: dict, dims: list[Dim] | None = None, probed: bool = False) -> int:
+        """An upper bound of the jobs a group runs: effect probe, noise replicates, base, candidates
+        (grid points, or the TPE budget plus the response-surface point)."""
+        n = len(self.songs)
+        dims = dims_of(self.cfg, g["params"]) if dims is None else dims
+        probe = 0
+        if self.t["effect_probe"] and not probed:
+            probe = sum(len(d.choices) if d.kind == "choice" else 2 for d in dims) * min(int(self.t["probe_songs"]), n)
+        if not dims:
+            return probe
+        noise = len(self.t["noise_seeds"]) * n if self.noise_stage(dims) else 0
+        pts, trials = grid(dims), int(g.get("trials", self.t["trials"]))
+        sampler = g.get("sampler", self.t["sampler"])
+        cand = len(pts) if sampler == "grid" or (sampler == "auto" and pts and len(pts) <= trials) else trials + 1
+        return probe + noise + n + cand * n
+
+    def expect(self, current_left: int = 0) -> None:
+        bars.expect(self.jobs_done + current_left + self.jobs_ahead, upper_bound=True)
+
+    def noise_sd(self, dims: list[Dim]) -> tuple[float, str]:
+        """SD of the mean objective for the first random stage at or after the group's earliest step."""
+        found = self.noise_stage(dims)
+        if found is None:
+            return 0.0, "deterministic downstream"
+        st, seed = found
+        ys = []
+        for s in self.t["noise_seeds"]:
+            bars.run(detail=f"noise: {st.name} seed {s}")
+            ys.append(self.score([f"{st.id}.{seed}={s}"], label=f"noise {st.name} {s}")[1])
+        y = np.vstack(ys).T                       # songs x seeds
+        return float(np.sqrt(y.var(axis=1, ddof=1).mean() / len(y))), st.name
 
     def probe(self, dims: list[Dim]) -> list[Dim]:
         """Drop dimensions whose extreme values change no chart on the first probe songs."""
@@ -195,6 +222,7 @@ class Tuner:
             for v in vals:
                 bars.run(detail=f"effect probe: {d.key}={config._fmt(v)}")
                 res = self.eng.evaluate([Job(s, "probe", self.base + pre + [f"{d.key}={config._fmt(v)}"]) for s in songs])
+                self.jobs_done += len(res)
                 keys.add(tuple(self.eng.store.chart(r.job.song.name, r.job.song.gt_sha(), r.key) for r in res))
             if len(keys) > 1:
                 keep.append(d)
@@ -212,6 +240,7 @@ class Tuner:
             if not dims:
                 self.lines += ["no dimension changes a chart", ""]
                 return {"name": g["name"], "adopted": []}
+        self.expect(self.group_jobs(g, dims, probed=True))     # the probe dropped dimensions: fewer jobs
         sd, src = self.noise_sd(dims)
         bars.run(detail="base")
         base_mean, base_y, _ = self.score([], label="base")
@@ -291,11 +320,16 @@ class Tuner:
                       f"{len(self.songs)} songs ({self.t['songs']}), device {self.device}, objective {self.plan['objective']}", ""]
         if self.with_:
             self.lines += [f"configuration: current with {self.with_}", ""]
+        hold = select(self.plan, self.t["holdout"], allow_protected=True)   # the one decision it is for
+        plans = {n: self.group_jobs(groups[n]) for n in names}
         results = []
         for k, n in enumerate(names):
+            self.jobs_ahead = sum(plans[x] for x in names[k + 1:]) + 2 * len(hold)
+            self.expect(plans[n])
             bars.run(f"tune · {n}", total=len(names) + 1, done=k, detail="")
             results.append(self.group(groups[n]))
-        hold = select(self.plan, self.t["holdout"], allow_protected=True)   # the one decision it is for
+        self.jobs_ahead = 0
+        self.expect(2 * len(hold))
         bars.run("tune · holdout", done=len(names), detail="current configuration")
         saved, self.base = self.base, []
         cur_m, cur_y, _ = self.score([], hold, "holdout current")

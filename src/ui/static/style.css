@@ -33,7 +33,7 @@ button[type=submit]:disabled { opacity: .45; cursor: not-allowed; } .checks .tag
 .kind { font-size: 11px; border-radius: 10px; padding: 0 7px; border: 1px solid var(--grid); color: var(--text-secondary); white-space: nowrap; }
 .time { margin-left: auto; color: var(--text-secondary); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bars { font-variant-numeric: tabular-nums; margin: 8px 0; }
-.barrow { display: grid; grid-template-columns: 220px 190px 1fr; gap: 10px; align-items: center; margin: 3px 0; }
+.barrow { display: grid; grid-template-columns: 200px 320px 1fr; gap: 10px; align-items: center; margin: 3px 0; }
 .track { height: 10px; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--grid); overflow: hidden; position: relative; }
 .fill { height: 100%; background: var(--bar); }
 .fill.full { background: var(--done); }

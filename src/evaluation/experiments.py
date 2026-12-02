@@ -54,6 +54,7 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
     progress(f"experiment {name}: {len(songs)} songs x {len(labels)} configurations = {len(jobs)} jobs on {device}")
     from pipeline import bars
     bars.run(f"exp {name}", total=1, done=0, detail=f"{len(songs)} songs × {len(labels)} configurations")
+    bars.expect(len(jobs))
     eng = Engine(plan, device)
     t0 = time.time()
     results = eng.evaluate(jobs)
