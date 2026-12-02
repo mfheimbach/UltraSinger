@@ -9,18 +9,18 @@ the steps that write them: it has to be explored together with those steps (grid
     from evaluation.checkpoints import analyse
     analyse(pipeline, initial)   # {"steps": {ref: {...}}, "markers": [...]}
 
-`measured`: whether the evaluation records the comparison today (only the written chart: note score
-and its metrics); the others are comparable by their nature, their measurement is still to be built.
+`measured`: whether the evaluation records the comparison (us exp --steps; evaluation.metrics.steps
+has the measures, HEADLINE the one shown per step).
 """
 from __future__ import annotations
 
 CHECKPOINTS = {
-    "words": {"compare": "words vs the chart's lyrics: text (word error rate) and word starts", "measured": False},
-    "lyrics": {"compare": "found lyrics vs the chart's text (word error rate of the best candidate)", "measured": False},
-    "syllables": {"compare": "syllables vs the chart's notes: onsets within a tolerance, count, text", "measured": False},
-    "pitch": {"compare": "pitch curve vs the chart's notes: pitch and chroma accuracy on sung frames", "measured": False},
+    "words": {"compare": "words vs the chart's lyrics: text (word error rate) and word starts", "measured": True},
+    "lyrics": {"compare": "found lyrics vs the chart's text (word error rate of the best candidate)", "measured": True},
+    "syllables": {"compare": "syllables vs the chart's notes: onsets within a tolerance, count, text", "measured": True},
+    "pitch": {"compare": "pitch curve vs the chart's notes: pitch and chroma accuracy on sung frames", "measured": True},
     "notes": {"compare": "notes vs the chart: note score and its terms (start, end, pitch, text, missing, extra)",
-              "measured": False},
+              "measured": True},
     "file.txt": {"compare": "the written chart vs the chart: note score (the objective) and every metric", "measured": True},
 }
 # not comparable: the stems (no clean reference stems), tempo (a chart's BPM is a grid, not the tempo),

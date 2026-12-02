@@ -585,7 +585,9 @@ class Pipeline:
         return {"order": [ref[id(st)] for st in self.stages], "steps": steps, "groups": groups,
                 "modules": modules, "problems": problems, "notes": notes}
 
-    def run(self, ctx: Context, store: dict) -> dict:
+    def run(self, ctx: Context, store: dict, observe=None) -> dict:
+        """Every step in order; observe(step, artifacts) after each step, with the name overrides use and
+        the artifacts it wrote ({artifact: value}; the evaluation measures checkpoints with it)."""
         # production order matters for "a|b" slots (most recent wins); it travels with the store,
         # so a pipeline continued on an earlier store (a tail run) binds like the full one
         order = store.setdefault("_produced", [k for k in store if not k.startswith("_")])
@@ -597,6 +599,7 @@ class Pipeline:
             from pipeline.runtimes import audio_seconds
             ctx.extra["audio_seconds"] = audio_seconds(store["audio.mix"])
         lineage: dict[str, list] = store.setdefault("_lineage", {})
+        refs = {id(st): (spec.ref or st.id) for spec, st in zip(self.specs, self.stages)}
         for st in self.stages:
             args = {slot: store[art] for slot, art in st.input_names.items() if art in store}
             # provenance: ordered, de-duplicated chain of steps behind every input, then this step
@@ -684,6 +687,8 @@ class Pipeline:
                     if art in order:
                         order.remove(art)
                     order.append(art)
+            if observe is not None:
+                observe(refs.get(id(st), st.id), {st.output_names[k]: v for k, v in result.items() if k in st.output_names})
         return store
 
 

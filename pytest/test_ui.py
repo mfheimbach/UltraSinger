@@ -217,7 +217,7 @@ def test_checkpoints_say_where_a_step_is_compared_to_the_chart(ui):
     assert ck["key"]["via"][0]["step"] == "notes.quantize_key"                             # explore with it
     assert ck["separate"]["mode"] == "together" and {"step": "pitch.rmvpe", "artifact": "pitch"} in ck["separate"]["via"]
     markers = {(m["after"], m["artifact"]): m["measured"] for m in out["checkpoints"]["markers"]}
-    assert markers[("write.conventions", "file.txt")] is True and markers[("pitch.rmvpe", "pitch")] is False
+    assert markers[("write.conventions", "file.txt")] is True and markers[("pitch.rmvpe", "pitch")] is True   # us exp --steps
     assert "separate.lead" not in ck                                                       # switched off: not analysed
     code, out = _post(base + "/api/pipeline", {"overrides": ["+lyrics.lrclib@after=prepare"]})
     assert out["checkpoints"]["steps"]["lyrics.lrclib"]["mode"] == "alone"                 # lyrics vs the chart's text

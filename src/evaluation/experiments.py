@@ -43,8 +43,9 @@ def configs(plan: dict, spec: dict) -> dict[str, list[str]]:
 
 
 def run(plan: dict, name: str, device: str, allow_protected: bool = False, progress=None,
-        only: list[str] | None = None) -> str:
-    """only: these configurations and the reference (the rest of the experiment is left out)."""
+        only: list[str] | None = None, steps: bool = False) -> str:
+    """only: these configurations and the reference (the rest of the experiment is left out);
+    steps: measure every checkpoint after its step against the chart too (Engine(steps=True))."""
     from pipeline.log import console
     progress = progress or console
     spec = plan["experiments"].get(name)
@@ -62,7 +63,7 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
     from pipeline import bars
     bars.run(f"exp {name}", total=1, done=0, detail=f"{len(songs)} songs × {len(labels)} configurations")
     bars.expect(len(jobs))
-    eng = Engine(plan, device)
+    eng = Engine(plan, device, steps=steps)
     t0 = time.time()
     results = eng.evaluate(jobs)
     bars.run(done=1, detail="report")

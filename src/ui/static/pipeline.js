@@ -1,6 +1,6 @@
 // The pipeline (pipeline/core.py: Pipeline.layout): the chain of steps in their domain colours, family groups,
 // placing a step, a group or a module (drag or click), the places where it fits.
-import {$, $$, esc, toast} from "./api.js";
+import {$, $$, esc, fmtd, fmtv, toast} from "./api.js";
 import {renderInspector, renderPalette} from "./configuration.js";
 import {baseOverrides, loadLayout, overrideFor, sameSet, setOverride, setOverrides, slotOf} from "./overrides.js";
 import {S, ui} from "./state.js";
@@ -46,15 +46,24 @@ export function renderChain() {
   const CK = L.checkpoints, ckOn = ui.checkpoints;
   const selCk = ui.sel && CK.steps[ui.sel];
   const withSel = new Set(selCk && selCk.mode === "together" ? selCk.via.map(v => v.step) : []);
-  const measured = a => (CK.markers.find(m => m.artifact === a) || {}).measured;
+  const measuredAt = id => !!(ui.steps && ui.steps.steps.some(r => r.step === id));   // values for this configuration
   const ckPill = s => {                              // where the step's result meets the chart, or where its effect first does
     const c = CK.steps[s.id]; if (!ckOn || !c || !s.enabled) return "";
-    if (c.mode === "alone") return `<span class="ckpill${c.direct.some(measured) ? " measured" : ""}" title="${esc(c.direct.map(a => CK.markers.find(m => m.artifact === a).compare).join("; "))}">vs chart: ${esc(c.direct.join(", "))}</span>`;
+    if (c.mode === "alone") {
+      const rows = ui.steps ? ui.steps.steps.filter(r => r.step === s.id && c.direct.includes(r.artifact)) : [];
+      const r = rows[0], head = r && ui.steps.headline[r.artifact], h = r && r.metrics[head];
+      const title = esc(c.direct.map(a => CK.markers.find(m => m.artifact === a).compare).join("; "));
+      if (!h) return `<span class="ckpill" title="${title} (not measured for this configuration yet)">vs chart: ${esc(c.direct.join(", "))}</span>`;
+      const e = r.effect, d = e && e.mean;
+      const tone = d === null || d === undefined || Math.abs(d) < 5e-4 ? "" : d > 0 ? " up" : " down";
+      return `<span class="ckpill measured${tone}" title="${title}: ${esc(head)} over ${ui.steps.songs.length} songs${e ? `; ${e.better} better, ${e.worse} worse than after ${esc(e.before_step)}` : ""}">`
+        + `${esc(r.artifact)} <b>${fmtv(head, h.mean)}</b>${e ? ` <span class="d">${fmtd(head, d)}</span>` : ""}</span>`;
+    }
     if (c.mode === "together") return `<span class="ckpill joint" title="Seen first at: ${esc(c.via.map(v => `${v.artifact} after ${v.step}`).join(", "))}">with ${esc(c.via[0].step)}${c.via.length > 1 ? ` +${c.via.length - 1}` : ""}</span>`;
     return `<span class="ckpill unseen" title="Nothing it writes reaches a comparison with the chart">never compared</span>`;
   };
   const ckClass = s => { const c = CK.steps[s.id]; if (!ckOn || !c || !s.enabled) return "";
-    return ` ck-${c.mode}${c.mode === "alone" && c.direct.some(measured) ? " ck-measured" : ""}${withSel.has(s.id) ? " ck-with" : ""}`; };
+    return ` ck-${c.mode}${c.mode === "alone" && measuredAt(s.id) ? " ck-measured" : ""}${withSel.has(s.id) ? " ck-with" : ""}`; };
   const row = s => {
     const set = ui.overrides.some(o => slotOf(o)[0] === s.id);
     const range = !mv ? "" : moving(s.id) ? " moving" : near[s.id] ? ` near ${near[s.id]}` : " far";
@@ -81,7 +90,7 @@ export function renderChain() {
   $("#domains").innerHTML = L.domains.map(d => `<span class="d-${d}"><i></i>${d}</span>`).join("");
   $("#ck-legend").hidden = !ckOn;
   $("#ck-legend").innerHTML = `<span><i class="ckd"></i>result comparable to the chart: tune alone</span>
-    <span><i class="ckd measured"></i>compared today</span>
+    <span><i class="ckd measured"></i>measured for this configuration</span>
     <span><i class="ckj"></i>seen only further on: explore with those steps (grid)</span>`;
   $("#toggle-ck").setAttribute("aria-pressed", String(ckOn));
   $$("#chain .step").forEach(li => li.addEventListener("pointerdown", e => pointerDown(e, {kind: "step", key: li.dataset.id, el: li})));

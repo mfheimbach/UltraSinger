@@ -1,10 +1,10 @@
 // The configuration (nothing selected): its overrides, review its lines (evaluation/review.py), run it against an
 // experiment's reference (evaluation/experiments.py), modules to add (registered stages not in the pipeline).
-import {$, $$, esc, get, post, toast, when} from "./api.js";
+import {$, $$, esc, fmtd, fmtv, get, post, toast, when} from "./api.js";
 import {refresh, reloadPlan} from "./main.js";
 import {baseOverrides, loadLayout, sameSet, savedAs} from "./overrides.js";
 import {drag, fits, pointerDown, render, select} from "./pipeline.js";
-import {openResult, openResults} from "./sheet.js";
+import {openResult, openResults, openStepReport} from "./sheet.js";
 import {renderGroup, renderStep} from "./stage.js";
 import {S, ui} from "./state.js";
 
@@ -45,13 +45,15 @@ export function renderInspector() {
     <div class="actions"><button class="go" id="review" ${L.problems.length ? "disabled" : ""}>Draw the lines</button>
       ${reviews.length ? `<button class="quiet" id="last-review">Open the latest (${when(reviews[0].time)})</button>` : ""}</div>
 
-    <h3>Run against the reference</h3>
+    <h3>Measure and compare</h3>
     <div class="field"><span>Experiment</span><select id="exp">${exps.map(([e, x]) => `<option value="${esc(e)}"${e === ui.exp ? " selected" : ""}>${esc(e)} (reference: ${esc(x.reference)})</option>`).join("")}</select></div>
     <div class="field"><span>Songs</span>${seg("size", sizes(exp.songs && exp.songs.n), ui.size)}</div>
     ${inExp ? `<div class="field"><span>Saved as</span><span><code>${esc(inExp)}</code></span></div>`
             : `<div class="field"><span>Save as</span><input id="cname" placeholder="name in ${esc(ui.exp)}" pattern="[A-Za-z0-9_.\\-]+"></div>`}
-    <div class="actions"><button class="go" id="run" ${running() || L.problems.length || isRef ? "disabled" : ""}>${inExp ? "Run" : "Save and run"}</button>
-      <span class="hint">${isRef ? "This is the reference itself." : running() ? "Another run is active." : `With ${esc(exp.reference)} on the same songs; charts computed before are reused.`}</span></div>
+    <label class="switch"><input type="checkbox" id="measure" ${ui.measure ? "checked" : ""}> measure every step against the chart</label>
+    <div class="actions"><button class="go" id="run" ${running() || L.problems.length || (isRef && !ui.measure) ? "disabled" : ""}>${isRef ? "Measure the reference" : inExp ? "Run" : "Save and run"}</button>
+      <span class="hint">${running() ? "Another run is active." : isRef ? "The reference itself: its steps against the chart." : `With ${esc(exp.reference)} on the same songs; charts computed before are reused.`}</span></div>
+    ${stepsBlock()}
 
     <h3>Add a module</h3>
     <p class="hint">Not in this pipeline yet. Drag one onto the pipeline, or click it and then a mark on the rail. Switched-off steps are in the pipeline, hollow.</p>
@@ -65,6 +67,8 @@ export function renderInspector() {
   $("#exp", el).onchange = e => { ui.exp = e.target.value; renderInspector(); };
   bindSeg($("[data-seg=size]", el), v => { ui.size = v; renderInspector(); });
   $("#run", el).onclick = () => runConfiguration(inExp);
+  $("#measure", el).onchange = e => { ui.measure = e.target.checked; renderInspector(); };
+  if ($("#step-report", el)) $("#step-report", el).onclick = openStepReport;
   $("#review", el).onclick = async () => { ui.awaitReview = Date.now() / 1000; await start({cmd: "review", overrides: ui.overrides}); };
   if ($("#last-review", el)) $("#last-review", el).onclick = () => openResult(reviews[0].path);
   $("#all-results", el).onclick = openResults;
@@ -82,6 +86,18 @@ export function renderPalette() {
   $$("li.module", el).forEach(li => li.addEventListener("pointerdown", e => pointerDown(e, {kind: "module", key: li.dataset.use, el: li})));
 }
 
+function stepsBlock() {                             // what the measured steps say, in one line, and the report
+  const st = ui.steps;
+  if (!st || !st.songs.length) return `<p class="hint">Not measured step by step yet: tick "measure every step" and run (3 songs first).</p>`;
+  const fin = [...st.steps].reverse().find(r => r.artifact === "file.txt");
+  const best = st.steps.filter(r => r.effect && r.effect.mean !== null).sort((a, b) => b.effect.mean - a.effect.mean);
+  const top = best[0], low = best[best.length - 1];
+  return `<p class="hint">Measured on ${st.songs.length} song${st.songs.length > 1 ? "s" : ""}${fin ? `: note score <b>${fmtv("note_score", fin.metrics.note_score && fin.metrics.note_score.mean)}</b>` : ""}.
+      ${top && top.effect.mean > 0 ? `Most gained: ${esc(top.step)} (${fmtd(top.effect.metric, top.effect.mean)}).` : ""}
+      ${low && low.effect.mean < 0 ? `Most lost: ${esc(low.step)} (${fmtd(low.effect.metric, low.effect.mean)}).` : ""}</p>
+    <div class="actions"><button class="quiet" id="step-report">Step by step</button></div>`;
+}
+
 export async function runConfiguration(inExp) {
   let name = inExp;
   if (!name) {
@@ -94,7 +110,7 @@ export async function runConfiguration(inExp) {
       await reloadPlan(); ui.base = `${ui.exp}/${name}`;
     } catch (e) { return toast(e.message); }
   }
-  await start({cmd: "exp", name: ui.exp, configs: [name], songs: ui.size});
+  await start({cmd: "exp", name: ui.exp, configs: [name], songs: ui.size, steps: ui.measure});
   render();
 }
 

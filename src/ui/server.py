@@ -17,6 +17,7 @@ The pipeline view is Pipeline.layout() of the configuration with a list of overr
     POST /api/plan/add       {text, experiment, name, overrides}: the text with that configuration added
     POST /api/tuning/group   {name, spaces, trials, patience}: a tuning group's own ranges and stops
     POST /api/pipeline       {overrides}: the step list with valid positions, engines, problems
+    POST /api/steps          {overrides}: that configuration's step values against the chart (us exp --steps)
     POST /api/start {...}    start exp [configs] | tune | rescore | review [overrides] (validated against the plan)
     POST /api/stop {now}     stop the active run (now: at once)
 
@@ -196,6 +197,13 @@ class Workbench:
             raise BadRequest(str(e)) from None
         return self.plan_save(new, version(text))
 
+    def steps(self, overrides: list) -> dict:
+        """The configuration's measured step values (us exp --steps) over songs."""
+        from evaluation.steps_report import summary
+        if not isinstance(overrides, list) or not all(isinstance(o, str) for o in overrides):
+            raise BadRequest("overrides: a list of strings")
+        return summary(self.plan, overrides)
+
     def pipeline(self, overrides: list) -> dict:
         """The configuration's step list with the plan's evaluation overrides and these on top."""
         import pipeline.stages  # noqa: F401  (registers the stages)
@@ -247,7 +255,8 @@ class Workbench:
             known = (self.plan["experiments"][name].get("configs") or {})
             if not isinstance(only, list) or any(c not in known for c in only):
                 raise BadRequest(f"experiment {name}: configurations are {sorted(known)}")
-            return ["exp", name, *(["--configs", ",".join(only)] if only else []), *size], True
+            return ["exp", name, *(["--configs", ",".join(only)] if only else []), *(["--steps"] if req.get("steps") else []),
+                    *size], True
         if cmd == "tune":
             known = {g["name"]: g for g in self.plan["tuning"]["groups"]}
             groups = req.get("groups") or []
@@ -373,6 +382,8 @@ def handler(bench: Workbench):
                     return self._json(bench.plan_add(body))
                 if self.path == "/api/tuning/group":
                     return self._json(bench.set_group(body))
+                if self.path == "/api/steps":
+                    return self._json(bench.steps(body.get("overrides") or []))
                 if self.path == "/api/pipeline":
                     return self._json(bench.pipeline(body.get("overrides") or []))
                 self._json({"error": "not found"}, 404)

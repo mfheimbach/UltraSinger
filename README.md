@@ -71,6 +71,7 @@ us tune --list                   # groups; * = stage code changed since the last
 us tune --groups "note timing"   # nothing is tuned by default
 us adopt results/tuning/<time>/candidate.yaml --note "why"   # into config.yaml, with a history entry
 us exp engines --songs 3         # any run on fewer songs first: small, then medium, then the full size
+us exp engines --configs current --steps --songs 3   # also every step's result against the chart (checkpoints)
 us review                        # where the note score is lost, line by line (HTML, train songs)
 us rescore engines               # stored charts under other metric parameters (metric_variants)
 us ui --open                     # the workbench: the pipeline as the bench (move, switch, swap, set values; run, tune, review), results, plan

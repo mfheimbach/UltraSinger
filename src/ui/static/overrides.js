@@ -34,6 +34,12 @@ export async function loadLayout(fallback = null) {
   if (ui.selGroup !== null && !ui.layout.groups[ui.selGroup]) ui.selGroup = null;
   ui.placing = null;
   render();
+  loadSteps();
+}
+export async function loadSteps() {                          // this configuration's measured steps (us exp --steps)
+  const want = JSON.stringify(ui.overrides);
+  try { const r = await post("/api/steps", {overrides: ui.overrides}); if (JSON.stringify(ui.overrides) === want) { ui.steps = r; render(); } }
+  catch (e) { ui.steps = null; }
 }
 export const sameSet = (a, b) => a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
 export function savedAs() {                                 // [experiment, configuration] holding exactly these overrides

@@ -75,13 +75,15 @@ class Result:
     job: Job
     key: str | None
     values: dict | None
-    status: str          # stored | rescored | computed | failed
+    status: str          # stored | rescored | computed | measured (steps measured on a stored chart) | failed
     error: str | None = None
     seconds: float = 0.0
 
 
 class Engine:
-    def __init__(self, plan: dict, device: str = "cpu", verbose: bool = False):
+    def __init__(self, plan: dict, device: str = "cpu", verbose: bool = False, steps: bool = False):
+        """steps: measure every checkpoint (an intermediate artifact after its step) against the chart too;
+        a stored chart without step values then reruns its pipeline (cached stages: fast)."""
         import pipeline.stages  # noqa: F401  (registers the stages)
         self.plan = plan
         self.cfg = plan["config"]
@@ -93,6 +95,7 @@ class Engine:
         self.store = Store(ev["results"], int(ev["flush_every"]))
         self.work = os.path.abspath(ev["work"])
         self.mversion = metrics.version(plan.get("metrics"))
+        self.steps = steps
         self._gt: dict = {}
         self._gt_lock = threading.Lock()
 
@@ -180,34 +183,56 @@ class Engine:
             key = self.key(p)
             sha = job.song.gt_sha()
             got = self.store.metric_values(job.song.name, sha, key, self.mversion)
-            if got is not None:
+            need_steps = self.steps and self.store.step_values(job.song.name, sha, key, self.mversion) is None
+            if got is not None and not need_steps:
                 return Result(job, key, got, "stored", seconds=time.time() - t)
             chart = self.store.chart(job.song.name, sha, key)
             status = "rescored"
-            if chart is None:
-                chart = self._run(job.song, p)
-                status = "computed"
-            values = chart_metrics(self.gt(job.song), chart, params=self.plan.get("metrics"))
+            if chart is None or need_steps:
+                fresh = chart is None
+                chart, rows = self._run(job.song, p, measure=self.steps)
+                if self.steps:
+                    self.store.put_steps(job.song.name, sha, key, self.mversion, rows)
+                status = "computed" if fresh else "measured"
+            values = got if got is not None else chart_metrics(self.gt(job.song), chart, params=self.plan.get("metrics"))
             self.store.put(job.song.name, sha, key, job.label, json.dumps(job.overrides), self.device,
                            chart, time.time() - t, self.mversion, values)
             return Result(job, key, values, status, seconds=time.time() - t)
         except Exception:  # noqa: BLE001  (one failed job never stops the others)
             return Result(job, None, None, "failed", traceback.format_exc(), seconds=time.time() - t)
 
-    def _run(self, song: Song, p) -> str:
+    def _run(self, song: Song, p, measure: bool = False) -> tuple[str, list]:
+        """The chart, and with measure every checkpoint after its step against the chart:
+        [(position, step, artifact, metric, value)] (evaluation.metrics.steps)."""
+        from evaluation.checkpoints import CHECKPOINTS
+        from evaluation.metrics.steps import measure as measure_artifact
         from pipeline.core import Context
         from pipeline.run import media_from_filename
         gt = self.gt(song)
         out = tempfile.mkdtemp(prefix="engine_")
+        rows: list = []
+        position = iter(range(10_000))
+
+        def observe(step: str, written: dict) -> None:
+            pos = next(position)
+            for art, value in written.items():
+                if art in CHECKPOINTS:
+                    try:
+                        values = measure_artifact(art, value, gt, self.plan.get("metrics"))
+                    except Exception as e:  # noqa: BLE001  (a measurement never fails the chart)
+                        import logging
+                        logging.getLogger("ultrasinger.engine").warning(f"{song.name}: measuring {art} after {step} failed: {e!r}")
+                        continue
+                    rows.extend((pos, step, art, m, v) for m, v in values.items())
         try:
             ctx = Context(cache_dir=os.path.join(self.work, "cache", slug(song.name)), output_dir=out,
                           device=self.device, basename=f"{gt.artist} - {gt.title}", verbose=self.verbose,
                           extra={"strict": True})    # a broken stage output fails the job, never scores
             store = {"audio.mix": os.path.abspath(gt.audio_path()),
                      "media": media_from_filename(gt.audio_path(), gt.artist, gt.title)}
-            res = p.run(ctx, store)
+            res = p.run(ctx, store, observe if measure else None)
             with open(res["file.txt"], encoding="utf-8") as f:
-                return f.read()
+                return f.read(), rows
         finally:
             shutil.rmtree(out, ignore_errors=True)
 

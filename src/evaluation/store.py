@@ -2,6 +2,8 @@
 
     results/charts/part-*.parquet   song, gt_sha, key, label, config (json), device, chart, seconds, created
     results/metrics/part-*.parquet  song, gt_sha, key, metrics_version, metric, value
+    results/steps/part-*.parquet    song, gt_sha, key, metrics_version, position, step, artifact, metric, value
+                                    (intermediate artifacts after each step against the chart: checkpoints)
 
 `key` identifies what produced a chart: the resolved pipeline (every step's stage, version, values and
 code fingerprint) plus the device; the same key never needs computing twice. Metrics are keyed by the
@@ -20,6 +22,7 @@ import pandas as pd
 
 CHART_COLS = ["song", "gt_sha", "key", "label", "config", "device", "chart", "seconds", "created"]
 METRIC_COLS = ["song", "gt_sha", "key", "metrics_version", "metric", "value"]
+STEP_COLS = ["song", "gt_sha", "key", "metrics_version", "position", "step", "artifact", "metric", "value"]
 
 
 class Store:
@@ -29,8 +32,14 @@ class Store:
         self._lock = threading.Lock()
         self._new_charts: list[dict] = []
         self._new_metrics: list[dict] = []
+        self._new_steps: list[dict] = []
         self.charts = self._read("charts", CHART_COLS)
         self.metrics = self._read("metrics", METRIC_COLS)
+        steps = self._read("steps", STEP_COLS)
+        self._step_index: dict = {}
+        for r in steps.itertuples():
+            self._step_index.setdefault((r.song, r.gt_sha, r.key, r.metrics_version), []).append(
+                (int(r.position), r.step, r.artifact, r.metric, float(r.value)))
         self._chart_index = {(r.song, r.gt_sha, r.key): r.chart for r in self.charts.itertuples()}
         self._metric_index: dict = {}
         for r in self.metrics.itertuples():
@@ -48,6 +57,19 @@ class Store:
 
     def metric_values(self, song: str, gt_sha: str, key: str, version: str) -> dict | None:
         return self._metric_index.get((song, gt_sha, key, version))
+
+    def step_values(self, song: str, gt_sha: str, key: str, version: str) -> list[tuple] | None:
+        """[(position, step, artifact, metric, value)] or None when the steps were not measured."""
+        return self._step_index.get((song, gt_sha, key, version))
+
+    def put_steps(self, song: str, gt_sha: str, key: str, version: str, rows: list[tuple]) -> None:
+        with self._lock:
+            mk = (song, gt_sha, key, version)
+            if mk in self._step_index:
+                return
+            self._step_index[mk] = list(rows)
+            self._new_steps += [{"song": song, "gt_sha": gt_sha, "key": key, "metrics_version": version, "position": pos,
+                                 "step": step, "artifact": art, "metric": m, "value": _num(v)} for pos, step, art, m, v in rows]
 
     def put(self, song: str, gt_sha: str, key: str, label: str, config: str, device: str, chart: str | None,
             seconds: float | None, version: str, values: dict) -> None:
@@ -70,7 +92,8 @@ class Store:
             self._flush_locked()
 
     def _flush_locked(self) -> None:
-        for table, rows, cols in (("charts", self._new_charts, CHART_COLS), ("metrics", self._new_metrics, METRIC_COLS)):
+        for table, rows, cols in (("charts", self._new_charts, CHART_COLS), ("metrics", self._new_metrics, METRIC_COLS),
+                                  ("steps", self._new_steps, STEP_COLS)):
             if not rows:
                 continue
             d = os.path.join(self.root, table)

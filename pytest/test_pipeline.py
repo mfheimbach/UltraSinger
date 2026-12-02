@@ -260,3 +260,11 @@ def test_cache_hit_keeps_entry_from_age_cleanup():
         run()                                              # a hit: the entry is in use
         n, _ = clean(tmp, older_than_hours=5, keep=(), delete=False)
         assert n == 0
+
+
+def test_run_tells_an_observer_what_each_step_wrote():
+    seen = []
+    with tempfile.TemporaryDirectory() as tmp:
+        Pipeline([StepSpec(use="test.strip"), StepSpec(use="test.upper", id="up")]).run(
+            _ctx(tmp), {"text": " ab "}, lambda step, written: seen.append((step, written)))
+    assert seen == [("test.strip", {"text": "ab"}), ("up", {"text": "AB"})]

@@ -251,3 +251,25 @@ pre.log .w { color: var(--warn); } pre.log .e { color: var(--bad); }
 .step.ck-with { outline: 1.5px dashed var(--signal); outline-offset: -3px; }
 .chain.placing .step.ck-alone:not(.sel) .node { background: var(--panel); border-color: var(--muted); }
 .step.ck-with.far, .step.ck-with.near { opacity: 1; }
+
+/* measured steps: values on the bench, the step's checkpoint in the inspector, the step report */
+.ckpill b { color: var(--ink); font-weight: 650; }
+.ckpill .d { font-weight: 600; } .ckpill.up .d { color: var(--ok); } .ckpill.down .d { color: var(--bad); }
+.ckpill.measured.up { border-color: var(--ok); } .ckpill.measured.down { border-color: var(--bad); }
+.measured { margin: 8px 0 14px; } .mhead { margin-bottom: 6px; }
+.delta { font-weight: 650; font-variant-numeric: tabular-nums; } .delta.up, td.up { color: var(--ok); } .delta.down, td.down { color: var(--bad); }
+.params.mt td.num, .srtab td.num { text-align: right; font-variant-numeric: tabular-nums; padding: 2px 6px; white-space: nowrap; }
+svg.arrows .grid, svg.steplines .grid { stroke: var(--rule); }
+svg.arrows text, svg.steplines text { fill: var(--muted); font-size: 10.5px; }
+svg.arrows .arrow { stroke: var(--muted); stroke-width: 2; } svg.arrows .arrow.up { stroke: var(--ok); } svg.arrows .arrow.down { stroke: var(--bad); }
+svg.arrows .was { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; }
+svg.arrows .now { fill: var(--ink); } svg.arrows .now.up { fill: var(--ok); } svg.arrows .now.down { fill: var(--bad); }
+.sr { margin: 18px 0 8px; } .sr h3 { margin: 0 0 2px; font-size: 14px; } .srplot { overflow-x: auto; }
+svg.steplines .song { fill: none; stroke: var(--muted); stroke-width: 1; opacity: .45; }
+svg.steplines .mean { fill: none; stroke: var(--signal); stroke-width: 2.5; }
+svg.steplines .meanpt { fill: var(--signal); stroke: var(--panel); stroke-width: 2; }
+svg.steplines text.val { fill: var(--ink); font-weight: 650; font-size: 11.5px; }
+svg.steplines text.stepname { fill: var(--ink); font-size: 11px; }
+svg.steplines text.eff { font-weight: 650; font-size: 11.5px; } svg.steplines text.eff.up { fill: var(--ok); } svg.steplines text.eff.down { fill: var(--bad); }
+.srtab { border-collapse: collapse; } .srtab th, .srtab td { border-bottom: 1px solid var(--rule); padding: 3px 8px; text-align: left; }
+svg.arrows text.sg { fill: var(--ink); font-size: 11px; }

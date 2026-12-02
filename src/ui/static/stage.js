@@ -1,6 +1,6 @@
 // A step or a group (pipeline/config.py: config.yaml's stage table): on/off, engine, values; its tuning groups with
 // their ranges and stops (evaluation/tuning.py, experiments.yaml tuning: groups).
-import {$, $$, esc, post, toast, when} from "./api.js";
+import {$, $$, LOWER_BETTER, SHARE, esc, fmtd, fmtv, post, toast, when} from "./api.js";
 import {bindResults, bindSeg, renderInspector, resultRows, running, seg, sizes, start} from "./configuration.js";
 import {reloadPlan} from "./main.js";
 import {overrideFor, setOverride, setOverrides, slotOf} from "./overrides.js";
@@ -30,14 +30,48 @@ export async function saveGroup(name) {
   catch (e) { toast(e.message); return false; }
 }
 
+function measuredHere(s, c) {                       // the step's checkpoint: before -> after, per song and every metric
+  const st = ui.steps; if (!st || !st.songs.length) return "";
+  const rows = st.steps.filter(r => r.step === s.id && c.direct.includes(r.artifact));
+  if (!rows.length) return `<p class="hint">Not measured for this configuration yet.</p>`;
+  return rows.map(r => {
+    const before = r.effect ? st.steps.find(x => x.step === r.effect.before_step && x.artifact === r.artifact) : null;
+    const head = st.headline[r.artifact], h = r.metrics[head], b = before && before.metrics[head];
+    const songs = Object.keys(h ? h.songs : {}).sort();
+    const share = SHARE.test(head);                  // per song: from the previous step (ring) to this one (dot), zoomed to the data
+    const all = songs.flatMap(sg => [h.songs[sg], b ? b.songs[sg] : null]).filter(v => v !== null && v !== undefined && isFinite(v));
+    let lo = Math.min(...all), hi = Math.max(...all), pad = Math.max((hi - lo) * 0.15, share ? 0.01 : 0.5);
+    lo -= pad; hi += pad; if (share) { lo = Math.max(0, lo); hi = Math.min(1, hi); }
+    const W = 380, NL = 118, R = 14, X = v => NL + (v - lo) / (hi - lo) * (W - NL - R), rowH = 18;
+    const ticks = Array.from({length: 4}, (_, i) => lo + i * (hi - lo) / 3);
+    const dots = h && all.length ? `<svg class="arrows" width="${W}" height="${songs.length * rowH + 24}" role="img" aria-label="${esc(head)} per song">
+        ${ticks.map(v => `<line x1="${X(v).toFixed(1)}" x2="${X(v).toFixed(1)}" y1="0" y2="${songs.length * rowH + 4}" class="grid"/><text x="${X(v).toFixed(1)}" y="${songs.length * rowH + 18}" text-anchor="middle">${fmtv(head, v)}</text>`).join("")}
+        ${songs.map((sg, i) => { const y = i * rowH + 11, a = h.songs[sg], o = b ? b.songs[sg] : null;
+          const has = o !== null && o !== undefined && isFinite(o), tone = !has ? "" : a > o + 1e-9 ? "up" : a < o - 1e-9 ? "down" : "";
+          return `<g><title>${esc(sg)}: ${has ? fmtv(head, o) + " → " : ""}${fmtv(head, a)}</title>
+            <text class="sg" x="0" y="${y + 4}">${esc(sg.length > 18 ? sg.slice(0, 17) + "…" : sg)}</text>
+            ${has ? `<line class="arrow ${tone}" x1="${X(o).toFixed(1)}" x2="${X(a).toFixed(1)}" y1="${y}" y2="${y}"/><circle class="was" cx="${X(o).toFixed(1)}" cy="${y}" r="3"/>` : ""}
+            <circle class="now ${tone}" cx="${X(a).toFixed(1)}" cy="${y}" r="4.5"/></g>`; }).join("")}</svg>` : "";
+    const names = Object.keys(r.metrics).sort((x, y) => (x === head ? -1 : y === head ? 1 : x.localeCompare(y)));
+    return `<div class="measured"><div class="mhead"><b>${esc(r.artifact)}</b> vs the chart, ${st.songs.length} song${st.songs.length > 1 ? "s" : ""}:
+        ${b ? `${fmtv(head, b.mean)} after ${esc(r.effect.before_step)} → ` : ""}<b>${fmtv(head, h && h.mean)}</b> ${esc(head)}
+        ${r.effect ? `<span class="delta ${r.effect.mean > 5e-4 ? "up" : r.effect.mean < -5e-4 ? "down" : ""}">${fmtd(head, r.effect.mean)}</span>
+          <span class="muted">(${r.effect.better} better, ${r.effect.worse} worse)</span>` : `<span class="muted">(the first ${esc(r.artifact)})</span>`}</div>
+      ${dots}
+      <table class="params mt">${names.map(m => { const v = r.metrics[m].mean, o = before && before.metrics[m] ? before.metrics[m].mean : null;
+        const d = o === null || v === null ? null : v - o, good = d === null || Math.abs(d) < 1e-9 ? "" : (d > 0) !== LOWER_BETTER.test(m) ? "up" : "down";
+        return `<tr${m === head ? ' class="set"' : ""}><td>${esc(m)}</td><td class="num">${o !== null ? fmtv(m, o) : ""}</td><td class="num"><b>${fmtv(m, v)}</b></td>
+          <td class="num delta ${good}">${d !== null ? fmtd(m, d) : ""}</td></tr>`; }).join("")}</table></div>`;
+  }).join("");
+}
+
 function optimisation(s) {                          // how to tune it: alone against a checkpoint, or jointly
   const CK = ui.layout.checkpoints, c = CK.steps[s.id]; if (!c || !s.enabled) return "";
   const mk = a => CK.markers.find(m => m.artifact === a);
   if (c.mode === "alone") {
-    const m = c.direct.map(mk), now = m.some(x => x.measured);
-    return `<h3>Optimisation: alone</h3><p class="hint">Its result can be compared to the chart right after it:
-      ${m.map(x => esc(x.compare)).join("; ")}. Tune it on its own, one value group at a time.
-      ${now ? "Measured today." : "Not measured yet: today only the written chart is scored, so its effect shows in the final note score."}</p>`;
+    const m = c.direct.map(mk);
+    return `<h3>Against the chart, right after it</h3><p class="hint">${m.map(x => esc(x.compare)).join("; ")}.
+      Tune it on its own, one value group at a time.</p>${measuredHere(s, c)}`;
   }
   if (c.mode === "together") return `<h3>Optimisation: together (grid)</h3><p class="hint">It writes nothing comparable to the chart
       (${esc(Object.values(s.outputs).join(", "))}). Its effect shows first at ${c.via.map(v => `<b>${esc(v.artifact)}</b> after ${esc(v.step)}`).join(", ")}:
