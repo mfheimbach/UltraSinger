@@ -10,6 +10,7 @@
   us tune --with step.use=stage --groups "a,b"    tuning in a configuration with an engine swapped in
   us adopt results/tuning/<time>/candidate.yaml   write a tuning result into config.yaml
   us check [--values] [--soak 12]        tests, configuration, every search value once, a soak run
+  us review [--songs "A - B,C - D"]      where the note score is lost, line by line (HTML; train songs)
   us exp|tune|check ... --detach         run in the background (one run at a time; rerun = resume)
   us follow                              watch the background run; returns when it has finished
   us cache --older-than-hours 48 [--delete]      clean the evaluation stage cache
@@ -101,6 +102,13 @@ def parser() -> argparse.ArgumentParser:
         p.add_argument("--plan", default=PLAN)
         p.add_argument("--config", help="another configuration than the plan's (e.g. a candidate)")
         p.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    v = sub.add_parser("review", help="where the note score is lost, line by line, for a few train songs (HTML)")
+    v.add_argument("--songs", default="", help="comma-separated train song names (default: 3 in different languages)")
+    v.add_argument("--n", type=int, default=3, help="songs picked when --songs is not given")
+    v.add_argument("--set", nargs="+", default=[], metavar="OVERRIDE", help="review another configuration")
+    v.add_argument("--plan", default=PLAN)
+    v.add_argument("--config", help="another configuration than the plan's (e.g. a candidate)")
+    v.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     d = sub.add_parser("adopt", help="write a tuning candidate into config.yaml with a history entry")
     d.add_argument("candidate")
     d.add_argument("--note", default="")
@@ -297,6 +305,10 @@ def _evaluation(a, plan) -> int:
     elif a.cmd == "check":
         from evaluation import checks
         return checks.run(plan, a.soak, device(a.device), a.values)
+    elif a.cmd == "review":
+        from evaluation import review
+        names = [x.strip() for x in a.songs.split(",") if x.strip()]
+        review.run(plan, device(a.device), names, a.n, a.set)
     return 0
 
 

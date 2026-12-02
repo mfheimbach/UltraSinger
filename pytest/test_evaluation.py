@@ -237,3 +237,24 @@ def test_follow_shows_reports_in_full_and_problems_in_one_line():
     assert out == ["warning: FALLBACK: something", "error: job failed: KeyError (details in the log)"]
     assert r.feed("ne\n") == ["# Experiment\n\n| a | b |"]
     assert r.flush() == []
+
+
+def test_review_terms_split_the_loss_exactly_and_the_page_renders():
+    from evaluation import metrics, review, usdx
+
+    def song(notes):
+        s = usdx.Song(path="x.txt", headers={"LANGUAGE": "English"})
+        s.notes = [usdx.Note(":", a, b, p, t, line_start=ls) for a, b, p, t, ls in notes]
+        return s
+    gt = song([(0.0, 0.4, 0, "la", True), (0.5, 0.9, 2, "di", False), (2.0, 2.5, 4, "da", True),
+               (3.0, 3.2, 5, "lost", False)])
+    pred = song([(0.05, 0.45, 12, "la", True), (0.6, 1.0, 3, "do", False), (2.1, 2.4, 4, "da", True),
+                 (5.0, 5.3, 0, "new", False)])
+    tr = review.terms(gt, pred)
+    assert abs(tr["score"] - metrics.note_score(gt, pred)["note_score"]) < 1e-12
+    assert (tr["pairs"], tr["missing"], tr["extra"]) == (3, 1, 1)
+    assert tr["totals"]["missing"] == tr["totals"]["extra"] == 1 / 8
+    assert tr["notes"][0]["loss"]["pitch"] == 0.0                       # an octave is free
+    assert [len(x) for x in tr["lines"]] == [2, 2] and len(tr["line_extras"][1]) == 1
+    html = review.page([review.song_section("A - B", gt, pred)], "test")
+    assert html.startswith("<!DOCTYPE html>") and "missing" in html and "<svg" in html and "C5" not in html.split("<h2>")[0]

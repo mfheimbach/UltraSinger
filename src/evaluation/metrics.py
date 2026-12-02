@@ -307,19 +307,19 @@ def _syllable(text: str) -> str:
     return _norm_words([text.replace("~", "")])
 
 
-def note_score(gt: Song, pred: Song) -> dict:
-    """Soft note F1. Pair similarity = 1 - weighted mean of the aspect costs (start, end, pitch, text;
-    each min(error / cap, 1)); pairs are chosen one-to-one to maximise total similarity (starts within
-    NOTE_START_CAP); score = 2 x total similarity / (chart notes + our notes). Unpitched notes
-    (freestyle, rap) meet unpitched at no pitch cost and pitched at full cost; text is skipped for
-    languages whose charts are romanized. Also per aspect the same score with only that aspect, signed
-    mean errors of the pairs (biases), missing / extra counts and pitched-unpitched pairs."""
+def note_pairing(gt: Song, pred: Song) -> dict | None:
+    """The pairing behind note_score: chart notes x our notes. Pair similarity = 1 - weighted mean of
+    the aspect costs (start, end, pitch, text; each min(error / cap, 1)); pairs are one-to-one and
+    maximise total similarity (starts within NOTE_START_CAP). Unpitched notes (freestyle, rap) meet
+    unpitched at no pitch cost and pitched at full cost; text is skipped for languages whose charts are
+    romanized. Returns the paired indices (rows: chart, cols: ours), the n x m aspect costs, weights,
+    similarities and signed errors; None when either chart has no notes."""
     import Levenshtein
     from scipy.optimize import linear_sum_assignment
     g, p = gt.notes, pred.notes
     n, m = len(g), len(p)
     if n == 0 or m == 0:
-        return {"note_score": 0.0} if n or m else {}
+        return None
     gs, ge = np.array([x.start for x in g]), np.array([x.end for x in g])
     ps, pe = np.array([x.start for x in p]), np.array([x.end for x in p])
     ds, de = ps[None, :] - gs[:, None], pe[None, :] - ge[:, None]
@@ -348,7 +348,21 @@ def note_score(gt: Song, pred: Song) -> dict:
     sim = np.where(near, sim, 0.0)
     rows, cols = linear_sum_assignment(-sim)
     keep = sim[rows, cols] > 0
-    rows, cols = rows[keep], cols[keep]
+    return {"n": n, "m": m, "rows": rows[keep], "cols": cols[keep], "cost": cost, "weights": w, "sim": sim,
+            "ds": ds, "de": de, "dp": dp, "both": both, "pitched": pitched, "p_pitched": p_pitched,
+            "use_text": use_text, "text_cost": text_cost}
+
+
+def note_score(gt: Song, pred: Song) -> dict:
+    """Soft note F1 over note_pairing: score = 2 x total pair similarity / (chart notes + our notes).
+    Also per aspect the same score with only that aspect, signed mean errors of the pairs (biases),
+    missing / extra counts and pitched-unpitched pairs."""
+    pr = note_pairing(gt, pred)
+    if pr is None:
+        return {"note_score": 0.0} if gt.notes or pred.notes else {}
+    n, m, rows, cols, cost, w, sim = pr["n"], pr["m"], pr["rows"], pr["cols"], pr["cost"], pr["weights"], pr["sim"]
+    ds, de, dp, both, pitched, p_pitched = pr["ds"], pr["de"], pr["dp"], pr["both"], pr["pitched"], pr["p_pitched"]
+    use_text, text_cost = pr["use_text"], pr["text_cost"]
     k = len(rows)
     out = {"note_score": float(2 * sim[rows, cols].sum() / (n + m)),
            "note_pairs": k, "note_missing": n - k, "note_extra": m - k}
