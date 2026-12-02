@@ -450,10 +450,10 @@ stages:
     params:
       offset:
         value: -0.03756821581478462
-        space: {low: -0.12, high: 0.06}
+        space: {low: -0.35, high: 0.06}
       end_extension:
         value: 0.09303379726537148
-        space: {low: -0.12, high: 0.15}
+        space: {low: -0.35, high: 0.15}
       min_len:
         value: 0.04764776103724863
         doc: shortest note (s); the next onset still wins

@@ -107,9 +107,10 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   - name: note timing
     trials: 40
     params: [notes.calibrate.offset, notes.calibrate.end_extension]
-  - name: line breaks
-    trials: 60
-    params: [notes.line_breaks.intercept, notes.line_breaks.w_pause, notes.line_breaks.w_punct, notes.line_breaks.chars_mean,
-      notes.line_breaks.chars_sd, notes.line_breaks.chars_max, notes.line_breaks.dur_median, notes.line_breaks.dur_log_sd,
-      notes.line_breaks.prior_weight, notes.line_breaks.max_words, notes.line_breaks.pause_floor, notes.line_breaks.prob_floor,
-      notes.line_breaks.dur_floor]
+  # line breaks: off until the objective scores line timing (note_score ignores breaks; 60 trials, gain 0)
+  # - name: line breaks
+  #   trials: 60
+  #   params: [notes.line_breaks.intercept, notes.line_breaks.w_pause, notes.line_breaks.w_punct, notes.line_breaks.chars_mean,
+  #     notes.line_breaks.chars_sd, notes.line_breaks.chars_max, notes.line_breaks.dur_median, notes.line_breaks.dur_log_sd,
+  #     notes.line_breaks.prior_weight, notes.line_breaks.max_words, notes.line_breaks.pause_floor, notes.line_breaks.prob_floor,
+  #     notes.line_breaks.dur_floor]
