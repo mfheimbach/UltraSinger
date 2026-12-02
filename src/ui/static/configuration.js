@@ -1,10 +1,10 @@
 // The configuration (nothing selected): its changes (overrides), its lines (evaluation/review.py), recent results;
 // the modules to add (registered stages not in the pipeline, under the chain). Measuring lives in measure.js.
-import {$, $$, esc, post, toast, when} from "./api.js";
+import {$, $$, esc, fmtd, fmtv, post, toast, when} from "./api.js";
 import {refresh} from "./main.js";
 import {baseOverrides, loadLayout, sameSet} from "./overrides.js";
 import {fits, pointerDown} from "./pipeline.js";
-import {openResult, openResults} from "./sheet.js";
+import {ART, openLines, openResult, openResults, openStepReport} from "./sheet.js";
 import {renderGroup, renderStep} from "./stage.js";
 import {S, ui} from "./state.js";
 
@@ -28,7 +28,6 @@ export function renderInspector() {
   if (s) return renderStep(s);
   if (ui.selGroup !== null) return renderGroup(ui.layout.groups[ui.selGroup]);
   const el = $("#inspector"), L = ui.layout;
-  const reviews = S.run.results.filter(r => r.kind === "review");
   const changed = !sameSet(ui.overrides, baseOverrides()), name = ui.base ? ui.base.replace("/", " / ") : "config.yaml";
   const recent = S.run.results.slice(0, 5);
   el.innerHTML = `
@@ -41,21 +40,30 @@ export function renderInspector() {
       : `<p class="hint">None: ${esc(name)} as it is. Moving, switching or swapping a step, or changing a value, adds one here.</p>`}
     ${changed ? `<div class="actions"><button class="quiet" id="reset">Undo all changes</button><span class="hint">Then Measure (top right) to see their effect.</span></div>` : ""}
 
-    <h3>Lines: where the chart loses points</h3>
-    <p class="hint">Every line of 3 train songs drawn against the original chart, coloured by the error.</p>
-    <div class="actions"><button class="quiet" id="review" ${L.problems.length ? "disabled" : ""}>Draw the lines</button>
-      ${reviews.length ? `<button class="quiet" id="last-review">Latest (${when(reviews[0].time)})</button>` : ""}</div>
+    <h3>Lines: where each step loses points</h3>
+    ${linesBlock()}
 
     <h3>Recent results</h3>
     <div id="cfg-results">${resultRows(recent)}</div>
     <div class="actions"><button class="quiet" id="all-results">All results</button></div>`;
   $$(".chip button", el).forEach(b => b.onclick = () => { const before = [...ui.overrides]; ui.overrides.splice(+b.dataset.i, 1); loadLayout(before); });
   if ($("#reset", el)) $("#reset", el).onclick = () => { ui.overrides = baseOverrides(); loadLayout(); };
-  $("#review", el).onclick = async () => { ui.awaitReview = Date.now() / 1000; await start({cmd: "review", overrides: ui.overrides}); };
-  if ($("#last-review", el)) $("#last-review", el).onclick = () => openResult(reviews[0].path);
+  $$("li[data-line]", el).forEach(li => li.onclick = () => openLines(ui.steps.steps[+li.dataset.line]));
+  if ($("#lines-graphs", el)) $("#lines-graphs", el).onclick = openStepReport;
   $("#all-results", el).onclick = openResults;
   bindResults($("#cfg-results", el));
 }
+function linesBlock() {                              // every measured checkpoint: its lines against the chart, one click
+  const st = ui.steps;
+  if (!st || !st.songs.length) return `<p class="hint">Every line of the measured songs against the original chart, for each step that writes
+    something comparable (words, syllables, pitch, notes, the chart). They come with the measurement: Measure (top right) first.</p>`;
+  return `<p class="hint">Every line of the ${st.songs.length} measured songs against the original chart, coloured by the error, and what each step changed.</p>
+    <ul class="list lines-list">${st.steps.map((r, i) => { const head = st.headline[r.artifact], m = r.metrics[head], e = r.effect;
+      return `<li data-line="${i}"><span class="tag">${esc(ART[r.artifact] || r.artifact)}</span><span class="what">after ${esc(r.step)}</span>
+        <span class="val">${fmtv(head, m && m.mean)}${e && e.mean !== null ? ` <span class="delta ${e.mean > 5e-4 ? "up" : e.mean < -5e-4 ? "down" : ""}">${fmtd(head, e.mean)}</span>` : ""}</span></li>`; }).join("")}</ul>
+    <div class="actions"><button class="quiet" id="lines-graphs">Graphs: every step</button></div>`;
+}
+
 export function renderPalette() {
   const el = $("#palette"); if (!el || !ui.layout) return;
   const n = ui.layout.modules.length;

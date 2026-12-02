@@ -4,6 +4,8 @@
     results/metrics/part-*.parquet  song, gt_sha, key, metrics_version, metric, value
     results/steps/part-*.parquet    song, gt_sha, key, metrics_version, position, step, artifact, metric, value
                                     (intermediate artifacts after each step against the chart: checkpoints)
+    results/steps/views/<song>/<gt_sha>-<key>.json.gz   what each checkpoint artifact was (evaluation.lines.view),
+                                    so the lines of every step can be drawn without a run
 
 `key` identifies what produced a chart: the resolved pipeline (every step's stage, version, values and
 code fingerprint) plus the device; the same key never needs computing twice. Metrics are keyed by the
@@ -23,6 +25,23 @@ import pandas as pd
 CHART_COLS = ["song", "gt_sha", "key", "label", "config", "device", "chart", "seconds", "created"]
 METRIC_COLS = ["song", "gt_sha", "key", "metrics_version", "metric", "value"]
 STEP_COLS = ["song", "gt_sha", "key", "metrics_version", "position", "step", "artifact", "metric", "value"]
+
+
+def views_path(root: str, song: str, gt_sha: str, key: str) -> str:
+    import re
+    name = re.sub(r"[^\w.-]+", "_", song).strip("_")[:120] or "song"
+    return os.path.join(os.path.abspath(root), "steps", "views", name, f"{gt_sha[:16]}-{key}.json.gz")
+
+
+def read_views(root: str, song: str, gt_sha: str, key: str) -> list[dict] | None:
+    """[{position, step, artifact, data}] of a measured run (evaluation.lines.view), or None."""
+    import gzip
+    import json
+    path = views_path(root, song, gt_sha, key)
+    if not os.path.isfile(path):
+        return None
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        return json.load(f)["steps"]
 
 
 class Store:
@@ -61,6 +80,22 @@ class Store:
     def step_values(self, song: str, gt_sha: str, key: str, version: str) -> list[tuple] | None:
         """[(position, step, artifact, metric, value)] or None when the steps were not measured."""
         return self._step_index.get((song, gt_sha, key, version))
+
+    def views(self, song: str, gt_sha: str, key: str) -> list[dict] | None:
+        return read_views(self.root, song, gt_sha, key)
+
+    def has_views(self, song: str, gt_sha: str, key: str) -> bool:
+        return os.path.isfile(views_path(self.root, song, gt_sha, key))
+
+    def put_views(self, song: str, gt_sha: str, key: str, steps: list[dict]) -> None:
+        import gzip
+        import json
+        path = views_path(self.root, song, gt_sha, key)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{uuid.uuid4().hex[:8]}.tmp"
+        with gzip.open(tmp, "wt", encoding="utf-8") as f:
+            json.dump({"song": song, "gt_sha": gt_sha, "key": key, "steps": steps}, f, separators=(",", ":"))
+        os.replace(tmp, path)
 
     def put_steps(self, song: str, gt_sha: str, key: str, version: str, rows: list[tuple]) -> None:
         with self._lock:

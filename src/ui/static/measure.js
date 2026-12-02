@@ -6,7 +6,7 @@ import {start} from "./configuration.js";
 import {reloadPlan} from "./main.js";
 import {baseOverrides, sameSet, savedAs} from "./overrides.js";
 import {render} from "./pipeline.js";
-import {openStepReport} from "./sheet.js";
+import {openLines, openStepReport} from "./sheet.js";
 import {S, ui} from "./state.js";
 
 export const LABEL = {word_acc: "word accuracy", lyrics_acc: "lyrics accuracy", syllable_start_score: "start timing",
@@ -108,12 +108,12 @@ export function renderScoreboard() {
     const rrow = ref ? [...ref.steps].reverse().find(r => r.artifact === art) : null;
     const rv = rrow && rrow.metrics[head] ? rrow.metrics[head].mean : null;
     const vs = rv !== null && v !== null ? `<span class="vs ${v - rv > 5e-4 ? "up" : v - rv < -5e-4 ? "down" : ""}">${fmtd(head, v - rv)} vs reference</span>` : "";
-    return `<button class="tile" data-art="${esc(art)}" title="${esc(head)} after ${esc(last ? last.step : "")}; ${rows.length} step${rows.length > 1 ? "s" : ""} write ${esc(art)}">
-      <span class="k">${esc(KIND[art] || art)}</span><span class="v">${fmtv(head, v)}</span><span class="m">${esc(LABEL[head] || head)}</span>${spark}${vs}</button>`;
+    return `<button class="tile" data-art="${esc(art)}" title="${esc(head)} after ${esc(last ? last.step : "")}; ${rows.length} step${rows.length > 1 ? "s" : ""} write ${esc(art)}. Click: its lines against the chart">
+      <span class="k">${esc(KIND[art] || art)}</span><span class="v">${fmtv(head, v)}</span><span class="m">${esc(LABEL[head] || head)}</span>${spark}${vs}<span class="lk">See the lines</span></button>`;
   };
   el.innerHTML = `<div class="tiles">${kinds.filter(k => st.steps.some(r => r.artifact === k)).map(tile).join("")}</div>
-    <button class="quiet" id="sb-report">Step by step</button>`;
-  $$(".tile", el).forEach(t => t.onclick = openStepReport);
+    <button class="quiet" id="sb-report" title="Every checkpoint after each step, any of its metrics, per song">Graphs: every step</button>`;
+  $$(".tile", el).forEach(t => t.onclick = () => openLines([...st.steps].reverse().find(r => r.artifact === t.dataset.art)));
   $("#sb-report").onclick = openStepReport;
 }
 

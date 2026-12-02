@@ -39,6 +39,21 @@ def _same(config_json: str, overrides: list[str]) -> bool:
         return False
 
 
+def latest_runs(plan: dict, overrides: list[str]) -> list[tuple[str, str, str]]:
+    """(song, gt_sha, key) of the newest measured run of these overrides per song."""
+    root = plan["evaluation"]["results"]
+    version = metrics.version(plan.get("metrics"))
+    charts = _table(root, "charts", ["song", "gt_sha", "key", "config", "created"])
+    steps = _table(root, "steps", ["song", "gt_sha", "key", "metrics_version"])
+    measured = set(zip(*[steps[steps.metrics_version == version][c] for c in ("song", "gt_sha", "key")]))
+    mine = charts[[_same(c, overrides) and (s, g, k) in measured
+                   for c, s, g, k in zip(charts.config, charts.song, charts.gt_sha, charts.key)]] if len(charts) else charts
+    if not len(mine):
+        return []
+    latest = mine.sort_values("created").groupby("song").tail(1)
+    return sorted(zip(latest.song, latest.gt_sha, latest.key))
+
+
 def summary(plan: dict, overrides: list[str]) -> dict:
     root = plan["evaluation"]["results"]
     version = metrics.version(plan.get("metrics"))

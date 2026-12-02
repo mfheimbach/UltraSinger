@@ -59,7 +59,7 @@ def test_the_engine_measures_steps_on_request_and_reuses_them(tmp_path, monkeypa
 
     def fake_run(self, s, p, measure=False):
         calls.append(measure)
-        return text, ([(0, "notes.from_pitch", "notes", "note_score", 0.5)] if measure else [])
+        return text, ([(0, "notes.from_pitch", "notes", "note_score", 0.5)] if measure else []), []
     monkeypatch.setattr(eng_mod.Engine, "_run", fake_run)
     plain = eng_mod.Engine(plan, "cpu")
     job = eng_mod.Job(song, "current", [])
@@ -96,7 +96,9 @@ def test_run_measures_what_each_step_wrote_and_survives_a_bad_artifact(tmp_path,
     monkeypatch.setattr("evaluation.songs.Song.gt_sha", lambda self: "sha")
     eng = eng_mod.Engine(plan, "cpu", steps=True)
     eng.gt(song).headers["AUDIO"] = os.path.basename(chart)
-    text, rows = eng._run(song, eng.pipeline(song, []), measure=True)
+    text, rows, views = eng._run(song, eng.pipeline(song, []), measure=True)
     steps_seen = {(pos, step, art) for pos, step, art, _m, _v in rows}
     assert steps_seen == {(0, "transcribe.whisper", "words"), (2, "write.ultrastar", "file.txt")}
+    assert [(v["step"], v["artifact"], v["data"]) for v in views] == [("transcribe.whisper", "words", [[0.0, 0.1, "x"]]),
+                                                                      ("write.ultrastar", "file.txt", None)]
     assert any(m == "note_score" and abs(v - 1.0) < 1e-9 for _p, s, _a, m, v in rows if s == "write.ultrastar")

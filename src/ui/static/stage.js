@@ -1,13 +1,13 @@
 // A step or a group. A step's tabs: Measured (its checkpoint against the chart, evaluation/steps_report.py), Settings
 // (config.yaml's stage table: engine, values, place), Tune (its tuning groups: ranges, stops; evaluation/tuning.py) and
 // Notes (what we learned about the module: docs/modules/<stage>.md).
-import {$, $$, LOWER_BETTER, SHARE, esc, fmtd, fmtv, post, toast, when} from "./api.js";
+import {$, $$, SHARE, better, esc, fmtd, fmtv, post, toast, when} from "./api.js";
 import {bindResults, bindSeg, renderInspector, resultRows, running, seg, sizes, start} from "./configuration.js";
 import {reloadPlan} from "./main.js";
 import {overrideFor, setOverride, setOverrides, slotOf} from "./overrides.js";
 import {cancelDrag, drag, fits, renderChain, select} from "./pipeline.js";
 import {stop} from "./runs.js";
-import {closeSheet, md} from "./sheet.js";
+import {closeSheet, md, openLines} from "./sheet.js";
 import {busy, measure} from "./measure.js";
 import {S, ui} from "./state.js";
 
@@ -38,7 +38,8 @@ function measuredHere(s, c) {                       // the step's checkpoint: be
   if (!rows.length) return `<p class="hint">Not measured for this configuration yet.</p>`;
   return rows.map(r => {
     const before = r.effect ? st.steps.find(x => x.step === r.effect.before_step && x.artifact === r.artifact) : null;
-    const head = st.headline[r.artifact], h = r.metrics[head], b = before && before.metrics[head];
+    const main = st.headline[r.artifact], pick = (ui.mmetric || {})[r.artifact];
+    const head = pick && r.metrics[pick] ? pick : main, h = r.metrics[head], b = before && before.metrics[head];
     const songs = Object.keys(h ? h.songs : {}).sort();
     const share = SHARE.test(head);                  // per song: from the previous step (ring) to this one (dot), zoomed to the data
     const all = songs.flatMap(sg => [h.songs[sg], b ? b.songs[sg] : null]).filter(v => v !== null && v !== undefined && isFinite(v));
@@ -55,14 +56,18 @@ function measuredHere(s, c) {                       // the step's checkpoint: be
             ${has ? `<line class="arrow ${tone}" x1="${X(o).toFixed(1)}" x2="${X(a).toFixed(1)}" y1="${y}" y2="${y}"/><circle class="was" cx="${X(o).toFixed(1)}" cy="${y}" r="3"/>` : ""}
             <circle class="now ${tone}" cx="${X(a).toFixed(1)}" cy="${y}" r="4.5"/></g>`; }).join("")}</svg>` : "";
     const names = Object.keys(r.metrics).sort((x, y) => (x === head ? -1 : y === head ? 1 : x.localeCompare(y)));
-    return `<div class="measured"><div class="mhead"><b>${esc(r.artifact)}</b> vs the chart, ${st.songs.length} song${st.songs.length > 1 ? "s" : ""}:
-        ${b ? `${fmtv(head, b.mean)} after ${esc(r.effect.before_step)} → ` : ""}<b>${fmtv(head, h && h.mean)}</b> ${esc(head)}
-        ${r.effect ? `<span class="delta ${r.effect.mean > 5e-4 ? "up" : r.effect.mean < -5e-4 ? "down" : ""}">${fmtd(head, r.effect.mean)}</span>
+    const mh = r.metrics[main], mb = before && before.metrics[main];
+    return `<div class="measured"><div class="actions"><button class="go" data-line="${st.steps.indexOf(r)}">See the lines</button>
+        <span class="hint">line by line against the chart</span></div>
+      <div class="mhead"><b>${esc(r.artifact)}</b> vs the chart, ${st.songs.length} song${st.songs.length > 1 ? "s" : ""}:
+        ${mb ? `${fmtv(main, mb.mean)} after ${esc(r.effect.before_step)} → ` : ""}<b>${fmtv(main, mh && mh.mean)}</b> ${esc(main)}
+        ${r.effect ? `<span class="delta ${r.effect.mean > 5e-4 ? "up" : r.effect.mean < -5e-4 ? "down" : ""}">${fmtd(main, r.effect.mean)}</span>
           <span class="muted">(${r.effect.better} better, ${r.effect.worse} worse)</span>` : `<span class="muted">(the first ${esc(r.artifact)})</span>`}</div>
+      <p class="hint mt">Per song: ${b ? "after the step before (ring) → after this one (dot)" : "after this step"}, <b>${esc(head)}</b>. Click a metric below to plot it.</p>
       ${dots}
       <table class="params mt">${names.map(m => { const v = r.metrics[m].mean, o = before && before.metrics[m] ? before.metrics[m].mean : null;
-        const d = o === null || v === null ? null : v - o, good = d === null || Math.abs(d) < 1e-9 ? "" : (d > 0) !== LOWER_BETTER.test(m) ? "up" : "down";
-        return `<tr${m === head ? ' class="set"' : ""}><td>${esc(m)}</td><td class="num">${o !== null ? fmtv(m, o) : ""}</td><td class="num"><b>${fmtv(m, v)}</b></td>
+        const d = o === null || v === null ? null : v - o, good = d === null ? "" : better(m, o, v);
+        return `<tr class="pick${m === head ? " set" : ""}" data-art="${esc(r.artifact)}" data-metric="${esc(m)}"><td>${esc(m)}</td><td class="num">${o !== null ? fmtv(m, o) : ""}</td><td class="num"><b>${fmtv(m, v)}</b></td>
           <td class="num delta ${good}">${d !== null ? fmtd(m, d) : ""}</td></tr>`; }).join("")}</table></div>`;
   }).join("");
 }
@@ -161,6 +166,8 @@ export function renderStep(s) {
   if ($("#remove", el)) $("#remove", el).onclick = () => setOverrides(ui.overrides.filter(o => slotOf(o)[0] === s.id).map(o => [s.id, slotOf(o)[1], null]));
   if ($("#use", el)) $("#use", el).onchange = e => setOverride(s.id, "use", e.target.value === d.use ? null : `${s.id}.use=${e.target.value}`);
   if ($("#tab-measure", el)) $("#tab-measure", el).onclick = () => measure();
+  $$("button[data-line]", el).forEach(b => b.onclick = () => openLines(ui.steps.steps[+b.dataset.line]));
+  $$("tr[data-metric]", el).forEach(tr => tr.onclick = () => { ui.mmetric = {...(ui.mmetric || {}), [tr.dataset.art]: tr.dataset.metric}; renderStep(s); });
   if ($("#show-places", el)) $("#show-places", el).onclick = () => { ui.showPlaces = !ui.showPlaces; renderChain(); renderStep(s); };
   $$("li[data-step]", el).forEach(li => li.onclick = () => { select({kind: "step", key: li.dataset.step}); renderChain(); renderInspector(); });
   $$("input[data-p]", el).forEach(inp => {

@@ -233,3 +233,14 @@ def test_module_notes_are_files_next_to_the_plan(ui, plan_copy):
     assert _post(base + "/api/notes", {"stage": "../etc/passwd", "text": "x"})[0] == 400
     assert _post(base + "/api/notes", {"stage": "notes.merge", "text": "  "})[0] == 200          # empty: removed
     assert not (plan_copy / "docs" / "modules" / "notes.merge.md").exists()
+
+
+def test_lines_of_a_step_are_served_from_the_store(ui):
+    import urllib.parse
+    base, _ = ui
+    code, page = _get(base + "/api/lines?o=" + urllib.parse.quote("[]") + "&pos=4&step=syllables.hyphenate")
+    assert code == 200 and "No stored lines for syllables.hyphenate" in page and "Measure it" in page
+    for bad in ("o=notjson&pos=1&step=x", "o=%5B%5D&pos=x&step=x", "o=%5B1%5D&pos=1&step=x", "o=%5B%5D&pos=1&step="):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            _get(base + "/api/lines?" + bad)
+        assert e.value.code == 400

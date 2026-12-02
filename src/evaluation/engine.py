@@ -183,16 +183,18 @@ class Engine:
             key = self.key(p)
             sha = job.song.gt_sha()
             got = self.store.metric_values(job.song.name, sha, key, self.mversion)
-            need_steps = self.steps and self.store.step_values(job.song.name, sha, key, self.mversion) is None
+            need_steps = self.steps and (self.store.step_values(job.song.name, sha, key, self.mversion) is None
+                                         or not self.store.has_views(job.song.name, sha, key))
             if got is not None and not need_steps:
                 return Result(job, key, got, "stored", seconds=time.time() - t)
             chart = self.store.chart(job.song.name, sha, key)
             status = "rescored"
             if chart is None or need_steps:
                 fresh = chart is None
-                chart, rows = self._run(job.song, p, measure=self.steps)
+                chart, rows, views = self._run(job.song, p, measure=self.steps)
                 if self.steps:
                     self.store.put_steps(job.song.name, sha, key, self.mversion, rows)
+                    self.store.put_views(job.song.name, sha, key, views)
                 status = "computed" if fresh else "measured"
             values = got if got is not None else chart_metrics(self.gt(job.song), chart, params=self.plan.get("metrics"))
             self.store.put(job.song.name, sha, key, job.label, json.dumps(job.overrides), self.device,
@@ -201,9 +203,11 @@ class Engine:
         except Exception:  # noqa: BLE001  (one failed job never stops the others)
             return Result(job, None, None, "failed", traceback.format_exc(), seconds=time.time() - t)
 
-    def _run(self, song: Song, p, measure: bool = False) -> tuple[str, list]:
+    def _run(self, song: Song, p, measure: bool = False) -> tuple[str, list, list]:
         """The chart, and with measure every checkpoint after its step against the chart:
-        [(position, step, artifact, metric, value)] (evaluation.metrics.steps)."""
+        [(position, step, artifact, metric, value)] (evaluation.metrics.steps), and what each checkpoint
+        artifact was: [{position, step, artifact, data}] (evaluation.lines.view)."""
+        from evaluation.lines import view
         from evaluation.checkpoints import CHECKPOINTS
         from evaluation.metrics.steps import measure as measure_artifact
         from pipeline.core import Context
@@ -211,6 +215,7 @@ class Engine:
         gt = self.gt(song)
         out = tempfile.mkdtemp(prefix="engine_")
         rows: list = []
+        views: list = []
         position = iter(range(10_000))
 
         def observe(step: str, written: dict) -> None:
@@ -224,6 +229,11 @@ class Engine:
                         logging.getLogger("ultrasinger.engine").warning(f"{song.name}: measuring {art} after {step} failed: {e!r}")
                         continue
                     rows.extend((pos, step, art, m, v) for m, v in values.items())
+                    try:
+                        views.append({"position": pos, "step": step, "artifact": art, "data": view(art, value)})
+                    except Exception as e:  # noqa: BLE001  (a view never fails the chart either)
+                        import logging
+                        logging.getLogger("ultrasinger.engine").warning(f"{song.name}: keeping {art} after {step} failed: {e!r}")
         try:
             ctx = Context(cache_dir=os.path.join(self.work, "cache", slug(song.name)), output_dir=out,
                           device=self.device, basename=f"{gt.artist} - {gt.title}", verbose=self.verbose,
@@ -232,7 +242,7 @@ class Engine:
                      "media": media_from_filename(gt.audio_path(), gt.artist, gt.title)}
             res = p.run(ctx, store, observe if measure else None)
             with open(res["file.txt"], encoding="utf-8") as f:
-                return f.read(), rows
+                return f.read(), rows, views
         finally:
             shutil.rmtree(out, ignore_errors=True)
 

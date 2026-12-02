@@ -4,6 +4,7 @@ import {$, $$, esc, fmtd, fmtv, toast} from "./api.js";
 import {renderInspector, renderPalette} from "./configuration.js";
 import {renderCTA, renderScoreboard} from "./measure.js";
 import {baseOverrides, loadLayout, overrideFor, sameSet, setOverride, setOverrides, slotOf} from "./overrides.js";
+import {openLines} from "./sheet.js";
 import {S, ui} from "./state.js";
 
 // ---------------------------------------------------------------- render
@@ -58,7 +59,7 @@ export function renderChain() {
       if (!h) return `<span class="ckpill" title="${title} (not measured for this configuration yet: Measure, top right)">${esc(c.direct.join(", "))} –</span>`;
       const e = r.effect, d = e && e.mean;
       const tone = d === null || d === undefined || Math.abs(d) < 5e-4 ? "" : d > 0 ? " up" : " down";
-      return `<span class="ckpill measured${tone}" title="${title}: ${esc(head)} over ${ui.steps.songs.length} songs${e ? `; ${e.better} better, ${e.worse} worse than after ${esc(e.before_step)}` : ""}">`
+      return `<span class="ckpill measured${tone}" data-line="${ui.steps.steps.indexOf(r)}" title="${title}: ${esc(head)} over ${ui.steps.songs.length} songs${e ? `; ${e.better} better, ${e.worse} worse than after ${esc(e.before_step)}` : ""}. Click: its lines against the chart">`
         + `${esc(r.artifact)} <b>${fmtv(head, h.mean)}</b>${e ? ` <span class="d">${fmtd(head, d)}</span>` : ""}</span>`;
     }
     if (c.mode === "together") return `<span class="ckpill joint" title="Nothing it writes is compared to the chart; its effect shows first at: ${esc(c.via.map(v => `${v.artifact} after ${v.step}`).join(", "))}. Explore it together with those steps.">explore with ${c.via.length}</span>`;
@@ -98,7 +99,11 @@ export function renderChain() {
     <span><i class="ckj"></i>seen only further on: explore with those steps (grid)</span>`;
   $("#toggle-ck").checked = ckOn; $("#toggle-flow").checked = !!ui.dataflow;
   renderPalette();
-  $$("#chain .step").forEach(li => li.addEventListener("pointerdown", e => pointerDown(e, {kind: "step", key: li.dataset.id, el: li})));
+  $$("#chain .step").forEach(li => li.addEventListener("pointerdown", e => {
+    const pill = e.target.closest(".ckpill[data-line]");           // a measured value: its lines against the chart
+    if (pill && e.button === 0) { e.preventDefault(); openLines(ui.steps.steps[+pill.dataset.line]); return; }
+    pointerDown(e, {kind: "step", key: li.dataset.id, el: li});
+  }));
   $$("#chain .ghead").forEach(h => h.addEventListener("pointerdown", e => pointerDown(e, {kind: "group", key: +h.parentElement.dataset.g, el: h.parentElement})));
   placeSlots();
 }

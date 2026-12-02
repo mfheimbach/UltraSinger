@@ -1,5 +1,5 @@
 // The sheet over the bench: results, reports, logs, the plan editor (evaluation/plan.py).
-import {$, $$, SHARE, esc, fmtd, fmtv, get, post, toast} from "./api.js";
+import {$, $$, LOWER_BETTER, SHARE, esc, fmtd, fmtv, get, post, toast} from "./api.js";
 import {bindResults, resultRows, start} from "./configuration.js";
 import {reloadPlan} from "./main.js";
 import {render} from "./pipeline.js";
@@ -7,8 +7,9 @@ import {colourLog} from "./runs.js";
 import {S, ui} from "./state.js";
 
 // ---------------------------------------------------------------- sheet: results, reports, logs, the plan
-export function openSheet(title, body, actions = "") {
+export function openSheet(title, body, actions = "", wide = false) {
   $("#sheet-title").textContent = title; $("#sheet-body").innerHTML = body; $("#sheet-actions").innerHTML = actions;
+  $(".sheet-panel").classList.toggle("wide", wide);
   $("#sheet").hidden = false; $("#sheet-close").focus();
 }
 export function closeSheet() {
@@ -113,6 +114,25 @@ export function md(text) {
 
 // the step report: per checkpoint kind, its headline metric after every step that writes it (each song and
 // the mean), the step's effect on the arrow; notes and the written chart share one panel (both note score)
+// ---------------------------------------------------------------- lines: a measured step against the chart, line by line
+// (evaluation/lines.py draws them from what the step wrote, stored while measuring: no run)
+export const ART = {words: "words", lyrics: "found lyrics", syllables: "syllables", pitch: "pitch curve", notes: "notes", "file.txt": "written chart"};
+export const linesUrl = r => `/api/lines?o=${encodeURIComponent(JSON.stringify(ui.overrides))}&pos=${r.position}&step=${encodeURIComponent(r.step)}`;
+const lineName = r => `${ART[r.artifact] || r.artifact} after ${r.step}`;
+export function openLines(r) {
+  const st = ui.steps; if (!st || !st.songs.length) return toast("Measure first: the lines come with the measurement");
+  r = r || [...st.steps].reverse().find(x => x.artifact === "file.txt") || st.steps[st.steps.length - 1];
+  const opt = (x, i) => { const head = st.headline[x.artifact], m = x.metrics[head];
+    return `<option value="${i}"${x === r ? " selected" : ""}>${esc(lineName(x))}: ${fmtv(head, m && m.mean)}</option>`; };
+  openSheet("Lines", `<iframe id="lines-frame" title="lines" src="${linesUrl(r)}"></iframe>`,
+    `<label class="pick">Checkpoint <select id="lines-pick">${st.steps.map(opt).join("")}</select></label>
+     <a class="quiet" id="lines-tab" href="${linesUrl(r)}" target="_blank" rel="noopener">Open in a tab</a>
+     <button class="quiet" id="lines-graphs">Graphs</button>`, true);
+  $("#lines-pick").onchange = e => { const x = st.steps[+e.target.value]; $("#lines-frame").src = linesUrl(x); $("#lines-tab").href = linesUrl(x); };
+  $("#lines-graphs").onclick = openStepReport;
+}
+
+const srMetric = {};                                  // per checkpoint kind: the metric the graph shows
 export function openStepReport() {
   const st = ui.steps; if (!st || !st.songs.length) return toast("Not measured step by step yet");
   const CK = ui.layout.checkpoints, kinds = [];
@@ -120,7 +140,8 @@ export function openStepReport() {
   const compare = a => (CK.markers.find(m => m.artifact === a) || {}).compare || "";
   const panel = kind => {
     const rows = st.steps.filter(r => (r.artifact === "file.txt" ? "notes" : r.artifact) === kind);
-    const head = st.headline[kind], share = SHARE.test(head);
+    const names = [...new Set(rows.flatMap(r => Object.keys(r.metrics)))].sort((a, b) => a === st.headline[kind] ? -1 : b === st.headline[kind] ? 1 : a.localeCompare(b));
+    const head = names.includes(srMetric[kind]) ? srMetric[kind] : st.headline[kind], share = SHARE.test(head);
     const vals = rows.flatMap(r => Object.values((r.metrics[head] || {songs: {}}).songs)).filter(v => isFinite(v));
     if (!vals.length) return "";
     let lo = Math.min(...vals), hi = Math.max(...vals);
@@ -133,6 +154,13 @@ export function openStepReport() {
     const Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
     const ticks = []; for (let v = lo; v <= hi + 1e-9; v += stepv) ticks.push(v);
     const line = song => rows.map((r, i) => { const v = (r.metrics[head] || {songs: {}}).songs[song]; return isFinite(v) ? `${X(i).toFixed(1)},${Y(v).toFixed(1)}` : null; }).filter(Boolean).join(" ");
+    const eff = i => {                              // a step's change on this metric: mean over songs against the step before
+      if (i === 0) return null;
+      const a = rows[i].metrics[head], b = rows[i - 1].metrics[head]; if (!a || !b) return null;
+      const d = Object.keys(a.songs).filter(sg => isFinite(a.songs[sg]) && isFinite(b.songs[sg])).map(sg => a.songs[sg] - b.songs[sg]);
+      return d.length ? d.reduce((x, y) => x + y, 0) / d.length : null;
+    };
+    const better = d => Math.abs(d) < 5e-4 ? "" : (d > 0) !== LOWER_BETTER.test(head) ? "up" : "down";
     const mean = rows.map((r, i) => { const m = r.metrics[head]; return m && m.mean !== null ? [X(i), Y(m.mean), m.mean, r] : null; });
     const svg = `<svg class="steplines" width="${W}" height="${H}" role="img" aria-label="${esc(head)} after each step">
       ${ticks.map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/><text class="ax" x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${fmtv(head, v)}</text>`).join("")}
@@ -140,18 +168,24 @@ export function openStepReport() {
       <polyline class="mean" points="${mean.filter(Boolean).map(m => `${m[0].toFixed(1)},${m[1].toFixed(1)}`).join(" ")}"/>
       ${mean.map((m, i) => !m ? "" : `<circle class="meanpt" cx="${m[0].toFixed(1)}" cy="${m[1].toFixed(1)}" r="4.5"><title>${esc(m[3].step)}: ${fmtv(head, m[2])}</title></circle>
         <text class="val" x="${m[0].toFixed(1)}" y="${(m[1] - 10).toFixed(1)}" text-anchor="middle">${fmtv(head, m[2])}</text>
-        ${m[3].effect && m[3].effect.mean !== null ? `<text class="eff ${m[3].effect.mean > 5e-4 ? "up" : m[3].effect.mean < -5e-4 ? "down" : ""}" x="${((m[0] + X(i - 1)) / 2).toFixed(1)}" y="${(H - B + 30).toFixed(1)}" text-anchor="middle">${fmtd(head, m[3].effect.mean)}</text>` : ""}
+        ${eff(i) !== null ? `<text class="eff ${better(eff(i))}" x="${((m[0] + X(i - 1)) / 2).toFixed(1)}" y="${(H - B + 30).toFixed(1)}" text-anchor="middle">${fmtd(head, eff(i))}</text>` : ""}
         <text class="stepname" x="${m[0].toFixed(1)}" y="${(H - B + 16).toFixed(1)}" text-anchor="middle">${esc(m[3].step)}</text>`).join("")}
     </svg>`;
     return `<section class="sr"><h3>${esc(kind === "notes" ? "notes, then the written chart" : kind)}</h3>
-      <p class="muted">${esc(compare(kind))}${kind === "notes" ? "; the written chart: " + esc(compare("file.txt")) : ""}. Shown: <b>${esc(head)}</b>; the number under an arrow is the step's effect.</p>
+      <p class="muted">${esc(compare(kind))}${kind === "notes" ? "; the written chart: " + esc(compare("file.txt")) : ""}. The number under an arrow is the step's change.</p>
+      <div class="srbar"><label>Metric <select data-kind="${esc(kind)}">${names.map(m => `<option${m === head ? " selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
+        <span class="muted">Lines of:</span>${rows.map(r => `<button class="quiet small" data-line="${st.steps.indexOf(r)}">${esc(r.step)}</button>`).join("")}</div>
       <div class="srplot">${svg}</div></section>`;
   };
-  const table = `<table class="srtab"><tr><th>step</th><th>checkpoint</th><th>value</th><th>effect</th><th>songs better / worse</th></tr>${st.steps.map(r => {
+  const table = `<table class="srtab"><tr><th>step</th><th>checkpoint</th><th>value</th><th>effect</th><th>songs better / worse</th></tr>${st.steps.map((r, i) => {
     const head = st.headline[r.artifact], m = r.metrics[head], e = r.effect;
-    return `<tr><td>${esc(r.step)}</td><td>${esc(r.artifact)}</td><td class="num">${m ? fmtv(head, m.mean) : "–"} <span class="muted">${esc(head)}</span></td>
+    return `<tr class="pick" data-line="${i}" title="See its lines"><td>${esc(r.step)}</td><td>${esc(r.artifact)}</td><td class="num">${m ? fmtv(head, m.mean) : "–"} <span class="muted">${esc(head)}</span></td>
       <td class="num ${e && e.mean > 5e-4 ? "up" : e && e.mean < -5e-4 ? "down" : ""}">${e ? fmtd(head, e.mean) : ""}</td><td class="num">${e ? `${e.better} / ${e.worse}` : ""}</td></tr>`; }).join("")}</table>`;
   openSheet(`Step by step: ${ui.base ? ui.base.replace("/", " / ") : "config.yaml"}`,
     `<p class="muted">Every checkpoint after its step against the chart, on ${st.songs.length} songs (${esc(st.songs.join(", "))}).
-      Thin lines are songs, the thick line their mean.</p>${kinds.map(panel).join("")}<h3>Every step</h3>${table}`);
+      Thin lines are songs, the thick line their mean. Pick any metric of a checkpoint; a step's button (or row) opens its lines.</p>${kinds.map(panel).join("")}<h3>Every step</h3>${table}`,
+    `<button class="quiet" id="sr-lines">Lines</button>`, true);
+  $$("#sheet-body select[data-kind]").forEach(sel => sel.onchange = () => { srMetric[sel.dataset.kind] = sel.value; const top = $("#sheet-body").scrollTop; openStepReport(); $("#sheet-body").scrollTop = top; });
+  $$("#sheet-body [data-line]").forEach(b => b.onclick = () => openLines(st.steps[+b.dataset.line]));
+  $("#sr-lines").onclick = () => openLines();
 }

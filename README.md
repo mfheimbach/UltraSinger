@@ -51,7 +51,7 @@ the code version that made it) and `run_log.jsonl`.
 - `src/ui/`: the workbench (`us ui`): `server.py` serves the CLI's functions on 127.0.0.1; the page's
   modules follow the code: `pipeline.js` (Pipeline.layout), `overrides.js` (load_preset's grammar),
   `measure.js` (us exp --steps: the Measure button, the scoreboard), `stage.js` (a step: measured, settings,
-  tuning groups, notes), `configuration.js` (changes, review, modules), `runs.js` (jobs), `sheet.js`
+  tuning groups, notes), `configuration.js` (changes, lines, modules), `runs.js` (jobs), `sheet.js`
   (results, step report, the plan).
 - `docs/modules/<stage>.md`: what we learned about each module (edited in the workbench, a step's Notes).
 - `experiments.yaml`: how we measure. Songs are chosen automatically (seeded split by artist group,
@@ -73,7 +73,8 @@ us tune --list                   # groups; * = stage code changed since the last
 us tune --groups "note timing"   # nothing is tuned by default
 us adopt results/tuning/<time>/candidate.yaml --note "why"   # into config.yaml, with a history entry
 us exp engines --songs 3         # any run on fewer songs first: small, then medium, then the full size
-us exp engines --configs current --steps --songs 3   # also every step's result against the chart (checkpoints)
+us exp engines --configs current --steps --songs 3   # also every step's result against the chart (checkpoints),
+                                 # and what it wrote (results/steps/views): the lines of every step in the workbench
 us review                        # where the note score is lost, line by line (HTML, train songs)
 us rescore engines               # stored charts under other metric parameters (metric_variants)
 us ui --open                     # the workbench: the pipeline as the bench (move, switch, swap, set values; run, tune, review), results, plan

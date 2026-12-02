@@ -18,6 +18,7 @@ The pipeline view is Pipeline.layout() of the configuration with a list of overr
     POST /api/tuning/group   {name, spaces, trials, patience}: a tuning group's own ranges and stops
     POST /api/pipeline       {overrides}: the step list with valid positions, engines, problems
     POST /api/steps          {overrides}: that configuration's step values against the chart (us exp --steps)
+    GET  /api/lines          ?o=<overrides json>&pos=<position>&step=<step>: the lines page of a measured step
     GET  /api/notes          every module's notes {stage: markdown} (docs/modules/<stage>.md)
     POST /api/notes          {stage, text}: write a module's notes (empty text: remove them)
     POST /api/start {...}    start exp [configs] | tune | rescore | review [overrides] (validated against the plan)
@@ -236,6 +237,18 @@ class Workbench:
             raise BadRequest("overrides: a list of strings")
         return summary(self.plan, overrides)
 
+    def lines(self, overrides_json: str, position: str, step: str) -> str:
+        """The lines page (evaluation.lines) of a step of a measured configuration, from the stored views."""
+        from evaluation import lines
+        try:
+            overrides = json.loads(overrides_json or "[]")
+            pos = int(position)
+        except (TypeError, ValueError):
+            raise BadRequest("o: overrides as JSON, pos: a step position") from None
+        if not isinstance(overrides, list) or not all(isinstance(o, str) for o in overrides) or not step:
+            raise BadRequest("o: a list of strings, step: a step name")
+        return lines.build(self.plan, overrides, pos, step)
+
     def pipeline(self, overrides: list) -> dict:
         """The configuration's step list with the plan's evaluation overrides and these on top."""
         import pipeline.stages  # noqa: F401  (registers the stages)
@@ -387,6 +400,9 @@ def handler(bench: Workbench):
                     return self._json(bench.plan_text())
                 if u.path == "/api/notes":
                     return self._json(bench.notes())
+                if u.path == "/api/lines":
+                    return self._send(200, bench.lines(q.get("o", "[]"), q.get("pos", ""), q.get("step", "")).encode(),
+                                      "text/html; charset=utf-8")
                 if u.path == "/api/file":
                     path = bench.inside(q.get("path", ""))
                     with open(path, "rb") as f:

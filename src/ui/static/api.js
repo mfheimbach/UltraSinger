@@ -23,4 +23,9 @@ export function fmtd(metric, d) {
   const x = SHARE.test(metric) ? d * 100 : d;
   return (x > 0 ? "+" : x < 0 ? "−" : "±") + Math.abs(x).toFixed(SHARE.test(metric) ? 1 : 2);
 }
-export const LOWER_BETTER = /^(wer|cer|syllable_wer|note_missing|note_extra|voicing_false_alarm)$/;
+export const LOWER_BETTER = /^(wer|cer|syllable_wer|note_missing|note_extra|voicing_false_alarm|pitch_err_semitones)$/;
+// a bias is better closer to 0: its change judged on the size
+export const better = (metric, before, after) => {
+  const d = /_bias_ms$/.test(metric) ? Math.abs(before) - Math.abs(after) : LOWER_BETTER.test(metric) ? before - after : after - before;
+  return Math.abs(d) < 1e-9 ? "" : d > 0 ? "up" : "down";
+};

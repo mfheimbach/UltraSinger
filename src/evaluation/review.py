@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import datetime
 import html
-import json
 import os
 import random
 
@@ -28,8 +27,6 @@ import numpy as np
 from evaluation import metrics, usdx
 
 TERMS = ["start", "end", "pitch", "text", "missing", "extra"]
-LABEL = {"start": "start", "end": "end", "pitch": "pitch", "text": "text",
-         "missing": "missing (a chart note, none of ours)", "extra": "extra (a note of ours, none in the chart)"}
 NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 
@@ -92,32 +89,7 @@ def _octave_shift(pitch: int, target: float) -> int:
 
 # ----------------------------------------------------------------------------- drawing
 
-METRICS = ["overview", "start", "end", "pitch", "text", "missing"]
-CHIP = {"overview": "All terms", "start": "Start", "end": "End", "pitch": "Pitch", "text": "Text",
-        "missing": "Missing & extra"}
-EXPLAIN = {
-    "overview": "Every chart note is paired with at most one of our notes (their starts within 1 s; the pairing "
-                "maximises the total similarity). A pair loses up to four equal parts: start, end, pitch and text. "
-                "A note without a partner loses everything. Loss = 100 − note score, and the terms below add up to "
-                "it exactly. Chart notes are outlined boxes; our note is the bar inside, in the colour of its largest "
-                "error (start, end, pitch, text), dark when it is close to the chart.",
-    "start": "How far our note starts from the chart's: cost = |difference| ÷ 1 s, capped at 1 (100 ms late = 0.1). "
-             "It is one of four equal parts of a pair. The coloured line joins the two starts, and the stronger "
-             "the colour of our note, the larger its start cost.",
-    "end": "The same for the end of the note: cost = |difference| ÷ 1 s, capped at 1. Notes that are too long or too "
-           "short show here. The coloured line joins the two ends.",
-    "pitch": "Distance in semitones, folded into one octave (an octave off counts as 0), cost = distance ÷ 6, capped "
-             "at 1. Our notes are drawn in the chart's octave. Freestyle (unpitched) notes must meet freestyle: "
-             "pitched against unpitched costs the full pitch part. The coloured line joins the two pitches.",
-    "text": "How alike the syllables are: cost = 1 − similarity (edit distance on the lowercased syllable). The chart's "
-            "syllable is written above its note, ours below; held syllables (~) and other splits count as "
-            "different text. Skipped for languages whose charts are romanized.",
-    "missing": "Notes without a partner cost 1 each: a chart note we didn't sing (outlined in pink) or a note of "
-               "ours the chart doesn't have (violet). Paired notes are faded.",
-}
 DOMINANT = 0.15        # a pair whose largest cost is below this is drawn as close to the chart (no colour)
-TERM_OF = {"start": ["start"], "end": ["end"], "pitch": ["pitch"], "text": ["text"], "missing": ["missing", "extra"],
-           "overview": TERMS}
 
 ASSETS = os.path.join(os.path.dirname(__file__), "review_page")   # the page's style and script, inlined
 
@@ -135,25 +107,6 @@ def _pname(p: int) -> str:
 
 def _esc(s) -> str:
     return html.escape(str(s), quote=True)
-
-
-def _bar(loss: dict, scale: float, terms_: list[str], cls: str = "", width: int = 220, height: int = 14,
-         label: bool = True) -> str:
-    """A horizontal stacked bar of loss terms (points) on a faint track (the scale), 2px surface gaps
-    between segments, the total after it."""
-    room = width - (44 if label else 0)
-    x, parts = 0.0, [f'<rect class="track" x="0" y="0" width="{room:.1f}" height="{height}" rx="3"/>']
-    for t in terms_:
-        v = loss.get(t, 0.0)
-        if v <= 0:
-            continue
-        wd = max(1.0, v / scale * room)
-        parts.append(f'<rect class="seg seg-{t}" x="{x:.1f}" y="0" width="{max(0.5, wd - 2):.1f}" height="{height}" rx="2" '
-                     f'style="fill:var(--t-{t})"><title>{_esc(LABEL[t])}: {v * 100:.2f} points</title></rect>')
-        x += wd
-    total = sum(loss.get(t, 0.0) for t in terms_) * 100
-    return (f'<svg class="{cls}" width="{width}" height="{height}" role="img" aria-label="loss {total:.1f} points">'
-            f'{"".join(parts)}{f"<text x={room + 5:.1f} y={height - 2}>{total:.1f}</text>" if label else ""}</svg>')
 
 
 def _tip(x: dict, shift: int) -> str:
@@ -217,55 +170,16 @@ def song_data(tr: dict, title: str) -> dict:
 
 
 def song_section(title: str, gt: usdx.Song, pred: usdx.Song, note: str = "", params: dict | None = None) -> str:
-    """A song: its note score and loss by term, a map of its lines' loss, one zoomable timeline (drawn
-    by the page's script from the embedded data), the numbers as tables."""
-    tr = terms(gt, pred, params)
-    data = song_data(tr, title)
-    tot = tr["totals"]
-    table = "".join(f"<tr><td>{_esc(LABEL[t])}</td><td>{tot[t] * 100:.2f}</td></tr>" for t in TERMS if tr["use_text"] or t != "text")
-    lines_tab = "".join(f"<tr><td>{k + 1}</td><td class='w'>{_esc(ln['words'])}</td>" + "".join(f"<td>{ln['loss'][t]:.2f}</td>" for t in TERMS)
-                        + "</tr>" for k, ln in enumerate(data["lines"]))
-    loss_total = sum(tot.values())
-    head_bars = _bar(tot, loss_total or 1.0, TERMS, "head", width=560, height=18, label=False)   # the chosen term stays lit
-    parts = "".join(f'<span class="part"><i style="background:var(--t-{t})"></i>{_esc(t)} <b>{tot[t] * 100:.1f}</b></span>'
-                    for t in TERMS if tot[t] > 0)
-    blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    return (f'<section class="song"><div class="songhead"><div class="score"><b>{tr["score"] * 100:.1f}</b><span>note score</span></div>'
-            f'<div class="what"><h2>{_esc(title)}</h2><p class="sub counts"><span>{_esc(gt.language or "language ?")}</span>'
-            f'<span>{len(data["lines"])} lines</span><span>{tr["pairs"]} pairs</span>'
-            f'<span><i style="background:var(--t-missing)"></i>{tr["missing"]} missing</span>'
-            f'<span><i style="background:var(--t-extra)"></i>{tr["extra"]} extra</span>{f"<span>{_esc(note)}</span>" if note else ""}</p>'
-            f'<div class="loss"><span class="lt">loss {loss_total * 100:.1f} points</span>{head_bars}</div><div class="parts">{parts}</div></div></div>'
-            f'<div class="mini" title="Every line\'s loss; the frame is the part in view. Click or drag to move."></div><div class="worst"></div>'
-            f'<div class="tlwrap"><div class="gutter"></div><div class="tl" tabindex="0"></div></div>'
-            f'<p class="tlhint">wheel: zoom · drag: move in time · double click: zoom in · click a note: its errors</p>'
-            f'<details><summary>tables: loss by term and by line (points)</summary><table class="tab"><tr><th>term</th><th>points</th></tr>{table}</table>'
-            f'<table class="tab"><tr><th>line</th><th>words</th>' + "".join(f"<th>{t}</th>" for t in TERMS) + f'</tr>{lines_tab}</table></details>'
-            f'<script type="application/json" class="song-data">{blob}</script></section>')
+    """A song on the lines page of the written chart (evaluation.lines)."""
+    from evaluation import lines
+    d = lines.notes_data(gt, pred, params)
+    d.update(kind="notes", language=gt.language)
+    return lines.section(title, "notes", d, note=note)
 
 
 def page(sections: list[str], subtitle: str) -> str:
-    sw = {"overview": "", "missing": '<i class="sw" style="background:var(--t-missing)"></i>'}
-    chips = "".join(f'<button class="chip" data-m="{m}" aria-pressed="false">'
-                    f'{sw.get(m, f"<i class=sw style=background:var(--t-{m})></i>")}{CHIP[m]}</button>' for m in METRICS)
-    zoom = ('<span class="zoom"><button id="zout" title="Zoom out (−)">−</button>'
-            '<input id="zoom" type="range" min="0" max="1000" aria-label="zoom"><button id="zin" title="Zoom in (+)">+</button>'
-            '<span class="val" id="zval"></span><button id="zfit" title="The whole song in view">whole song</button></span>')
-    box = '<rect x="1" y="1" width="22" height="8" rx="2" class="chart"/>'
-    legend = (f'<span><svg width="24" height="10">{box}</svg>chart note</span>'
-              f'<span><svg width="24" height="10">{box}<rect x="4" y="2.8" width="18" height="4.4" rx="1.5" class="ours close"/></svg>ours, close</span>'
-              + "".join(f'<span><svg width="24" height="10">{box}<rect x="4" y="2.8" width="18" height="4.4" rx="1.5" style="fill:var(--t-{t})"/></svg>{t} off</span>'
-                        for t in ("start", "end", "pitch", "text"))
-              + '<span><svg width="24" height="10"><rect x="1" y="1" width="22" height="8" rx="2" class="chart missing"/></svg>missing</span>'
-              '<span><svg width="24" height="10"><rect x="1" y="2.8" width="22" height="4.4" rx="1.5" class="ours extra"/></svg>extra</span>'
-              '')
-    return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-            f'<title>Chart review</title><style>{_asset("review.css")}</style></head><body><div class="viz-root" data-metric="overview">'
-            f'<h1>Chart review: where the note score is lost</h1><p class="sub">{_esc(subtitle)}</p>'
-            f'<div class="bar-top"><div class="chips">{chips}{zoom}</div>'
-            f'<p class="explain">{_esc(EXPLAIN["overview"])}</p><div class="legend">{legend}</div></div>'
-            f'{"".join(sections)}<div id="info">Click a note for its errors.</div></div>'
-            f'<script type="application/json" id="explain">{json.dumps(EXPLAIN)}</script><script>{_asset("review.js")}</script></body></html>')
+    from evaluation import lines
+    return lines.page("notes", sections, "Chart review: where the note score is lost", subtitle)
 
 
 # ----------------------------------------------------------------------------- the command

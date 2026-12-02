@@ -143,6 +143,20 @@ pre.log .w { color: var(--warn); } pre.log .e { color: var(--bad); }
 .sheet-actions { display: flex; gap: 8px; align-items: center; }
 .sheet-body { overflow: auto; padding: 16px 22px 40px; }
 .sheet-body iframe { width: 100%; height: calc(100vh - 110px); border: 0; }
+.sheet-panel.wide { width: min(1600px, 96vw); }
+.sheet-panel.wide .sheet-body:has(#lines-frame) { padding: 0; overflow: hidden; }
+.sheet-panel.wide #lines-frame { height: calc(100vh - 58px); }
+.sheet-actions .pick { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
+.sheet-actions .pick select { max-width: 420px; }
+.srbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 8px; }
+.srbar label { display: inline-flex; gap: 6px; align-items: center; margin-right: 12px; }
+button.small { padding: 2px 8px; font-size: 12px; }
+tr.pick { cursor: pointer; } tr.pick:hover td { background: var(--hover); }
+.ckpill.measured { cursor: pointer; }
+.ckpill.measured:hover { border-color: currentColor; box-shadow: 0 0 0 2px var(--signal-soft); }
+.tile .lk { grid-area: lk; font-size: 11.5px; color: var(--signal); margin-top: 3px; }
+.lines-list li { cursor: pointer; }
+.lines-list .val { font-variant-numeric: tabular-nums; }
 .filters { display: flex; gap: 4px; margin-bottom: 10px; }
 .filters button { border: 1px solid var(--rule); background: none; border-radius: 12px; padding: 2px 11px; cursor: pointer; }
 .filters button[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
@@ -294,7 +308,7 @@ svg.arrows text.sg { fill: var(--ink); font-size: 11px; }
   border: 1.5px dashed var(--warn); border-radius: 10px; background: color-mix(in srgb, var(--warn) 6%, var(--panel)); }
 .empty.small { margin: 8px 0; padding: 10px 12px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
-.tile { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "k spark" "v spark" "m m" "vs vs"; text-align: left;
+.tile { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "k spark" "v spark" "m m" "vs vs" "lk lk"; text-align: left;
   background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 8px 12px; cursor: pointer; font: inherit; color: inherit; }
 .tile:hover { border-color: var(--signal); }
 .tile .k { grid-area: k; color: var(--muted); font-size: 12px; }
