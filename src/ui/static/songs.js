@@ -1,8 +1,8 @@
 // Songs: every song of the pool with its label (evaluation/labels.py: assigned by the seeded split, then kept;
 // new songs get labels), the pool folder, burned songs; tick train songs to measure exactly those.
 import {$, $$, esc, get, post, toast} from "./api.js";
-import {renderCTA} from "./measure.js";
-import {openSheet} from "./sheet.js";
+import {measure, renderCTA} from "./measure.js";
+import {closeSheet, openSheet} from "./sheet.js";
 import {ui} from "./state.js";
 
 const SETS = ["train", "holdout", "test", "hard", "exclude"];
@@ -10,8 +10,12 @@ const SET_NAME = {train: "train", holdout: "holdout", test: "test", hard: "hard"
 const view = {set: "train", q: "", edition: "", language: "", ticked: new Set()};
 let data = null;
 
+// the picks and the Measure size survive a reload (a convenience of this browser; the run itself is in the store)
 try { ui.pick = new Set(JSON.parse(localStorage.getItem("us-pick") || "[]")); } catch { ui.pick = new Set(); }
+try { const s = localStorage.getItem("us-size"); ui.size = s !== null ? s : ui.pick.size ? "pick" : ui.size; } catch { /* default */ }
+if (ui.size === "pick" && !ui.pick.size) ui.size = "3";
 export function savePick() { try { localStorage.setItem("us-pick", JSON.stringify([...ui.pick])); } catch { /* a convenience only */ } }
+export function setSize(v) { ui.size = String(v); try { localStorage.setItem("us-size", ui.size); } catch { /* a convenience only */ } }
 
 export async function openSongs() {
   try { data = await (await get("/api/songs")).json(); } catch (e) { return toast(e.message); }
@@ -91,11 +95,10 @@ function draw() {
     if (!confirm(`Unburn all ${data.burned} songs? Do this when the objective changed: no earlier decision holds then.`)) return;
     try { const r = await post("/api/songs/unburn", {}); toast(`Unburned ${r.unburned} songs`); openSongs(); } catch (e) { toast(e.message); }
   };
-  if ($("#pick-ticked")) $("#pick-ticked").onclick = () => {
-    ui.pick = new Set(tickedTrain); savePick(); ui.size = "pick"; view.ticked.clear(); renderCTA();
-    toast(`Measure now runs on these ${ui.pick.size} songs (top right)`); draw();
+  if ($("#pick-ticked")) $("#pick-ticked").onclick = () => {        // what the button says: pick them and measure
+    ui.pick = new Set(tickedTrain); savePick(); setSize("pick"); view.ticked.clear(); closeSheet(); renderCTA(); measure();
   };
-  if ($("#pick-clear")) $("#pick-clear").onclick = () => { ui.pick = new Set(); savePick(); if (ui.size === "pick") ui.size = 3; renderCTA(); draw(); };
+  if ($("#pick-clear")) $("#pick-clear").onclick = () => { ui.pick = new Set(); savePick(); if (ui.size === "pick") setSize(3); renderCTA(); draw(); };
 }
 function redrawKeepFocus(sel) {
   const el = $(sel), pos = el.selectionStart; draw(); const again = $(sel); again.focus(); again.setSelectionRange(pos, pos);
@@ -108,7 +111,7 @@ async function relabel(names, label, bulk) {
     await post("/api/songs/label", {names, label});
     toast(`${names.length} song${names.length > 1 ? "s" : ""}: ${SET_NAME[label]}`);
     if (bulk) view.ticked.clear();
-    if (label !== "train") { names.forEach(n => ui.pick.delete(n)); savePick(); renderCTA(); }
+    if (label !== "train") { names.forEach(n => ui.pick.delete(n)); savePick(); if (!ui.pick.size && ui.size === "pick") setSize(3); renderCTA(); }
     openSongs();
   } catch (e) { toast(e.message); draw(); }
 }

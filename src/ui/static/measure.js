@@ -7,7 +7,7 @@ import {reloadPlan} from "./main.js";
 import {baseOverrides, sameSet, savedAs} from "./overrides.js";
 import {render} from "./pipeline.js";
 import {openLines, openStepReport} from "./sheet.js";
-import {openSongs} from "./songs.js";
+import {openSongs, setSize} from "./songs.js";
 import {S, ui} from "./state.js";
 
 export const LABEL = {word_acc: "word accuracy", lyrics_acc: "lyrics accuracy", syllable_start_score: "start timing",
@@ -39,7 +39,7 @@ export function renderCTA() {
   const st = ui.steps, n = st && st.songs.length;
   const [e] = experimentFor(), x = S.plan.experiments[e] || {};
   const pick = ui.pick ? ui.pick.size : 0;
-  if (ui.size === "pick" && !pick) ui.size = 3;
+  if (ui.size === "pick" && !pick) setSize(3);
   const sizes = [...(pick ? [["pick", `${pick} picked song${pick > 1 ? "s" : ""}`]] : []),
                  ...S.plan.songs_choices.map(v => [String(v), `${v} songs`]), ["", `all ${x.songs ? x.songs.n : ""} songs`], ["choose", "choose songs…"]];
   const status = busy() ? `<span class="status run">A run is going: see the bar at the bottom</span>`
@@ -51,7 +51,7 @@ export function renderCTA() {
       sizes.map(([v, t]) => `<option value="${esc(v)}"${String(ui.size) === v ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></span>`;
   $("#measure-size").onchange = ev => {
     if (ev.target.value === "choose") { ev.target.value = String(ui.size); return openSongs(); }
-    ui.size = ev.target.value;
+    setSize(ev.target.value);
   };
   $("#measure-go").onclick = () => measure();
 }

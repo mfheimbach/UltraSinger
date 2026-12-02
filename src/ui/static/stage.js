@@ -145,7 +145,7 @@ export function renderStep(s) {
         </div>
         ${edits[g.name] ? `<div class="actions"><button class="quiet" data-save="${esc(g.name)}">Save to the plan</button><button class="quiet" data-drop="${esc(g.name)}">Undo</button></div>` : ""}
       </div>`; }).join("")}
-      <div class="field"><span>Songs</span>${seg("tsize", sizes(S.plan.tuning_songs), ui.size)}</div>
+      <div class="field"><span>Songs</span>${seg("tsize", sizes(S.plan.tuning_songs), ui.tuneSize)}</div>
       <div class="actions"><button class="go" id="tune" ${running() ? "disabled" : ""}>Tune the ticked groups</button></div>
       <p class="hint">${running() ? "Another run is active. " : ""}Tunes config.yaml's values (not this configuration's overrides); ranges and stops are kept per group
         in experiments.yaml (empty: ${esc(T.trials)} trials, stop after ${esc(T.patience)} without a gain). Adopting a result stays a separate step.</p>
@@ -188,12 +188,12 @@ export function renderStep(s) {
   $$("button[data-save]", el).forEach(b => b.onclick = async () => { if (await saveGroup(b.dataset.save)) { toast(`Saved ${b.dataset.save}`); renderStep(s); } });
   $$("button[data-drop]", el).forEach(b => b.onclick = () => { delete edits[b.dataset.drop]; renderStep(s); });
   $$(".tname input", el).forEach(c => c.onchange = () => { c.checked ? ui.groups.add(c.value) : ui.groups.delete(c.value); });
-  if ($("[data-seg=tsize]", el)) bindSeg($("[data-seg=tsize]", el), v => { ui.size = v; renderStep(s); });
+  if ($("[data-seg=tsize]", el)) bindSeg($("[data-seg=tsize]", el), v => { ui.tuneSize = v; renderStep(s); });
   if ($("#tune", el)) $("#tune", el).onclick = async () => {
     const picked = groups.filter(g => ui.groups.has(g.name)).map(g => g.name);
     if (!picked.length) return toast("Tick one or more groups");
     for (const n of picked) if (!(await saveGroup(n))) return;
-    start({cmd: "tune", groups: picked, songs: /^\d+$/.test(String(ui.size)) ? ui.size : ""});
+    start({cmd: "tune", groups: picked, songs: ui.tuneSize});
   };
   if ($("#step-results", el)) bindResults($("#step-results", el));
   if ($("#notes-edit", el)) $("#notes-edit", el).onclick = () => { ui.editNotes = s.use; renderStep(s); $("#notes-text").focus(); };

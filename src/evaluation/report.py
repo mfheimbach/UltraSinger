@@ -65,9 +65,10 @@ def paired(w: pd.DataFrame, reference: str, metrics: list[str], boot: int, seed:
     others = [x for x in w["label"].unique() if x != reference]
     cur = {lb: w[w["label"] == lb].set_index("song") for lb in others}
     common = {lb: cur[lb].index.intersection(ref.index) for lb in others}
-    lines = [f"Paired difference configuration - {reference}: mean over songs [bootstrap 95% CI].", "",
-             f"| metric | {reference} ({len(ref)}) | " + " | ".join(f"{lb} ({len(common[lb])})" for lb in others) + " |",
-             "|---|---|" + "---|" * len(others)]
+    head = ["metric", f"{reference} ({len(ref)})"] + [f"{lb} ({len(common[lb])})" for lb in others]
+    lines = [f"Paired difference configuration - {reference}: mean over songs [bootstrap 95% CI]." if others
+             else f"Only {reference} ran: its mean over songs.", "",
+             "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for m in metrics:
         cells = []
         for lb in others:
@@ -77,7 +78,7 @@ def paired(w: pd.DataFrame, reference: str, metrics: list[str], boot: int, seed:
                 continue
             lo, hi = np.percentile(rng.choice(d, (boot, d.size)).mean(axis=1), [2.5, 97.5])
             cells.append(f"{d.mean():+.4f} [{lo:+.4f}, {hi:+.4f}]")
-        lines.append(f"| {m} | {ref[m].mean():.4f} | " + " | ".join(cells) + " |")
+        lines.append("| " + " | ".join([m, f"{ref[m].mean():.4f}"] + cells) + " |")
     return "\n".join(lines)
 
 

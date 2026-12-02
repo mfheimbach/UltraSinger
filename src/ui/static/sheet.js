@@ -7,15 +7,25 @@ import {colourLog} from "./runs.js";
 import {S, ui} from "./state.js";
 
 // ---------------------------------------------------------------- sheet: results, reports, logs, the plan
+// the browser's Back closes an open sheet (instead of leaving the bench and losing its state)
+let pushed = false;
 export function openSheet(title, body, actions = "", wide = false) {
   $("#sheet-title").textContent = title; $("#sheet-body").innerHTML = body; $("#sheet-actions").innerHTML = actions;
   $(".sheet-panel").classList.toggle("wide", wide);
+  if (!pushed) { history.pushState({sheet: true}, ""); pushed = true; }
   $("#sheet").hidden = false; $("#sheet-close").focus();
 }
 export function closeSheet() {
   if (planEdit && planDirty() && !confirm("Drop the unsaved changes to the plan?")) return;
   planEdit = false; $("#sheet").hidden = true;
+  if (pushed) { pushed = false; history.back(); }
 }
+window.addEventListener("popstate", () => {
+  if (!pushed) return;
+  pushed = false;
+  if (planEdit && planDirty() && !confirm("Drop the unsaved changes to the plan?")) { history.pushState({sheet: true}, ""); pushed = true; return; }
+  planEdit = false; $("#sheet").hidden = true;
+});
 $("#sheet-close").onclick = closeSheet;
 $("#sheet").onclick = e => { if (e.target.id === "sheet") closeSheet(); };
 
@@ -128,7 +138,8 @@ export function openLines(r) {
     `<label class="pick">Checkpoint <select id="lines-pick">${st.steps.map(opt).join("")}</select></label>
      <a class="quiet" id="lines-tab" href="${linesUrl(r)}" target="_blank" rel="noopener">Open in a tab</a>
      <button class="quiet" id="lines-graphs">Graphs</button>`, true);
-  $("#lines-pick").onchange = e => { const x = st.steps[+e.target.value]; $("#lines-frame").src = linesUrl(x); $("#lines-tab").href = linesUrl(x); };
+  $("#lines-pick").onchange = e => {                 // replace, not navigate: Back still closes the sheet
+    const x = st.steps[+e.target.value]; $("#lines-frame").contentWindow.location.replace(linesUrl(x)); $("#lines-tab").href = linesUrl(x); };
   $("#lines-graphs").onclick = openStepReport;
 }
 
