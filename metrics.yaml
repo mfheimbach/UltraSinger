@@ -22,13 +22,12 @@ text:
     score: {cost: {changed: 1, missing: 1, extra: 1, split_merge: null}, near_at: 1.01}
 
   words_lenient:
-    about: spelling variants cost a little, holds join their word, short forms written out, splits cost a quarter
+    about: a starting point - spelling variants cost by how alike they are, holds join their word, splits cost a quarter
     checkpoints: [words, lyrics, syllables]
     parse:
       - join_syllables: {tilde: join, hyphen: join}
       - unicode_fold
       - lowercase
-      - contractions: {lang: [en, de]}
       - strip_punctuation: {keep: "'"}
       - drop_apostrophes
     score: {cost: {changed: 1, missing: 1, extra: 1, near: 1, split_merge: 0.25}, near_at: 0.75, split_at: 0.9, per: chart}

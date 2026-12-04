@@ -176,42 +176,14 @@ def _replace(toks, table):
 
 @step(map={})
 def replace(toks, map={}):  # noqa: B006
-    """Whole words replaced: {gonna: going to, ok: okay}; a replacement with spaces becomes several words."""
+    """Whole words replaced by your map ({word: replacement}); a replacement with spaces becomes several
+    words. No built-in lists: what counts as the same word is yours to say."""
     return _replace(toks, {str(k): v for k, v in (map or {}).items()})
 
 
-CONTRACTIONS = {
-    "en": {"gonna": "going to", "wanna": "want to", "gotta": "got to", "gimme": "give me", "lemme": "let me",
-           "kinda": "kind of", "outta": "out of", "cause": "because", "'cause": "because", "cuz": "because",
-           "'til": "till", "til": "till", "ya": "you", "yeah": "yeah", "ok": "okay", "o.k.": "okay",
-           "i'm": "i am", "you're": "you are", "we're": "we are", "they're": "they are", "it's": "it is",
-           "that's": "that is", "don't": "do not", "can't": "can not", "won't": "will not", "i'll": "i will",
-           "you'll": "you will", "i've": "i have", "i'd": "i would", "isn't": "is not", "ain't": "is not",
-           "nothin'": "nothing", "lovin'": "loving", "goin'": "going", "somethin'": "something"},
-    "de": {"geht's": "geht es", "gibt's": "gibt es", "hab'": "habe", "hab": "habe", "is'": "ist", "nich": "nicht",
-           "nix": "nichts", "'s": "es", "s'": "es", "wär'": "wäre", "würd'": "würde", "find'": "finde",
-           "ich's": "ich es", "wie's": "wie es", "auf'm": "auf dem", "in'n": "in den", "'ne": "eine", "ne": "eine",
-           "'nen": "einen", "nen": "einen", "'n": "ein", "mal": "mal"},
-}
-
-
-@step(lang=["en", "de"])
-def contractions(toks, lang=("en", "de")):
-    """Spoken short forms written out, the same on both sides: gonna = going to, I'm = I am, geht's =
-    geht es, 'ne = eine. Run it after lowercase, before drop_apostrophes."""
-    table = {}
-    for code in lang or ():
-        table.update(CONTRACTIONS.get(code, {}))
-    return _replace(toks, table)
-
-
-VOCABLES = ["oh", "ohh", "ooh", "oooh", "ah", "ahh", "aah", "uh", "uhh", "hm", "hmm", "mm", "mmm", "la", "na",
-            "da", "hey", "yeah", "whoa", "wo", "woah", "ho", "huh", "eh", "ey", "ha"]
-
-
-@step(words=VOCABLES)
-def drop_words(toks, words=VOCABLES):  # noqa: B006
-    """Leave these words out on both sides (by default sung vocables: oh, ah, la, na, yeah, hey ...)."""
+@step(words=[])
+def drop_words(toks, words=()):
+    """Leave these words out on both sides (none by default: name them, e.g. words: [oh, la])."""
     drop = {str(w).lower() for w in words or ()}
     return [t for t in toks if t.text.lower() not in drop]
 

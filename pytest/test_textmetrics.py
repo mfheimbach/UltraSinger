@@ -72,11 +72,12 @@ def test_parse_steps(gt):
            T("ma ", syl=True), T("Don’t", syl=True), T(" stop!", syl=True)]
     assert [t.text for t in tm.join_syllables(syl)] == ["Liebee", "Mama", "Don’t", "stop!"]
     assert [t.text for t in tm.join_syllables(syl, tilde="split", hyphen="split")] == ["Liebe", "eMa-", "ma", "Don’t", "stop!"]   # spaces alone decide
-    toks = [T(x) for x in ["Don’t", "stop!", "Geht’s", "gonna", "oh", "rock-n-roll"]]
-    toks = tm.contractions(tm.lowercase(tm.unicode_fold(toks)))
-    assert [t.text for t in toks] == ["do", "not", "stop!", "geht", "es", "going", "to", "oh", "rock-n-roll"]
-    toks = tm.drop_words(tm.split_on(tm.strip_punctuation(toks, keep="'-"), chars="-"))
-    assert [t.text for t in toks] == ["do", "not", "stop", "geht", "es", "going", "to", "rock", "n", "roll"]
+    toks = [T(x) for x in ["Don’t", "stop!", "gonna", "oh", "rock-n-roll"]]
+    toks = tm.replace(tm.lowercase(tm.unicode_fold(toks)), map={"gonna": "going to"})
+    assert [t.text for t in toks] == ["don't", "stop!", "going", "to", "oh", "rock-n-roll"]
+    assert tm.drop_words(toks) == toks                                        # no built-in word list
+    toks = tm.drop_words(tm.split_on(tm.strip_punctuation(toks, keep="'-"), chars="-"), words=["oh"])
+    assert [t.text for t in toks] == ["don't", "stop", "going", "to", "rock", "n", "roll"]
     assert [t.text for t in tm.unicode_fold([T("Grüße")], accents=True, map={"ß": "ss"})] == ["Grusse"]
     assert [t.text for t in tm.regex([T("hey123")], pattern=r"\d+", repl="")] == ["hey"]
 

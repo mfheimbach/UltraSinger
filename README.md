@@ -82,8 +82,8 @@ us ui --open                     # the workbench: the pipeline as the bench (mov
 ```
 
 Text metrics (`metrics.yaml`, `src/evaluation/textmetrics.py`): how the chart's words and ours are made
-comparable (parse steps: syllables into words with holds, quotes, case, punctuation, short forms, vocables;
-your own in `data/text_steps.py`) and how differences cost (an alignment with a cost table: spelling
+comparable (generic parse steps: syllables into words with holds, quotes, case, punctuation, your own
+replacements; no built-in word lists; your own steps in `data/text_steps.py`) and how differences cost (an alignment with a cost table: spelling
 variants and different splits cost less than a wrong word). The workbench's Metrics tries an edit live on
 the stored measurements; when the metrics change, measured steps are scored again from what they wrote
 (`results/steps/views`), without running the pipeline.
