@@ -189,6 +189,12 @@ class Engine:
                 return Result(job, key, got, "stored", seconds=time.time() - t)
             chart = self.store.chart(job.song.name, sha, key)
             status = "rescored"
+            views = self.store.views(job.song.name, sha, key) if need_steps and chart is not None else None
+            if views:                                  # measured before: score what the steps wrote again, no run
+                from evaluation import restep
+                self.store.put_steps(job.song.name, sha, key, self.mversion,
+                                     restep.rows(views, self.gt(job.song), chart, self.plan.get("metrics")))
+                need_steps = False
             if chart is None or need_steps:
                 fresh = chart is None
                 chart, rows, views = self._run(job.song, p, measure=self.steps)

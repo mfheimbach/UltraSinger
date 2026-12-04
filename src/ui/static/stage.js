@@ -8,6 +8,7 @@ import {overrideFor, setOverride, setOverrides, slotOf} from "./overrides.js";
 import {cancelDrag, drag, fits, renderChain, select} from "./pipeline.js";
 import {stop} from "./runs.js";
 import {closeSheet, md, openLines} from "./sheet.js";
+import {openLab} from "./lab.js";
 import {busy, measure, sizeLabel} from "./measure.js";
 import {S, ui} from "./state.js";
 
@@ -58,6 +59,7 @@ function measuredHere(s, c) {                       // the step's checkpoint: be
     const names = Object.keys(r.metrics).sort((x, y) => (x === head ? -1 : y === head ? 1 : x.localeCompare(y)));
     const mh = r.metrics[main], mb = before && before.metrics[main];
     return `<div class="measured"><div class="actions"><button class="go" data-line="${st.steps.indexOf(r)}">See the lines</button>
+        ${["words", "lyrics", "syllables"].includes(r.artifact) ? `<button class="quiet" data-lab="${st.steps.indexOf(r)}" title="Edit how the text is parsed and scored, tried live on this step">Edit the scoring</button>` : ""}
         <span class="hint">line by line against the chart</span></div>
       <div class="mhead"><b>${esc(r.artifact)}</b> vs the chart, ${st.songs.length} song${st.songs.length > 1 ? "s" : ""}:
         ${mb ? `${fmtv(main, mb.mean)} after ${esc(r.effect.before_step)} → ` : ""}<b>${fmtv(main, mh && mh.mean)}</b> ${esc(main)}
@@ -167,6 +169,7 @@ export function renderStep(s) {
   if ($("#use", el)) $("#use", el).onchange = e => setOverride(s.id, "use", e.target.value === d.use ? null : `${s.id}.use=${e.target.value}`);
   if ($("#tab-measure", el)) $("#tab-measure", el).onclick = () => measure();
   $$("button[data-line]", el).forEach(b => b.onclick = () => openLines(ui.steps.steps[+b.dataset.line]));
+  $$("button[data-lab]", el).forEach(b => b.onclick = () => openLab(ui.steps.steps[+b.dataset.lab]));
   $$("tr[data-metric]", el).forEach(tr => tr.onclick = () => { ui.mmetric = {...(ui.mmetric || {}), [tr.dataset.art]: tr.dataset.metric}; renderStep(s); });
   if ($("#show-places", el)) $("#show-places", el).onclick = () => { ui.showPlaces = !ui.showPlaces; renderChain(); renderStep(s); };
   $$("li[data-step]", el).forEach(li => li.onclick = () => { select({kind: "step", key: li.dataset.step}); renderChain(); renderInspector(); });

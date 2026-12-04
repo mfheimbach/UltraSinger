@@ -30,11 +30,19 @@ def family(name: str, order: int, **defaults):
     return wrap
 
 
+PASSED = ("text", "headline")   # metrics.yaml's text metrics (evaluation.textmetrics, checked there), passed through
+
+
 def resolve(params: dict | None) -> dict:
     """Defaults with the given overrides ({family: {param: value}}); nested dicts (weights) merge key by key.
-    Unknown families, parameters or keys raise ValueError."""
+    Unknown families, parameters or keys raise ValueError. The text metrics pass through."""
     out = {n: copy.deepcopy(f.defaults) for n, f in FAMILIES.items()}
+    for k in PASSED:
+        if k in (params or {}):
+            out[k] = params[k]
     for fam, over in (params or {}).items():
+        if fam in PASSED:
+            continue
         if fam not in FAMILIES:
             raise ValueError(f"metrics: no family {fam!r} (families: {sorted(FAMILIES)})")
         for k, v in (over or {}).items():

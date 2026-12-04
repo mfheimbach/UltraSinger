@@ -53,7 +53,7 @@ def _post(url, body, header=True):
 def test_pages_state_and_results(ui):
     base, _ = ui
     assert "UltraSinger workbench" in _get(base + "/")[1]
-    for js in ("main", "api", "state", "overrides", "pipeline", "configuration", "stage", "runs", "sheet", "measure", "songs"):
+    for js in ("main", "api", "state", "overrides", "pipeline", "configuration", "stage", "runs", "sheet", "measure", "songs", "lab"):
         assert _get(base + f"/static/{js}.js")[0] == 200
     st = json.loads(_get(base + "/api/state")[1])
     assert st["active"] is None and st["runs"][0]["path"] == "runs/20261202-0802-tune.log"
@@ -271,3 +271,27 @@ def test_songs_labels_pool_and_picked_runs(ui, tmp_path, monkeypatch):
     assert _post(base + "/api/start", {"cmd": "exp", "name": exp, "pick": train[1:3], "steps": True})[0] == 200
     assert started[-1][-4:] == ["--pick", train[1], "--pick", train[2]]
     assert _post(base + "/api/start", {"cmd": "exp", "name": exp, "pick": [train[0]]})[0] == 400        # hard now: not train
+
+
+def test_the_metric_lab_endpoints(ui, tmp_path, monkeypatch):
+    from evaluation import textmetrics as tm
+    base, bench = ui
+    repo_metrics = open(bench.plan["metrics_path"], encoding="utf-8").read()
+    bench.plan["metrics_path"] = str(tmp_path / "metrics.yaml")
+    (tmp_path / "metrics.yaml").write_text(repo_metrics, encoding="utf-8")
+    monkeypatch.setattr(tm, "CUSTOM_PATH", str(tmp_path / "text_steps.py"))
+    monkeypatch.setitem(tm._CUSTOM, "path", str(tmp_path / "text_steps.py"))
+    code, page = _get(base + "/api/lab")
+    d = json.loads(page)
+    assert code == 200 and d["text"] == repo_metrics and any(s["name"] == "join_syllables" for s in d["steps"])
+    assert not d["custom"]["exists"] and "@step" in d["custom"]["text"]
+    code, r = _post(base + "/api/lab/preview", {"text": repo_metrics, "metric": "words_lenient", "overrides": [], "pos": 0, "step": "x"})
+    assert code == 200 and "Measure it first" in r["error"]
+    assert _post(base + "/api/lab/preview", {"text": repo_metrics, "metric": "m", "overrides": [], "pos": "x", "step": "x"})[0] == 400
+    assert _post(base + "/api/lab/save", {"text": "text: {m: {parse: [nope]}}", "version": d["version"]})[0] == 400
+    code, r = _post(base + "/api/lab/save", {"text": repo_metrics + "\n", "version": d["version"]})
+    assert code == 200 and (tmp_path / "metrics.yaml").read_text(encoding="utf-8") == repo_metrics + "\n"
+    code, r = _post(base + "/api/lab/custom", {"text": d["custom"]["text"]})
+    assert code == 200 and r["error"] is None and any(s["name"] == "drop_short" and s["custom"] for s in r["steps"])
+    code, r = _post(base + "/api/lab/custom", {"text": "def x(:\n"})
+    assert "SyntaxError" in r["error"]

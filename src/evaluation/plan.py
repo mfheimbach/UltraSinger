@@ -62,7 +62,9 @@ def load(path: str = ROOT, config_path: str | None = None) -> dict:
             plan["songs"][key] = os.path.join(here, os.path.expanduser(plan["songs"][key]))
     for key in ("results", "work"):
         plan["evaluation"][key] = os.path.join(here, plan["evaluation"][key])
-    from evaluation import metrics
+    from evaluation import metrics, textmetrics
+    plan["metrics_path"] = os.path.join(here, "metrics.yaml")
+    plan["metrics"] = {**(plan.get("metrics") or {}), **textmetrics.load(plan["metrics_path"])}   # text metrics (metrics.yaml)
     plan["metrics"] = metrics.resolve(plan.get("metrics"))     # defaults + overrides; unknown names refused
     from evaluation.rescore import variants
     variants(plan)                                             # metric variants: same check

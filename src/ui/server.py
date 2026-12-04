@@ -22,6 +22,10 @@ The pipeline view is Pipeline.layout() of the configuration with a list of overr
     POST /api/songs/label    {names, label, note?}: labels by hand
     POST /api/songs/unburn   {}: unburn every song (the objective changed)
     POST /api/songs/pool     {path}: point the catalog at another song folder
+    GET  /api/lab            metrics.yaml, the parse steps (built-in and yours), your steps file
+    POST /api/lab/preview    {text, metric, overrides, pos, step, song?, line?}: a text metric on the stored step
+    POST /api/lab/save       {text, version}: metrics.yaml written (checked, backup)
+    POST /api/lab/custom     {text}: data/text_steps.py written and loaded
     GET  /api/lines          ?o=<overrides json>&pos=<position>&step=<step>: the lines page of a measured step
     GET  /api/notes          every module's notes {stage: markdown} (docs/modules/<stage>.md)
     POST /api/notes          {stage, text}: write a module's notes (empty text: remove them)
@@ -236,9 +240,15 @@ class Workbench:
 
     def steps(self, overrides: list) -> dict:
         """The configuration's measured step values (us exp --steps) over songs."""
+        from evaluation import restep
         from evaluation.steps_report import summary
         if not isinstance(overrides, list) or not all(isinstance(o, str) for o in overrides):
             raise BadRequest("overrides: a list of strings")
+        try:                                           # the metrics changed: score the stored views again (no run)
+            restep.refresh(self.plan, overrides)
+        except (OSError, ValueError) as e:
+            import logging
+            logging.getLogger("ultrasinger.ui").warning(f"scoring the stored steps again failed: {e}")
         return summary(self.plan, overrides)
 
     # --- songs: labels and the pool (evaluation.labels)
@@ -276,6 +286,41 @@ class Workbench:
         with self._lock:
             self._train = None
         return {"pool": folder}
+
+    # --- the metric lab (evaluation.lab)
+    def lab(self) -> dict:
+        import os
+
+        from evaluation import lab, textmetrics as tm
+        path = self.plan["metrics_path"]
+        text = open(path, encoding="utf-8").read() if os.path.exists(path) else "headline: {}\ntext: {}\n"
+        custom = open(tm.CUSTOM_PATH, encoding="utf-8").read() if os.path.exists(tm.CUSTOM_PATH) else lab.CUSTOM_TEMPLATE
+        return {"text": text, "version": lab.file_version(text), "path": path, "steps": lab.steps_help(),
+                "custom": {"path": tm.CUSTOM_PATH, "text": custom, "error": tm.load_custom(), "exists": os.path.exists(tm.CUSTOM_PATH)}}
+
+    def lab_preview(self, body: dict) -> dict:
+        from evaluation import lab
+        ov = body.get("overrides") or []
+        if not isinstance(ov, list) or not isinstance(body.get("text"), str) or not body.get("metric") or not body.get("step"):
+            raise BadRequest("text, metric, overrides, pos, step")
+        try:
+            pos = int(body.get("pos"))
+            line = None if body.get("line") is None else int(body["line"])
+        except (TypeError, ValueError):
+            raise BadRequest("pos, line: numbers") from None
+        return lab.preview(self.plan, body["text"], str(body["metric"]), ov, pos, str(body["step"]), body.get("song"), line)
+
+    def lab_save(self, body: dict) -> dict:
+        from evaluation import lab
+        try:
+            return lab.save(self.plan, str(body.get("text") or ""), str(body.get("version") or ""))
+        except Exception as e:  # noqa: BLE001  (YAML and check errors go back to the editor)
+            raise BadRequest(str(e)) from None
+
+    def lab_custom(self, body: dict) -> dict:
+        from evaluation import lab
+        err = lab.custom_save(str(body.get("text") or ""))
+        return {"error": err, "steps": lab.steps_help()}
 
     def lines(self, overrides_json: str, position: str, step: str) -> str:
         """The lines page (evaluation.lines) of a step of a measured configuration, from the stored views."""
@@ -448,6 +493,8 @@ def handler(bench: Workbench):
                     return self._json(bench.notes())
                 if u.path == "/api/songs":
                     return self._json(bench.songs())
+                if u.path == "/api/lab":
+                    return self._json(bench.lab())
                 if u.path == "/api/lines":
                     return self._send(200, bench.lines(q.get("o", "[]"), q.get("pos", ""), q.get("step", "")).encode(),
                                       "text/html; charset=utf-8")
@@ -480,6 +527,12 @@ def handler(bench: Workbench):
                     return self._json(bench.plan_add(body))
                 if self.path == "/api/tuning/group":
                     return self._json(bench.set_group(body))
+                if self.path == "/api/lab/preview":
+                    return self._json(bench.lab_preview(body))
+                if self.path == "/api/lab/save":
+                    return self._json(bench.lab_save(body))
+                if self.path == "/api/lab/custom":
+                    return self._json(bench.lab_custom(body))
                 if self.path == "/api/songs/label":
                     return self._json(bench.songs_label(body))
                 if self.path == "/api/songs/unburn":

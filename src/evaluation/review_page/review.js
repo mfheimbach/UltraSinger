@@ -169,7 +169,7 @@ function drawText(s) {                              // found lyrics: each chart 
   s.lyr.innerHTML = (s.d.text || []).map((row, k) => {
     const ln = s.d.lines[k], v = lineLoss(ln, m);
     const words = row.map(([op, w, h]) => op === "ok" ? `<b class="lw ok">${esc(w)}</b>`
-      : op === "changed" ? `<b class="lw changed">${esc(w)}</b> <b class="lw hyp">${esc(h)}</b>`
+      : ["changed", "near", "split"].includes(op) ? `<b class="lw ${op}">${esc(w)}</b>${h ? ` <b class="lw hyp">${esc(h)}</b>` : ""}`
       : op === "missing" ? `<b class="lw missing">${esc(w)}</b>` : `<b class="lw extra">${esc(h)}</b>`).join(" ");
     const pts = m === "change" ? (Math.abs(v) < 0.05 ? "±0" : (v < 0 ? "+" : "−") + Math.abs(v).toFixed(1)) : (v >= 0.05 ? "−" + v.toFixed(1) : "");
     return `<div class="lrow" data-k="${k}"><span class="lk">${k + 1}</span><span class="lp">${pts}</span><span class="lt2">${words || "<i>(empty)</i>"}</span></div>`;

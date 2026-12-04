@@ -1,0 +1,34 @@
+# Text metrics (src/evaluation/textmetrics.py): the chart's words against ours.
+#   parse: steps that make both sides comparable, in order (the workbench's Metrics lists them;
+#          your own go in data/text_steps.py with @step)
+#   score: an alignment with a cost table: a spelling variant (edit similarity >= near_at) costs
+#          near x (1 - similarity), a word split or merged differently (the joined words at least split_at
+#          alike) costs split_merge (null = off),
+#          changed / missing / extra words their own cost; score = 1 - cost / chart words, 0..1.
+# Edited in the workbench (Metrics: live on the stored measurements); step values are recomputed from
+# the stored measurements when this file changes, no pipeline run.
+
+headline: {}              # e.g. {words: words_lenient}: the workbench's main value of a checkpoint (else the built-in)
+
+text:
+  words_wer:
+    about: the built-in word accuracy (1 - word error rate) written as a text metric, for comparison
+    checkpoints: [words, lyrics, syllables]
+    parse:
+      - join_syllables: {tilde: split}
+      - unicode_fold
+      - lowercase
+      - strip_punctuation: {keep: "'"}
+    score: {cost: {changed: 1, missing: 1, extra: 1, split_merge: null}, near_at: 1.01}
+
+  words_lenient:
+    about: spelling variants cost a little, holds join their word, short forms written out, splits cost a quarter
+    checkpoints: [words, lyrics, syllables]
+    parse:
+      - join_syllables: {tilde: join, hyphen: join}
+      - unicode_fold
+      - lowercase
+      - contractions: {lang: [en, de]}
+      - strip_punctuation: {keep: "'"}
+      - drop_apostrophes
+    score: {cost: {changed: 1, missing: 1, extra: 1, near: 1, split_merge: 0.25}, near_at: 0.75, split_at: 0.9, per: chart}

@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from evaluation import metrics
-from evaluation.metrics.steps import HEADLINE
+from evaluation.metrics.steps import headline
 
 _CACHE: dict = {}
 
@@ -64,7 +64,7 @@ def summary(plan: dict, overrides: list[str]) -> dict:
     measured = set(zip(steps.song, steps.gt_sha, steps.key))
     mine = mine[[(s, g, k) in measured for s, g, k in zip(mine.song, mine.gt_sha, mine.key)]] if len(mine) else mine
     if not len(mine):
-        return {"songs": [], "steps": [], "headline": HEADLINE, "version": version}
+        return {"songs": [], "steps": [], "headline": headline(plan.get("metrics")), "version": version}
     latest = mine.sort_values("created").groupby("song").tail(1)           # the newest measured run per song
     keep = set(zip(latest.song, latest.gt_sha, latest.key))
     rows = steps[[(s, g, k) in keep for s, g, k in zip(steps.song, steps.gt_sha, steps.key)]]
@@ -78,7 +78,7 @@ def summary(plan: dict, overrides: list[str]) -> dict:
         out.append({"position": int(pos), "step": step, "artifact": art, "metrics": vals})
     prev: dict = {}
     for row in out:                                 # the effect of a step: against the previous writer
-        head = HEADLINE.get(row["artifact"])
+        head = headline(plan.get("metrics")).get(row["artifact"])
         before = prev.get(row["artifact"]) or (prev.get("notes") if row["artifact"] == "file.txt" else None)   # writing the chart
         h = row["metrics"].get(head) if head else None
         if h and before and head in before["metrics"]:
@@ -88,5 +88,5 @@ def summary(plan: dict, overrides: list[str]) -> dict:
                              "better": sum(x > 1e-9 for x in d), "worse": sum(x < -1e-9 for x in d),
                              "before_step": before["step"]}
         prev[row["artifact"]] = row
-    return {"songs": sorted(latest.song), "steps": out, "headline": HEADLINE, "version": version,
+    return {"songs": sorted(latest.song), "steps": out, "headline": headline(plan.get("metrics")), "version": version,
             "measured": str(latest.created.max())}

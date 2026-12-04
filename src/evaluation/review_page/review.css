@@ -149,3 +149,6 @@ table.tab td:first-child, table.tab th:first-child { text-align:left; }
 .lw.extra { background:color-mix(in srgb, var(--t-extra) 20%, transparent); }
 .viz-root[data-metric="changed"] .lw.missing, .viz-root[data-metric="changed"] .lw.extra,
 .viz-root[data-metric="missing"] .lw.changed, .viz-root[data-metric="missing"] .lw.hyp { opacity:.4; }
+.lw.near { text-decoration:underline dotted; text-decoration-color:var(--t-start); }
+.lw.split { text-decoration:underline wavy; text-decoration-color:var(--t-end); }
+.viz-root[data-metric="near"] .hl { fill:var(--t-start); fill-opacity:.25; }

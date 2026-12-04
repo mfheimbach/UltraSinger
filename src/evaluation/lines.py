@@ -100,6 +100,23 @@ KINDS = {
                   "unvoiced": "Frames inside a chart note where the curve is not voiced: the pink part of the note."}},
 }
 KINDS["file.txt"] = {**KINDS["notes"], "head": "note score"}
+TM_TERMS = ["changed", "near", "split", "missing", "extra"]
+
+
+def tm_spec(kind: str, name: str) -> dict:
+    """The page of a text metric (metrics.yaml) on words or found lyrics."""
+    return {"head": name, "terms": TM_TERMS, "colours": {"near": "start", "split": "end", "changed": "text"},
+            "chips": [("overview", "All terms", TM_TERMS), ("changed", "Changed", ["changed"]), ("near", "Spelling", ["near"]),
+                      ("split", "Split/merge", ["split"]), ("missing", "Missing & extra", ["missing", "extra"])],
+            "labels": {"changed": "changed (another word)", "near": "spelling (a variant of the same word)",
+                       "split": "split or merged differently", "missing": "missing", "extra": "extra"},
+            "explain": {"overview": f"{name} (metrics.yaml): both sides parsed by its steps, then aligned with its cost table. "
+                                    "Loss = 100 − its value; the terms add up to it. Chart words are boxes at their notes' pitch, "
+                                    "ours in the colour of what happened.",
+                        "changed": "Another word where the chart has one: ours below, the chart's above.",
+                        "near": "A spelling variant of the chart's word: costs near × (1 − similarity).",
+                        "split": "Words split or merged differently (two of ours = one chart word, or the other way).",
+                        "missing": "Chart words we don't have (pink outline), words of ours the chart doesn't have (violet)."}}
 
 
 def kind_of(artifact: str) -> str:
@@ -433,10 +450,72 @@ def pitch_data(gt: usdx.Song, pv: dict) -> dict:
     return out
 
 
+def tm_data(gt: usdx.Song, kind: str, data, defn: dict) -> dict:
+    """A text metric's alignment drawn: chart words, ours by what happened, loss per line by op."""
+    from evaluation import textmetrics as tm
+    idx, line_of = _chart_lines(gt)
+    centre = _centres(gt, idx)
+    r = tm.evaluate(defn, gt, kind, data)
+    den = max(1, r.denom)
+
+    def y_of(t):
+        ps = [gt.notes[i].pitch for i in t.src if gt.notes[i].pitched]
+        return int(round(float(np.median(ps)) if ps else centre[t.line]))
+    entries, extras, text = [], [], [[] for _ in idx]
+    dom = {"near": "start", "changed": "text", "merge": "end", "split": "end"}
+    key = {"near": "near", "changed": "changed", "merge": "split", "split": "split", "missing": "missing"}
+    last = 0
+    for op, ri, hi, c in r.ops:
+        ours = [r.ours[j] for j in hi]
+        if ri:
+            last = r.chart[ri[0]].line
+        if op == "extra":
+            o = ours[0]
+            prev = next((e for e in reversed(entries)), None)
+            t0 = o.t0 if o.t0 is not None else (prev["c"][1] if prev else gt.notes[idx[last][0]].start) + 0.3 * sum(1 for x in extras if x["k"] == last)
+            extras.append({"o": [_r(t0), _r(o.t1 if o.t1 is not None else t0 + 0.3), int(round(centre[last])), o.text], "k": last,
+                           "loss": {"extra": c / den}, "tip": f'ours "{o.text}": not in the chart: extra, {100 * c / den:.2f} points'})
+            text[last].append(["extra", None, o.text])
+            continue
+        for a, i in enumerate(ri):
+            t = r.chart[i]
+            cy = y_of(t)
+            e = {"c": [_r(t.t0), _r(t.t1), cy, t.text], "o": None, "k": t.line,
+                 "loss": {key[op]: c / den / len(ri)} if op != "ok" and c else {}}
+            if ours and a == 0:
+                o0 = ours[0].t0 if ours[0].t0 is not None else t.t0
+                o1 = ours[-1].t1 if ours[-1].t1 is not None else (t.t1 if ours[0].t0 is None else o0 + 0.3)
+                e.update(o=[_r(o0), _r(o1), cy, " ".join(x.text for x in ours)], dom=dom.get(op, ""),
+                         cost={"start": 0, "end": 0, "pitch": 0, "text": 1 if op == "changed" else 0})
+            e["tip"] = (f'chart "{t.text}"' + (f' · ours "{" ".join(x.text for x in ours)}"' if ours else "")
+                        + f"\n{op}" + (f", {100 * c / den:.2f} points" if c else ""))
+            entries.append(e)
+            text[t.line].append([{"merge": "split"}.get(op, op), t.text, " ".join(x.text for x in ours) if ours and a == 0 else None])
+    d = _finish(gt, idx, entries, extras, TM_TERMS, r.score,
+                {"counts": [["right", r.counts["ok"], None], ["spelling", r.counts["near"], "near"],
+                            ["split/merge", r.counts["merge"] + r.counts["split"], "split"], ["changed", r.counts["changed"], "changed"],
+                            ["missing", r.counts["missing"], "missing"], ["extra", r.counts["extra"], "extra"]]})
+    if kind == "lyrics":
+        d["text"] = text
+    return d
+
+
+def text_headline(params: dict | None, artifact: str) -> tuple[str, dict] | None:
+    """The text metric metrics.yaml makes the headline of this checkpoint, if any: (name, definition)."""
+    name = ((params or {}).get("headline") or {}).get(artifact)
+    d = ((params or {}).get("text") or {}).get(name) if name else None
+    return (name, d) if d else None
+
+
 def song_data(artifact: str, gt: usdx.Song, data, params: dict | None = None, chart: str | None = None) -> dict:
     """The page's data for one song: what `data` (a stored view; for file.txt the chart text) loses."""
     from evaluation.metrics.registry import resolve
     kind = kind_of(artifact)
+    th = text_headline(params, kind) if kind in ("words", "lyrics") else None
+    if th:
+        d = tm_data(gt, kind, data, th[1])
+        d["kind"] = kind
+        return d
     if kind == "file.txt":
         from evaluation.review import _parse
         d = notes_data(gt, _parse(chart), (params or {}).get("note_score"))
@@ -471,10 +550,11 @@ def _bar(loss: dict, scale: float, terms: list[str], col: dict, width: int = 560
     return f'<svg class="head" width="{width}" height="{height}" role="img">{"".join(parts)}</svg>'
 
 
-def section(title: str, kind: str, d: dict, before: dict | None = None, before_step: str = "", note: str = "") -> str:
+def section(title: str, kind: str, d: dict, before: dict | None = None, before_step: str = "", note: str = "",
+            spec: dict | None = None) -> str:
     """A song: its headline value (and the change from the step before), loss by term, the map of its
     lines, the timeline (drawn by the page's script from the embedded data), the numbers as a table."""
-    spec = KINDS[kind]
+    spec = spec or KINDS[kind]
     terms, col = spec["terms"], spec.get("colours", {})
     d = dict(d, title=title)
     if before is not None:
@@ -515,9 +595,9 @@ def section(title: str, kind: str, d: dict, before: dict | None = None, before_s
             f'<script type="application/json" class="song-data">{blob}</script></section>')
 
 
-def page(kind: str, sections: list[str], title: str, subtitle: str, before_step: str = "") -> str:
+def page(kind: str, sections: list[str], title: str, subtitle: str, before_step: str = "", spec: dict | None = None) -> str:
     from evaluation.review import _asset
-    spec = KINDS[kind]
+    spec = spec or KINDS[kind]
     col = spec.get("colours", {})
     chips = [list(c) for c in spec["chips"]]
     if before_step:
@@ -542,11 +622,14 @@ def page(kind: str, sections: list[str], title: str, subtitle: str, before_step:
                   '<span><svg width="24" height="10"><path d="M1 6 L23 4" class="pc free"/></svg>outside the notes</span>')
     elif kind == "lyrics":
         legend = ('<span><b class="lw ok">word</b>right</span><span><b class="lw changed">word</b> <b class="lw hyp">ours</b>changed</span>'
-                  '<span><b class="lw missing">word</b>missing</span><span><b class="lw extra">ours</b>extra</span>')
+                  + ('<span><b class="lw near">word</b> <b class="lw hyp">ours</b>spelling</span>'
+                     '<span><b class="lw split">word</b> <b class="lw hyp">ours</b>split/merge</span>' if spec.get("terms") == TM_TERMS else "")
+                  + '<span><b class="lw missing">word</b>missing</span><span><b class="lw extra">ours</b>extra</span>')
     else:
-        doms = {"notes": ("start", "end", "pitch", "text"), "file.txt": ("start", "end", "pitch", "text"),
-                "syllables": ("start",), "words": ("text",)}[kind]
-        lab = {"text": "changed" if kind == "words" else "text off"}
+        tmk = spec.get("terms") == TM_TERMS
+        doms = ("start", "text", "end") if tmk else {"notes": ("start", "end", "pitch", "text"), "file.txt": ("start", "end", "pitch", "text"),
+                                                    "syllables": ("start",), "words": ("text",)}[kind]
+        lab = {"start": "spelling", "text": "changed", "end": "split/merge"} if tmk else {"text": "changed" if kind == "words" else "text off"}
         legend = (f'<span><svg width="24" height="10">{box}</svg>chart</span>'
                   f'<span><svg width="24" height="10">{box}<rect x="4" y="2.8" width="18" height="4.4" rx="1.5" class="ours close"/></svg>ours, close</span>'
                   + "".join(f'<span><svg width="24" height="10">{box}<rect x="4" y="2.8" width="18" height="4.4" rx="1.5" style="fill:var(--t-{t})"/></svg>{lab.get(t, t + " off")}</span>'
@@ -592,7 +675,7 @@ def build(plan: dict, overrides: list[str], position: int, step: str) -> str:
     measured = runs(plan, overrides)
     charts = steps_report._table(root, "charts", ["song", "gt_sha", "key", "chart"])
     train = {s.name: s for s in select(plan, {"split": "train"})} if measured else {}
-    sections, kind, prev_name, art_name, skipped = [], None, "", "", []
+    sections, kind, prev_name, art_name, skipped, spec = [], None, "", "", [], None
     for song, sha, key in measured:
         s = train.get(song)
         if s is None or s.gt_sha() != sha:
@@ -608,6 +691,8 @@ def build(plan: dict, overrides: list[str], position: int, step: str) -> str:
             continue
         e = views[at]
         art_name, kind = e["artifact"], kind_of(e["artifact"])
+        th = text_headline(plan.get("metrics"), kind) if kind in ("words", "lyrics") else None
+        spec = tm_spec(kind, th[0]) if th else None
         gt = usdx.read(s.txt)
         chart = None
         if kind == "file.txt" or (at > 0 and any(v["artifact"] == "file.txt" for v in views[:at])):
@@ -622,7 +707,7 @@ def build(plan: dict, overrides: list[str], position: int, step: str) -> str:
                 prev_name = prev["step"]
                 before = song_data(prev["artifact"], gt, prev["data"], plan.get("metrics"),
                                    chart if prev["artifact"] == "file.txt" else None)
-            sections.append(section(song, kind, d, before, prev_name))
+            sections.append(section(song, kind, d, before, prev_name, spec=spec))
         except Exception as ex:  # noqa: BLE001  (one song never stops the page)
             skipped.append(f"{song} ({ex})")
     if kind is None:
@@ -631,4 +716,5 @@ def build(plan: dict, overrides: list[str], position: int, step: str) -> str:
                 "measuring; runs measured before this version need measuring again).</p></body>")
     cfg = " ".join(overrides) if overrides else "config.yaml"
     sub = f"{len(sections)} train songs · {cfg}" + (f" · left out: {', '.join(skipped)}" if skipped else "")
-    return page(kind, sections, f"{art_name} after {step}: where {KINDS[kind]['head']} is lost", sub, prev_name)
+    head = (spec or KINDS[kind])["head"]
+    return page(kind, sections, f"{art_name} after {step}: where {head} is lost", sub, prev_name, spec=spec)

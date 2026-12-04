@@ -24,6 +24,11 @@ from evaluation.metrics.registry import resolve
 
 HEADLINE = {"words": "word_acc", "lyrics": "lyrics_acc", "syllables": "syllable_start_score",
             "pitch": "pitch_acc", "notes": "note_score", "file.txt": "note_score"}
+
+
+def headline(params: dict | None = None) -> dict:
+    """The main metric per checkpoint: the built-in, or a text metric metrics.yaml names (headline:)."""
+    return {**HEADLINE, **((params or {}).get("headline") or {})}
 # the chart metrics kept per notes step (all of them would be ~60 numbers per step and song)
 NOTE_KEEP = ("note_score", "note_score_start", "note_score_end", "note_score_pitch", "note_score_text",
              "note_pairs", "note_missing", "note_extra", "start_bias_ms", "end_bias_ms", "pitch_err_semitones",
@@ -137,12 +142,11 @@ def measure(artifact: str, value, gt: usdx.Song, params: dict | None = None) -> 
     from evaluation import metrics
     tau = resolve(params)["timing"]["tau"]
     kind = artifact.split(".", 1)[0] if artifact != "file.txt" else "file.txt"
-    if kind == "words":
-        return words_metrics(gt, value, tau)
-    if kind == "lyrics":
-        return lyrics_metrics(gt, value)
-    if kind == "syllables":
-        return syllables_metrics(gt, value, tau)
+    if kind in ("words", "lyrics", "syllables"):
+        from evaluation import lines, textmetrics
+        out = (words_metrics(gt, value, tau) if kind == "words" else lyrics_metrics(gt, value) if kind == "lyrics"
+               else syllables_metrics(gt, value, tau))
+        return {**out, **textmetrics.values((params or {}).get("text"), kind, gt, lines.view(artifact, value))}
     if kind == "pitch":
         return pitch_metrics(gt, value)
     if kind == "notes":

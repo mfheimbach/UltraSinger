@@ -376,3 +376,43 @@ table.songs select.s-exclude { border-left-color: var(--muted); }
 .flag { font-size: 11px; border: 1px solid var(--rule); border-radius: 9px; padding: 0 7px; color: var(--muted); margin-right: 4px; white-space: nowrap; }
 .flag.burned { color: #c2410c; border-color: #f4b48a; } .flag.warn { color: var(--warn); border-color: var(--warn); }
 .flag.pick { color: var(--signal); border-color: var(--signal); }
+
+/* metric lab (lab.js) */
+.lab { display: grid; grid-template-columns: minmax(380px, 40%) 1fr; gap: 18px; height: calc(100vh - 90px); }
+.lab-left, .lab-right { display: flex; flex-direction: column; min-height: 0; gap: 8px; }
+.lab-right { overflow: auto; }
+.lab-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lab-bar label { display: inline-flex; gap: 6px; align-items: center; }
+#lab-text { flex: 1; min-height: 260px; font: 12.5px/1.45 ui-monospace, Menlo, Consolas, monospace; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px; resize: none; tab-size: 2; }
+#lab-custom { width: 100%; min-height: 200px; font: 12.5px/1.45 ui-monospace, Menlo, Consolas, monospace; padding: 8px; border: 1px solid var(--rule); border-radius: 8px; }
+.lab-error { color: #b42318; background: #fef3f2; border: 1px solid #fecdca; border-radius: 6px; padding: 6px 8px; margin: 0; white-space: pre-wrap; font-size: 12.5px; }
+span.lab-error { padding: 2px 6px; }
+.lab-help summary { cursor: pointer; font-weight: 600; }
+.lab-help { border: 1px solid var(--rule); border-radius: 8px; padding: 6px 10px; max-height: 36vh; overflow: auto; }
+.lab-step { padding: 5px 0; border-bottom: 1px solid var(--rule); }
+.lab-step p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+table.lab-songs { border-collapse: collapse; width: 100%; font-size: 13px; }
+.lab-songs th, .lab-songs td { padding: 4px 8px; border-bottom: 1px solid var(--rule); text-align: right; font-variant-numeric: tabular-nums; }
+.lab-songs th:first-child, .lab-songs td:first-child { text-align: left; }
+.lab-songs tr[data-song] { cursor: pointer; } .lab-songs tr.on td { background: var(--signal-soft); }
+.lab-songs tr.mean td { border-top: 2px solid var(--rule); font-weight: 600; }
+.lab-cols { display: grid; grid-template-columns: minmax(280px, 38%) 1fr; gap: 16px; margin-top: 12px; }
+.lab-lines table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.lab-lines td { padding: 3px 6px; border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
+.lab-lines td.w { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-lines tr { cursor: pointer; } .lab-lines tr.on td { background: var(--signal-soft); }
+.lbar { white-space: nowrap; } .lbar i { display: inline-block; height: 8px; margin-right: 1px; border-radius: 2px; vertical-align: middle; }
+.lab h4 { margin: 0 0 6px; font-size: 13px; }
+.lab-align { display: flex; flex-wrap: wrap; gap: 4px; }
+.al { display: inline-grid; grid-template-rows: auto auto; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--rule); font-size: 12.5px; position: relative; min-width: 28px; text-align: center; }
+.al b { font-weight: 600; } .al i { font-style: normal; color: var(--muted); }
+.al em { position: absolute; top: -7px; right: -5px; font-style: normal; font-size: 10px; background: var(--panel); border: 1px solid currentColor; border-radius: 7px; padding: 0 3px; }
+.al.op-ok { border-color: transparent; background: var(--hover); }
+.op-near { color: #1f6fd1; border-color: #9cc3f5; background: #eef5fe; } i.op-near { background: #4b8ee8; }
+.op-changed { color: #9a6700; border-color: #f2c94c; background: #fff8e1; } i.op-changed { background: #f2a600; }
+.op-missing { color: #b8336a; border-color: #f2a6c4; background: #fdf0f5; border-style: dashed; } i.op-missing { background: #ee7fac; }
+.op-extra { color: #5b3fd1; border-color: #b9a8f5; background: #f3f0fe; } i.op-extra { background: #6a4ce2; }
+.op-merge, .op-split { color: #b4501f; border-color: #f4b48a; background: #fff3ec; } i.op-split, i.op-merge { background: #f47230; }
+.lab-stages { border-collapse: collapse; width: 100%; font-size: 12.5px; margin-top: 10px; }
+.lab-stages td, .lab-stages th { padding: 4px 6px; border-bottom: 1px solid var(--rule); vertical-align: top; text-align: left; }
+.tk { display: inline-block; padding: 0 4px; margin: 1px 2px 1px 0; border-radius: 4px; background: var(--hover); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
