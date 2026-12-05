@@ -13,6 +13,12 @@ def _wer_grade(pairs, t):
     return p.assign(cost=[0.0 if c == "right" else 1.0 for c in p["category"]])
 
 
+# vocables (oh, ooh, whoa, la la, ...): parse.vocables marks and merges them, grade.vocables grades them at
+# their own cost. False: they count as ordinary words.
+VOCABLES = True
+V_PARSE = [parse.vocables] if VOCABLES else []
+V_GRADE = [grade.vocables] if VOCABLES else []
+
 METRICS = {
     "words_wer": Metric(
         about="the built-in word accuracy, for comparison: words in order, every difference costs 1",
@@ -23,15 +29,15 @@ METRICS = {
         about="text alone, times ignored: a spelling variant costs by how different it is; both directions "
               "(the chart judged by ours and ours by the chart: missing costs one side, extra the other)",
         per="both",
-        parse=[parse.words, parse.clean],
+        parse=[parse.words, parse.clean, *V_PARSE],
         pair=pair.in_order,
-        grade=[grade.text, grade.shift]),
+        grade=[grade.text, *V_GRADE, grade.shift]),
     "words_sound": Metric(
         about="as words_text, but a word that sounds like the chart's costs by how it sounds (IPA), if that is closer",
         per="both",
-        parse=[parse.words, parse.clean, parse.phonemes],
+        parse=[parse.words, parse.clean, *V_PARSE, parse.phonemes],
         pair=partial(pair.in_order, sounds=True),
-        grade=[partial(grade.text, sounds=True), grade.shift]),
+        grade=[partial(grade.text, sounds=True), *V_GRADE, grade.shift]),
     "words_timing": Metric(
         about="how far the words whose text matched are off in time (text errors left out)",
         checkpoints=("words", "syllables"),

@@ -81,6 +81,7 @@ class Workspace:
     headline: dict
     checks: list = field(default_factory=list)      # (name, function)
     module: object = None
+    explain: dict = field(default_factory=dict)     # category -> what it means (CATEGORIES in any file)
 
 
 _CACHE: dict = {}
@@ -157,11 +158,13 @@ def load(root: str = WORKSPACE, files: dict | None = None) -> Workspace:
         sys.modules[name] = mod
         spec.loader.exec_module(mod)
         metrics_mod = importlib.import_module(name + ".metrics")
-        checks = []
+        checks, explain = [], {}
         for fname in sorted(files):
             if fname.endswith(".py") and fname != "__init__.py":
                 m = importlib.import_module(name + "." + fname[:-3])
                 checks += [(f"{fname[:-3]}.{k}", v) for k, v in vars(m).items() if k.startswith("check_") and callable(v)]
+                if isinstance(getattr(m, "CATEGORIES", None), dict):
+                    explain.update({str(k): str(v) for k, v in m.CATEGORIES.items()})
     except Exception as e:  # noqa: BLE001
         raise _fail(e, pkg) from None
     found = getattr(metrics_mod, "METRICS", None)
@@ -171,7 +174,7 @@ def load(root: str = WORKSPACE, files: dict | None = None) -> Workspace:
     for kind, n in head.items():
         if kind not in KINDS or n not in found or kind not in found[n].checkpoints:
             raise MetricsError(f"HEADLINE[{kind!r}] = {n!r}: no metric of that name scoring {kind}", "metrics.py")
-    ws = Workspace(pkg, sha, found, head, checks, mod)
+    ws = Workspace(pkg, sha, found, head, checks, mod, explain)
     _CACHE.clear()
     _CACHE[sha] = ws
     return ws

@@ -39,3 +39,11 @@ def check_a_word_that_sounds_the_same_costs_little():
     p = grade.text(pair.in_order(t, sounds=True), t, sounds=True)
     letters = grade.text(pair.in_order(t), t)
     assert p["cost"].sum() < letters["cost"].sum(), (list(p["cost"]), list(letters["cost"]))
+
+
+def check_a_shorter_run_of_ohs_is_right_and_la_alone_stays_a_word():
+    t = parse.vocables(_tokens(["oh", "oh", "oh", "ooh", "la", "vie"], ["ooooh", "oh", "la", "vie"]))
+    assert list(t["text"]) == ["oh", "la", "vie", "oh", "la", "vie"] and list(t["repeat"])[:1] == [4]
+    assert list(t["vocable"]) == [True, False, False, True, False, False]
+    p = grade.vocables(grade.text(pair.in_order(t), t), t)
+    assert list(p["category"]) == ["right", "right", "right"]

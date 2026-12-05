@@ -88,3 +88,44 @@ def phonemes(t, language=None):
     if lang is None:
         return t.assign(ipa=None)
     return t.assign(ipa=[sounds.ipa(w, lang) or None for w in t["text"]])
+
+
+# vocables: sung sounds rather than words, matched after clean() and with letter runs collapsed
+# ("ooooh" -> "oh", "whoaaa" -> "whoa"); a word may chain them ("ohoh", "nanana"). VOCABLE always counts;
+# REPEATED only next to another REPEATED (so "la" the article stays a word, "na na la" does not). Edit
+# both to your songs.
+VOCABLE = r"o+h*|a+h+|u+h+|e+h+|h*m{2,}|h+m+|w+h*o+a*h*|y+e+a+h*|y+e+h+|h+e+y+|e+y+|a+y+|h+a+|o+u+h*"
+REPEATED = r"l+a+|n+a+|d+a+|d+o+|b+a+|s+h+a+|w+o+|y+a+|h+e+"
+
+
+def vocables(t, vocable=VOCABLE, repeated=REPEATED, runs="merge", gap=1.0):
+    """Marks vocables (oh, ooh, whoa, yeah, la la, ...): adds vocable (True / False) and repeat (how many in a
+    row), and writes each with its letter runs collapsed (ooooh -> oh), so spelling variants meet.
+    runs: merge (a run of the same vocable in a row on one side and line becomes one token: repeat = its
+    length, times and sources joined; "oh oh oh oh" and "oh oh" then pair as one; a pause longer than gap
+    seconds ends a run) | keep (one token each)."""
+    def squeeze(s):
+        return re.sub(r"(.)\1+", r"\1", s)
+    alone, twice, rep = (re.compile(f"(?:{vocable})+"), re.compile(f"(?:{vocable}|{repeated})+"),
+                         re.compile(f"(?:{repeated})+"))
+    rows = t.to_dict("records")
+    sq = [squeeze(r["text"]) for r in rows]
+    is_v = [bool(alone.fullmatch(s)) for s in sq]
+    for k, s in enumerate(sq):                    # REPEATED: only next to another vocable on the same side
+        if not is_v[k] and twice.fullmatch(s):
+            near = [k2 for k2 in (k - 1, k + 1) if 0 <= k2 < len(rows) and rows[k2]["side"] == rows[k]["side"]]
+            is_v[k] = any(rep.fullmatch(sq[k2]) for k2 in near)
+    out = []
+    for r, s, v in zip(rows, sq, is_v):
+        last = out[-1] if out else None
+        if (runs == "merge" and v and last is not None and last["vocable"] and last["text"] == s
+                and last["side"] == r["side"] and last["line"] == r["line"]
+                and not (pd.notna(last["t1"]) and pd.notna(r["t0"]) and r["t0"] - last["t1"] > gap)):
+            last["repeat"] += 1
+            last["t1"] = r["t1"] if r["t1"] is not None else last["t1"]
+            last["src"] = list(last["src"]) + list(r["src"])
+            continue
+        out.append({**r, "text": s if v else r["text"], "vocable": v, "repeat": 1})
+    w = pd.DataFrame(out, columns=list(t.columns) + [c for c in ("vocable", "repeat") if c not in t.columns])
+    w["id"] = range(len(w))
+    return w

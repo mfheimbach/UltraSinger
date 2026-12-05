@@ -13,8 +13,13 @@ from contextlib import redirect_stdout
 
 from evaluation import lines, textmetrics as tm, usdx
 
-BUILTIN = {"words": ("word_acc", "word accuracy"), "lyrics": ("lyrics_acc", "lyrics accuracy"),
-           "syllables": ("syllable_wer", "1 - syllable word error rate")}
+BUILTIN = {"words": ("word_acc", "word accuracy: 1 - word error rate; every differing word costs 1, over the chart's words"),
+           "lyrics": ("lyrics_acc", "lyrics accuracy: 1 - word error rate of the found lyrics against the chart's words"),
+           "syllables": ("syllable_wer", "1 - word error rate of the syllables joined into words")}
+PER = {"chart": "100 x (1 - sum of cost / chart words): only the chart's side counts",
+       "both": "100 x (1 - sum of cost x weight), both directions: a pair weighs 1/2 per chart word if it has "
+               "chart words plus 1/2 per word of ours if it has ours; missing costs the chart's side, extra ours",
+       "longer": "100 x (1 - sum of cost / the longer side's words)"}
 SKIP_COLS = ("syl", "newline")
 
 
@@ -127,7 +132,8 @@ def preview(plan: dict, files: dict, metric: str, overrides: list[str], position
     if not out:
         return {"error": f"no stored measurement of {step} for this configuration: Measure it first", "checks": checks}
     if focus is None:
-        return {"kind": kind, "songs": out, "builtin_name": BUILTIN[kind][1], "checks": checks, "metrics": sorted(ws.metrics)}
+        return {"kind": kind, "songs": out, "builtin_name": BUILTIN[kind][1], "checks": checks, "metrics": sorted(ws.metrics),
+                "about": m.about, "explain": ws.explain}
     row, r, printed = focus
     tot = [sum(x.values()) for x in tm.line_losses(r, len(row["lines"]))]
     k = line if line is not None else (max(range(len(tot)), key=lambda i: tot[i]) if tot else 0)
@@ -144,7 +150,8 @@ def preview(plan: dict, files: dict, metric: str, overrides: list[str], position
             sel = [kk == k for kk in tm.pair_lines(tm.Result(None, 0, 0, r.tokens, df, []))]
             stages.append({"stage": stage, "kind": "pairs", **_table(df[sel])})
     return {"kind": kind, "songs": out, "builtin_name": BUILTIN[kind][1], "printed": printed[-4000:], "checks": checks,
-            "metrics": sorted(ws.metrics), "about": m.about,
+            "metrics": sorted(ws.metrics), "about": m.about, "explain": ws.explain,
+            "per": PER.get(m.per, "") if isinstance(m.per, str) else "your own denominator (Metric(per=...))",
             "focus": {"song": row["song"], "line": k, "words": row["lines"][k]["words"] if k < len(row["lines"]) else "",
                       "stages": stages}}
 

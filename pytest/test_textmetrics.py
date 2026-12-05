@@ -24,6 +24,14 @@ def ws():
     return tm.load()
 
 
+def plain(m, **kw):
+    """The metric without the vocable steps (the fixture's lyrics are all la-la-la; their grade costs are
+    not the pairing's, so ties can tip)."""
+    from dataclasses import replace
+    return replace(m, parse=[f for f in m.parse if getattr(f, "__name__", "") != "vocables"],
+                   grade=[f for f in m.grade if getattr(f, "__name__", "") != "vocables"], **kw)
+
+
 def _words(gt, rng, timed=False, shift=0.0):
     out = []
     for w in lines._chart_words(gt):
@@ -72,16 +80,16 @@ def test_sounds_use_the_chart_language_and_never_cost_more_than_letters(gt, ws):
     t = r.tokens
     assert t["ipa"].notna().mean() > 0.9, t.attrs                  # the chart's #LANGUAGE reached parse.phonemes
     assert {"chart_ipa", "ours_ipa"} <= set(r.pairs.columns)
-    letters = tm.run(ws.metrics["words_text"], gt, "words", lines.view("words", w), root=ws.root)
-    assert r.score >= letters.score - 1e-9
+    sound = tm.run(plain(ws.metrics["words_sound"]), gt, "words", lines.view("words", w), root=ws.root)
+    letters = tm.run(plain(ws.metrics["words_text"]), gt, "words", lines.view("words", w), root=ws.root)
+    assert sound.score >= letters.score - 1e-9
 
 
 def test_both_directions_charge_missing_to_the_chart_and_extra_to_ours(gt, ws):
-    from dataclasses import replace
     perfect = [NS(word=w["w"], start=None, end=None) for w in lines._chart_words(gt)]
     n = len(perfect)
-    one = replace(ws.metrics["words_text"], per="chart")
-    both = replace(ws.metrics["words_text"], per="both")
+    one = plain(ws.metrics["words_text"], per="chart")
+    both = plain(ws.metrics["words_text"], per="both")
     doubled = lines.view("words", perfect + perfect)          # every word once more: n extra
     half = lines.view("words", perfect[: n // 2])             # half the words missing
     assert tm.run(one, gt, "words", doubled).score == 0.0      # the chart alone: n extra cost n / n
@@ -198,3 +206,13 @@ def test_the_lab_tries_unsaved_files_on_a_stored_step_and_saves_them(tmp_path, m
     assert restep.refresh(plan, []) == 1
     vals = {m for _p, _s, _a, m, _v in Store(str(tmp_path)).step_values(song.name, song.gt_sha(), "k1", metrics.version(plan["metrics"]))}
     assert {"words_wer", "words_text", "words_timing", "word_acc"} <= vals and restep.refresh(plan, []) == 0
+
+
+def test_vocable_runs_merge_and_cost_their_own(gt, ws):
+    w = [NS(word=x["w"], start=None, end=None) for x in lines._chart_words(gt)]
+    r = tm.run(ws.metrics["words_text"], gt, "words", lines.view("words", w[::2]), trace=True, root=ws.root)
+    t = r.tokens
+    assert t["vocable"].mean() > 0.9 and (t["repeat"] > 1).any()        # la la la: vocables, runs merged
+    assert set(r.pairs["category"]) <= {"right", "vocable", "vocable missing", "vocable extra"}
+    off = tm.run(plain(ws.metrics["words_text"]), gt, "words", lines.view("words", w[::2]), root=ws.root)
+    assert r.score > off.score                                          # half the la's gone costs less

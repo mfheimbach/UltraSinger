@@ -200,19 +200,23 @@ function results() {
   const col = colours(d), cats = [...new Set(d.songs.flatMap(s => Object.keys(s.categories)))].sort((a, b) => (a in col) - (b in col) || a.localeCompare(b));
   const mean = k => { const v = d.songs.map(s => s[k]).filter(x => x !== null && x !== undefined); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
   const delta = (a, b) => a === null || b === null ? "" : `<span class="delta ${b - a > 5e-4 ? "up" : b - a < -5e-4 ? "down" : ""}">${b - a >= 0 ? "+" : ""}${(100 * (b - a)).toFixed(1)}</span>`;
-  const chip = c => `<span class="cat" style="--c:${col[c] || "#8a8f98"}">${esc(c)}</span>`;
+  const ex = d.explain || {};
+  const chip = c => `<span class="cat" style="--c:${col[c] || "#8a8f98"}" title="${esc(ex[c] || "No explanation yet: add it to CATEGORIES (grade.py).")}">${esc(c)}</span>`;
   const song = d.songs.find(s => s.song === (f && f.song)) || d.songs[0];
   const lines = song.lines.map(l => ({...l, tot: Object.values(l.loss).reduce((a, b) => a + b, 0)})).sort((a, b) => b.tot - a.tot);
   const bar = l => Object.entries(l.loss).filter(([, v]) => v > 0).map(([c, v]) => `<i style="width:${Math.max(2, v * 40)}px;background:${col[c] || "#8a8f98"}" title="${esc(c)} ${v.toFixed(2)}"></i>`).join("");
   el.innerHTML = `${d.about ? `<p class="hint">${esc(lab.metric)}: ${esc(d.about)}</p>` : ""}
-    <table class="lab-songs"><tr><th>song</th><th title="${esc(d.builtin_name)}">built-in</th><th>${esc(lab.metric)}</th><th></th>
+    <table class="lab-songs"><tr><th title="The train songs measured at this step. Click one: its lines below.">song</th>
+      <th title="The workbench's own measure, for comparison: ${esc(d.builtin_name)}">built-in</th>
+      <th title="${esc(lab.metric)}: ${esc(d.about || "")}\nScore: ${esc(d.per || "")}">${esc(lab.metric)}</th>
+      <th title="${esc(lab.metric)} minus built-in, in points"></th>
       ${cats.map(c => `<th>${chip(c)}</th>`).join("")}</tr>
       ${d.songs.map(s => `<tr data-song="${esc(s.song)}" class="${s === song ? "on" : ""}"><td>${esc(s.song)}</td><td>${pct(s.builtin)}</td><td><b>${pct(s.score)}</b></td><td>${delta(s.builtin, s.score)}</td>
-        ${cats.map(c => { const x = s.categories[c]; return `<td title="${x ? `${x[0]} pairs, ${x[1]} points` : ""}">${x ? `${x[0]}${x[1] ? ` <span class="muted">−${x[1].toFixed(1)}</span>` : ""}` : ""}</td>`; }).join("")}</tr>`).join("")}
-      <tr class="mean"><td>mean of ${d.songs.length}</td><td>${pct(mean("builtin"))}</td><td><b>${pct(mean("score"))}</b></td><td>${delta(mean("builtin"), mean("score"))}</td><td colspan="${cats.length}"></td></tr></table>
-    <p class="hint">Per category: pairs, and the points they cost.</p>
+        ${cats.map(c => { const x = s.categories[c]; return `<td title="${x ? `${x[0]} pairs ${esc(c)}: together they cost ${x[1].toFixed(2)} of the 100 points (grey)` : ""}">${x ? `${x[0]}${x[1] ? ` <span class="muted">−${x[1].toFixed(1)}</span>` : ""}` : ""}</td>`; }).join("")}</tr>`).join("")}
+      <tr class="mean" title="Plain mean over the songs"><td>mean of ${d.songs.length}</td><td>${pct(mean("builtin"))}</td><td><b>${pct(mean("score"))}</b></td><td>${delta(mean("builtin"), mean("score"))}</td><td colspan="${cats.length}"></td></tr></table>
+    <p class="hint">Per category: how many pairs, and the points they cost (grey); all grey points of a song add up to 100 − its score. Hover a heading or a number for what it means.</p>
     <div class="lab-cols">
-      <div class="lab-lines"><h4>Lines of ${esc(song.song)} <span class="muted">by your loss (built-in grey)</span></h4>
+      <div class="lab-lines"><h4 title="Each chart line: the built-in's loss (grey), yours (bold) in points, and yours by category (bar). Click a line: the table after every stage.">Lines of ${esc(song.song)} <span class="muted">by your loss (built-in grey)</span></h4>
         <table>${lines.slice(0, 80).map(l => `<tr data-line="${l.k}" class="${f && f.line === l.k ? "on" : ""}"><td class="muted">${l.k + 1}</td><td class="w">${esc(l.words)}</td>
           <td class="muted">${l.old === null ? "" : l.old.toFixed(1)}</td><td><b>${l.tot.toFixed(1)}</b></td><td class="lbar">${bar(l)}</td></tr>`).join("")}</table></div>
       ${f ? `<div class="lab-line"><h4>Line ${f.line + 1}: <span class="w">${esc(f.words)}</span></h4>
