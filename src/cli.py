@@ -21,6 +21,7 @@
   us cache --older-than-hours 48 [--delete]      clean the evaluation stage cache
   us setup rosvot                        install an engine that runs outside this environment
   us train pitch-context                 learn note pitches from their context (train songs measured with --steps)
+  us train chart-confidence              learn to rate a chart without a reference (stored charts of train songs)
 
 Values live in config.yaml (presets/ hold overlays); experiments in experiments.yaml.
 --set: step.param=value | step.after=other | step.before=other | -step | +stage[#id][@after=step]
@@ -148,7 +149,7 @@ def parser() -> argparse.ArgumentParser:
     g.add_argument("--delete", action="store_true", help="actually delete (default: list only)")
     g.add_argument("--plan", default=PLAN)
     tr = sub.add_parser("train", help="train a model from the measured train songs (stored with --steps)")
-    tr.add_argument("model", choices=["pitch-context"])
+    tr.add_argument("model", choices=["pitch-context", "chart-confidence"])
     tr.add_argument("--out", help="model file (default: ~/.cache/ultrasinger/models/<model>.npz; outside the repository)")
     tr.add_argument("--trees", type=int, default=300)
     tr.add_argument("--min-songs", type=int, default=30)
@@ -279,6 +280,16 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "follow":
         return jobs.follow(plan["evaluation"]["results"])
+    if a.cmd == "train" and a.model == "chart-confidence":
+        from evaluation import confidence_train as ctr
+        r = ctr.train(plan, a.out or ctr.DEFAULT_MODEL, min_songs=a.min_songs)
+        print(f"chart confidence: {r['model']} ({r['charts']} charts of {r['songs']} train songs, {r['lines']} lines)")
+        print(f"cross validation by song: note score off by {r['song_mae']:.3f} on average; worst fifth found with "
+              f"AUC {r['song_auc_worst_fifth']:.2f}; bad lines (F1 < 0.5, {100 * r['bad_line_share']:.0f} %) found with "
+              f"AUC {r['line_auc_bad']:.2f}; {100 * r['doubtful_share']:.0f} % of lines doubtful, "
+              f"{100 * r['doubtful_precision']:.0f} % of them bad, {100 * r['doubtful_recall']:.0f} % of bad lines caught")
+        print(f"lights: red up to {r['red_at_most']:.3f}, yellow up to {r['yellow_at_most']:.3f}")
+        return 0
     if a.cmd == "train":
         from evaluation import pitch_context_train as pct
         r = pct.train(plan, a.out or pct.DEFAULT_MODEL, trees=a.trees, min_songs=a.min_songs)

@@ -662,6 +662,13 @@ stages:
         value: 400.0
         doc: the chart BPM is multiplied up to just below this (finer beat grid)
         space: [400.0, 800.0, 1600.0]
+  write.confidence:
+    cache: false
+    resources: {device: cpu}
+    params:
+      model:
+        value: ~/.cache/ultrasinger/models/chart_confidence.npz
+        doc: the trained estimator (us train chart-confidence; derived from your songs, kept outside the repository)
   write.midi:
     cache: false
     resources: {device: cpu}
@@ -748,6 +755,8 @@ pipeline:
     - notes.line_breaks
     - write.ultrastar
     - write.conventions
+    - use: write.confidence
+      enabled: false
 runner:                   # stage workers (src/pipeline/workers.py): limits relative to measurements on this machine
   isolate: all            # all: every stage in a worker (GPU stages own one each, CPU stages share a pool); gpu: only GPU stages; none
   recycle_calls: 50       # a worker is replaced after this many calls ...
