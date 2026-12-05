@@ -47,6 +47,8 @@ experiments:              # us exp <name>
       current: []
       key_krumhansl: [key.method=krumhansl, key.silence_db=40.0]
       lead_vocal: [separate.lead.enabled=true]
+      lead_gabox: [separate.lead.enabled=true, separate.lead.model=mel_band_roformer_karaoke_gabox_v2.ckpt]
+      rap_notes: [notes.freestyle.enabled=true, notes.freestyle.kind=R]
       crepe: [pitch.rmvpe.use=pitch.crepe]
       fcpe: [pitch.rmvpe.use=pitch.fcpe]
       rosvot: [segment.game.use=segment.rosvot]
@@ -93,7 +95,7 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     with: [segment.game.use=segment.rosvot]
     params: [segment.game.threshold, segment.game.word_bounds]
   - name: lead vocal
-    params: [separate.lead.enabled]
+    params: [separate.lead.enabled, separate.lead.model]
   - name: onset snapping
     trials: 30
     params: [notes.snap_onsets.enabled, notes.snap_onsets.max_shift, notes.snap_onsets.delta]

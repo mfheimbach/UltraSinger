@@ -10,7 +10,9 @@ metric of each kind (HEADLINE, higher is better) is what the workbench shows per
   pitch      pitch_both: both directions, the mean of pitch_acc (share of the chart's sung frames where the
              curve is voiced and within half a semitone of the chart's pitch class) and pitch_precision
              (share of the curve's voiced frames that lie on a chart note at its pitch class: voicing
-             where the chart sings nothing costs here); voicing_recall, pitch_acc_voiced
+             where the chart sings nothing costs here); voicing_recall, pitch_acc_voiced; ref_fit and
+             ref_offset_ms (how well the reference chart sits on the vocal: below 0.5 it is unreliable);
+             oracle_pitch (pitch with the chart's own note boundaries)
   notes      note_score and every chart metric of the notes as a chart (the writer's pitch convention)
   file.txt   note_score and every chart metric of the written chart
 """
@@ -120,12 +122,61 @@ def pitch_metrics(gt: usdx.Song, pitch) -> dict:
     d = np.abs(midi - want) % 12
     ok = sung & voiced & (np.minimum(d, 12 - d) <= 0.5)
     both = sung & voiced
+    fit, offset = reference_fit(gt, t, midi, voiced)
     acc = float(ok.sum() / sung.sum())
     prec = float(ok.sum() / voiced.sum()) if voiced.any() else 0.0
     return {"pitch_both": (acc + prec) / 2, "pitch_acc": acc, "pitch_precision": prec,
+            "ref_fit": fit, "ref_offset_ms": offset, "oracle_pitch": oracle_pitch(gt, t - (offset / 1000 if offset == offset else 0.0), midi, voiced),
             "voicing_recall": float(both.sum() / sung.sum()),
             "pitch_acc_voiced": float(ok.sum() / both.sum()) if both.any() else float("nan"),
             "voicing_false_alarm": float((voiced & ~sung).sum() / max(1, (~sung).sum()))}
+
+
+def reference_fit(gt: usdx.Song, t, midi, voiced, search: float = 1.2) -> tuple[float, float]:
+    """How well the chart sits on the sung pitch, from the chart and the vocal alone (never our notes):
+    the share of voiced frames inside the chart's pitched notes within one semitone (octaves folded), at
+    the time shift within +-search s that fits best (weighted by how many frames it covers); and that
+    shift in ms. A low fit: bad timing, another version of the song, or a voice the tracker cannot
+    follow; such a reference misleads every metric (idea and rule from MrDix's chart benchmark)."""
+    hop = 0.01
+    end = max((n.end for n in gt.notes), default=0.0) + search + 1.0
+    grid = np.full(int(end / hop) + 1, np.nan)
+    for n in gt.notes:
+        if n.pitched:
+            grid[int(n.start / hop): int(n.end / hop)] = n.pitch + ULTRASTAR_C4_MIDI
+    idx = np.round(t[voiced] / hop).astype(int)
+    m = midi[voiced]
+    best = (0.0, -1.0, float("nan"))
+    k = int(round(search / hop))
+    for s in range(-k, k + 1):
+        j = idx - s
+        ok = (j >= 0) & (j < grid.size)
+        target = np.full(idx.size, np.nan)
+        target[ok] = grid[j[ok]]
+        inside = ~np.isnan(target)
+        if inside.sum() < 50:
+            continue
+        d = np.abs(m[inside] - target[inside]) % 12
+        f = float(np.mean(np.minimum(d, 12 - d) <= 1))
+        if f * inside.sum() > best[1]:
+            best = (s * hop * 1000, f * inside.sum(), f)
+    return best[2], best[0]
+
+
+def oracle_pitch(gt: usdx.Song, t, midi, voiced) -> float:
+    """Pitch accuracy with the chart's own note boundaries: the median voiced pitch of each chart note
+    within one semitone of it (octaves folded). High here and low in the notes' pitch: the loss is in
+    the note segmentation, not in the pitch tracker (from MrDix's chart benchmark)."""
+    hits = []
+    for n in gt.notes:
+        if not n.pitched:
+            continue
+        sel = voiced & (t >= n.start) & (t < n.end)
+        if sel.sum() < 2:
+            continue
+        d = abs(float(np.round(np.median(midi[sel]))) - (n.pitch + ULTRASTAR_C4_MIDI)) % 12
+        hits.append(min(d, 12 - d) <= 1)
+    return float(np.mean(hits)) if hits else float("nan")
 
 
 def notes_song(gt: usdx.Song, notes: list) -> usdx.Song:

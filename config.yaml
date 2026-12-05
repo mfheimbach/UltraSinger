@@ -230,7 +230,8 @@ stages:
     params:
       model:
         value: mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt
-        doc: audio-separator karaoke model (lead / backing vocals; extra `separator`)
+        doc: audio-separator karaoke model (lead / backing vocals; extra `separator`); gabox_v2 kept more of the lead in MrDix's fork (91 vs 78 of 100 songs)
+        space: [mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt, mel_band_roformer_karaoke_gabox_v2.ckpt]
       lead_stem:
         value: vocals
         doc: output stem holding the lead voice (part of its name; models name stems differently)
@@ -503,6 +504,10 @@ stages:
       min_seconds:
         value: 0.15
         doc: shorter notes are never marked
+      kind:
+        value: F
+        doc: 'what such a note becomes: F freestyle (not scored) | R rap (scored by rhythm in the games)'
+        space: [F, R]
   notes.snap_onsets:
     cache: true
     resources: {device: cpu}

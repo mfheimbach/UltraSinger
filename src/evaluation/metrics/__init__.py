@@ -12,6 +12,8 @@ recomputed from the stored charts, never from a pipeline run.
   lyrics          word and character error rate                                         lyrics.py
   note_score      the objective: soft note F1 over a one-to-one note pairing            note_score.py
   time_pitch_iou  time both sing the same pitch class over time either sings            frames.py
+  style           octave agreement, words under the right notes, repeated lines, notes per word, line
+                  lengths and starts (adapted from MrDix's chart benchmark)                style.py
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ import hashlib
 import json
 import os
 
-from evaluation.metrics import frames, lyrics, note_score as _ns, notes  # noqa: F401  (register the families)
+from evaluation.metrics import frames, lyrics, note_score as _ns, notes, style  # noqa: F401  (register the families)
 from evaluation.metrics.notes import boundary_score, con_metrics  # noqa: F401
 from evaluation.metrics.note_score import note_pairing, note_score  # noqa: F401
 from evaluation.metrics.registry import FAMILIES, resolve

@@ -211,3 +211,37 @@ def test_review_terms_add_up_under_duration_weighting():
          "weights": {"start": 1.0, "end": 1.0, "pitch": 1.0, "text": 1.0}}
     tr = review.terms(GT, pred, p)
     assert abs(tr["score"] - metrics.evaluate(GT, pred, {"note_score": p})["note_score"]) < 1e-12
+
+
+def test_style_metrics_see_words_lines_and_octaves():
+    from evaluation.metrics.style import style
+    same = style(GT, GT)
+    assert same["octave_agree"] == 1.0 and same["line_start_250"] == 1.0 and same["notes_per_word_ours"] == same["notes_per_word_chart"]
+    late = copy.deepcopy(GT)
+    for n in late.notes:
+        n.start, n.end = n.start + 0.4, n.end + 0.4
+    up = copy.deepcopy(GT)
+    for k, n in enumerate(up.notes):
+        n.pitch += 12 * (k % 2)                    # every other note an octave up: same pitch class
+    s_late, s_up = style(GT, late), style(GT, up)
+    assert s_late["lyrics_agreement"] < 0.9 and s_late["line_start_250"] < 0.5 <= s_late["line_start_500"]
+    assert s_up["octave_agree"] < 0.75 and s_up["lyrics_agreement"] == 1.0
+
+
+def test_reference_fit_finds_the_offset_and_flags_a_wrong_chart():
+    import numpy as np
+
+    from evaluation.metrics.steps import ULTRASTAR_C4_MIDI, oracle_pitch, reference_fit
+    t = np.arange(0.0, GT.notes[-1].end + 2, 0.01)
+    midi = np.full(t.size, np.nan)
+    for n in GT.notes:
+        if n.pitched:
+            midi[(t >= n.start + 0.3) & (t < n.end + 0.3)] = n.pitch + ULTRASTAR_C4_MIDI + 0.2   # sung 0.3 s late
+    voiced = ~np.isnan(midi)
+    fit, off = reference_fit(GT, t, midi, voiced)
+    assert fit > 0.95 and off == pytest.approx(300, abs=10)
+    wrong = copy.deepcopy(GT)
+    for n in wrong.notes:
+        n.pitch += 5
+    assert reference_fit(wrong, t, midi, voiced)[0] < 0.5
+    assert oracle_pitch(GT, t - 0.3, midi, voiced) == 1.0             # with the timing undone

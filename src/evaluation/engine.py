@@ -235,6 +235,13 @@ class Engine:
                         logging.getLogger("ultrasinger.engine").warning(f"{song.name}: measuring {art} after {step} failed: {e!r}")
                         continue
                     rows.extend((pos, step, art, m, v) for m, v in values.items())
+                    fit = values.get("ref_fit")
+                    if fit is not None and fit == fit and fit < 0.5:
+                        import logging
+                        logging.getLogger("ultrasinger.engine").warning(
+                            f"{song.name}: the reference chart fits its vocal at {fit:.2f} (below 0.5): bad timing, "
+                            "another version or a voice the tracker cannot follow; its scores mislead "
+                            "(label it excluded in Songs if the chart is the problem)")
                     try:
                         views.append({"position": pos, "step": step, "artifact": art, "data": view(art, value)})
                     except Exception as e:  # noqa: BLE001  (a view never fails the chart either)

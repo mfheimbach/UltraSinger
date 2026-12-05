@@ -10,8 +10,9 @@ from pipeline.core import Stage, stage
 
 @stage
 class Freestyle(Stage):
-    """notes -> notes sung without a pitch (shouts, screams, spoken words) marked freestyle ("F"):
-    the pitch track is voiced on less than max_voiced_share of the note."""
+    """notes -> notes sung without a pitch (shouts, screams, spoken words) marked freestyle ("F") or rap
+    ("R", kind=R: the games score it by rhythm; idea from MrDix's fork): the pitch track is voiced on less
+    than max_voiced_share of the note."""
     name = "notes.freestyle"
     inputs = {"notes": "notes", "pitch": "pitch"}
     outputs = {"notes": "notes"}
@@ -20,6 +21,7 @@ class Freestyle(Stage):
     class Params:
         max_voiced_share: float
         min_seconds: float
+        kind: str
 
     def run(self, ctx, notes, pitch):
         import numpy as np
@@ -31,7 +33,7 @@ class Freestyle(Stage):
                 continue
             a, b = np.searchsorted(t, [n.start, n.end])
             if b > a and float((f0[a:b] > 0).mean()) < p.max_voiced_share:
-                n.kind = "F"
+                n.kind = p.kind
                 marked += 1
-        logging.getLogger("ultrasinger.stages").info(f"{marked} of {len(notes)} notes marked freestyle")
+        logging.getLogger("ultrasinger.stages").info(f"{marked} of {len(notes)} notes marked {'freestyle' if p.kind == 'F' else 'rap'}")
         return {"notes": notes}
