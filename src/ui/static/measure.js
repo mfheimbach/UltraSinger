@@ -100,6 +100,12 @@ export function renderScoreboard() {
   const el = $("#scoreboard"); if (!el || !ui.layout) return;
   const st = ui.steps, kinds = [];
   for (const m of ui.layout.checkpoints.markers) if (!kinds.includes(m.artifact)) kinds.push(m.artifact);
+  if (S.plan && S.plan.no_song_folder) {
+    el.innerHTML = `<div class="empty"><div><b>First: your songs.</b> Choose the folder with your UltraStar songs (a .txt chart and its audio per song);
+      every song gets a label (train, holdout, test) and measuring can start.</div><button class="go" id="sb-songs">Choose the song folder</button></div>`;
+    $("#sb-songs").onclick = () => openSongs();
+    return;
+  }
   if (!st || !st.songs.length) {
     const ref = !isReference() && ui.refSteps && ui.refSteps.songs.length ? ui.refSteps : null;
     const rfin = ref ? [...ref.steps].reverse().find(r => r.artifact === "file.txt") : null;

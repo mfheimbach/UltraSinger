@@ -147,7 +147,8 @@ class Workbench:
         tuning = {k: t.get(k) for k in ("trials", "patience", "patience_per_dim", "min_gain", "sampler")}
         return {"experiments": exps, "groups": groups, "tuning": tuning, "metric_variants": p.get("metric_variants") or {},
                 "metrics": p["metrics"], "objective": p["objective"], "songs_choices": list(SONGS_CHOICES), "metrics_error": p.get("metrics_error"),
-                "tuning_songs": p["tuning"]["songs"].get("n"), "train": self.train()}
+                "tuning_songs": p["tuning"]["songs"].get("n"), "train": self.train(),
+                "no_song_folder": not os.path.exists(p["songs"]["catalog"])}
 
     def train(self) -> list[str]:
         with self._lock:

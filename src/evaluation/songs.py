@@ -126,7 +126,8 @@ def catalog(path: str) -> Catalog:
     (these seed the labels of songs seen for the first time; evaluation.labels keeps them). Kept until the
     catalog or a pool folder changes."""
     if not os.path.exists(path):
-        raise FileNotFoundError(f"no song catalog at {path}: copy data/catalog.example.yaml there and fill it in")
+        raise FileNotFoundError(f"no song folder chosen yet (no catalog at {path}): choose it in the workbench "
+                                "(Songs) or with `us songs --pool DIR`")
     key = os.path.abspath(path)
     sig = _signature(path)
     if key in _SCANS and _SCANS[key][0] == sig:

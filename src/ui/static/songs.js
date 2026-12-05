@@ -4,7 +4,7 @@ import {$, $$, esc, get, post, toast} from "./api.js";
 import {measure, renderCTA} from "./measure.js";
 import {registerPlace, showPlace} from "./nav.js";
 import {openSheet} from "./sheet.js";
-import {ui} from "./state.js";
+import {S, ui} from "./state.js";
 
 const SETS = ["train", "holdout", "test", "hard", "exclude"];
 const SET_NAME = {train: "train", holdout: "holdout", test: "test", hard: "hard", exclude: "excluded"};
@@ -35,7 +35,7 @@ function rows() {
 
 function draw() {
   if (data.error && !data.pool) {
-    openSheet("Songs", `<div id="songs-root"><p class="lead">No song pool yet: ${esc(data.error)}</p>
+    openSheet("Songs", `<div id="songs-root"><p class="lead">Choose the folder with your songs.</p>
       <p class="hint">Point it at the folder that holds your UltraStar songs (one folder per collection, one per song with its .txt and audio).
       Every song there gets a label (train, holdout, test) by the seeded split; new songs added later get labels, the others keep theirs.</p>
       ${poolForm("")}</div>`, "", true, "songs");
@@ -125,7 +125,12 @@ function poolForm(pool) {
 function bindPool() {
   $("#pool-set").onclick = async () => {
     const path = $("#pool-path").value.trim(); if (!path) return;
-    try { const r = await post("/api/songs/pool", {path}); toast(`Song folder: ${r.pool}; new songs get labels`); openSongs(); }
+    try {
+      const r = await post("/api/songs/pool", {path}); toast(`Song folder: ${r.pool}; new songs get labels`);
+      if (S.plan) S.plan.no_song_folder = false;
+      openSongs();
+      const {render} = await import("./pipeline.js"); render();          // the bench stops asking for the folder
+    }
     catch (e) { toast(e.message); }
   };
 }
