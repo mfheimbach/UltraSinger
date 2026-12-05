@@ -81,12 +81,15 @@ us rescore engines               # stored charts under other metric parameters (
 us ui --open                     # the workbench: the pipeline as the bench (move, switch, swap, set values; run, tune, review), results, plan
 ```
 
-Text metrics (`text_metrics.py`, helpers in `src/evaluation/textmetrics.py`): plain Python functions that
-decide what counts as changed, missing, extra (or any category you name) and what each costs: pair the
-chart's words with ours (in order, by time, your rule), judge each pair, and the score is 1 - costs /
-chart words. `words_wer` reproduces the built-in word accuracy. The workbench's Metrics edits the file on
-one half of the screen with live results on the other (errors at their line); when it changes, measured
-steps are scored again from what they wrote (`results/steps/views`), without running the pipeline.
+Text metrics live in `metrics/text/` as ordinary code you own: `parse.py` (tokens table in, tokens table
+out: syllables into words, cleaning), `pair.py` (tokens in, pairs out: by text alone in order, or by time),
+`grade.py` (pairs in, pairs out: your categories and costs, the time shift of text matches), `metrics.py`
+(which steps make a metric; `HEADLINE`) and `checks.py` (small examples that must hold). The runner in
+`src/evaluation/textmetrics.py` only feeds the steps and records each one's table; nothing happens in
+between. `words_wer` reproduces the built-in word accuracy; `words_text` grades text alone (times ignored);
+`words_timing` measures how far the text matches are off in time. The workbench's Metrics edits the files on
+one half of the screen with live results on the other: per song, per line, and the table after every stage.
+When they change, measured steps are scored again from what they wrote (`results/steps/views`), no run.
 
 Tuning searches each named group on one fixed subset of the train songs, keeps a change only if it
 beats the noise (noise SD x sqrt(2 ln k) for k candidates), prefers faster settings on ties, and

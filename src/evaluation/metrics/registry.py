@@ -30,7 +30,7 @@ def family(name: str, order: int, **defaults):
     return wrap
 
 
-PASSED = ("text", "headline")   # text_metrics.py's text metrics (evaluation.textmetrics), passed through
+PASSED = ("text", "headline")   # metrics/text's text metrics (evaluation.textmetrics), passed through
 
 
 def resolve(params: dict | None) -> dict:

@@ -419,3 +419,22 @@ table.lab-songs { border-collapse: collapse; width: 100%; font-size: 13px; }
 .tokline > .muted { width: 42px; font-size: 12px; }
 .tk { display: inline-block; padding: 0 4px; border-radius: 4px; background: var(--hover); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
 pre.printed { background: #f1f2f5; border-radius: 6px; padding: 8px 10px; font-size: 12px; max-height: 260px; overflow: auto; white-space: pre-wrap; }
+.ed-tabs { display: flex; gap: 2px; padding: 6px 10px 0; background: #f1f2f5; border-bottom: 1px solid var(--rule); }
+.ed-tabs .tab { border: 1px solid transparent; border-bottom: 0; background: none; padding: 5px 12px; border-radius: 6px 6px 0 0;
+  font: 12.5px ui-monospace, Menlo, Consolas, monospace; cursor: pointer; color: var(--muted); }
+.ed-tabs .tab.on { background: #fbfbfc; border-color: var(--rule); color: var(--ink); margin-bottom: -1px; }
+.ed-tabs .tab.bad { color: #b42318; }
+#ed-state { cursor: default; }
+.ed-checks { border-top: 1px solid var(--rule); padding: 6px 12px; font-size: 12.5px; display: flex; flex-direction: column; gap: 3px; max-height: 22vh; overflow: auto; background: var(--panel); }
+.ed-checks .ok { color: #0a7d42; } .ed-checks .bad { color: #b42318; font-weight: 600; }
+.ed-checks .chk { text-align: left; border: 0; background: #fef3f2; color: #b42318; border-radius: 4px; padding: 2px 6px; font: 12px ui-monospace, Menlo, Consolas, monospace; cursor: pointer; }
+details.stage { border: 1px solid var(--rule); border-radius: 6px; margin: 6px 0; background: var(--panel); }
+details.stage summary { cursor: pointer; padding: 4px 8px; font-size: 12.5px; }
+.stage-t { border-collapse: collapse; width: 100%; font: 12px ui-monospace, Menlo, Consolas, monospace; }
+.stage-t th, .stage-t td { border-top: 1px solid var(--rule); padding: 2px 6px; text-align: left; white-space: nowrap; }
+.stage-t th { background: #f6f7f9; font-weight: 600; }
+.lab-res #lab-out { font-size: 13px; }
+#lab-view .lab-cols { grid-template-columns: 1fr; }
+#lab-view .lab-lines { max-height: 28vh; overflow: auto; border: 1px solid var(--rule); border-radius: 6px; padding: 4px 6px; }
+#lab-view .lab-lines td.w { max-width: none; }
+details.stage { overflow-x: auto; }

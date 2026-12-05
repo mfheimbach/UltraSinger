@@ -63,12 +63,12 @@ def load(path: str = ROOT, config_path: str | None = None) -> dict:
     for key in ("results", "work"):
         plan["evaluation"][key] = os.path.join(here, plan["evaluation"][key])
     from evaluation import metrics, textmetrics
-    plan["metrics_path"] = os.path.join(here, "text_metrics.py")
-    try:                                                       # text metrics (text_metrics.py)
+    plan["metrics_path"] = os.path.join(here, "metrics", "text")
+    try:                                                       # text metrics (metrics/text)
         text = textmetrics.params_for(plan["metrics_path"])
     except textmetrics.MetricsError as e:                      # loudly, but the workbench still opens to fix it
         import logging
-        plan["metrics_error"] = f"text_metrics.py line {e.line}: {e}" if e.line else f"text_metrics.py: {e}"
+        plan["metrics_error"] = f"metrics/text/{e.where()}: {e}" if e.file else f"metrics/text: {e}"
         logging.getLogger("ultrasinger.plan").warning(f"{plan['metrics_error']} (text metrics left out)")
         text = {}
     plan["metrics"] = {**(plan.get("metrics") or {}), **text}

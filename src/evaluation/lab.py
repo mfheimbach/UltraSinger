@@ -1,38 +1,21 @@
-"""The metric lab: text_metrics.py (evaluation.textmetrics) tried on the stored measurements of a step
-before it is saved: per song the built-in value and yours with your categories, per line both losses,
-and for one line your judgements, the tokens your function got and what it printed. No pipeline run.
+"""The metric lab: the workspace metrics/text (your parse, pair and grade steps) tried on the stored
+measurements of a step before it is saved: per song the built-in value and yours with your categories,
+per line both losses, and for one line the table after every stage. No pipeline run.
 """
 from __future__ import annotations
 
-import contextlib
-import hashlib
-import inspect
 import io
+import math
 import os
 import shutil
 import time
+from contextlib import redirect_stdout
 
 from evaluation import lines, textmetrics as tm, usdx
 
 BUILTIN = {"words": ("word_acc", "word accuracy"), "lyrics": ("lyrics_acc", "lyrics accuracy"),
            "syllables": ("syllable_wer", "1 - syllable word error rate")}
-
-
-def helpers() -> list[dict]:
-    """The helpers text_metrics.py can use, with their signatures and docs (the editor's reference)."""
-    out = []
-    for name in tm.__all__:
-        obj = getattr(tm, name)
-        try:
-            sig = str(inspect.signature(obj)) if callable(obj) and not inspect.isclass(obj) else ""
-        except (TypeError, ValueError):
-            sig = ""
-        out.append({"name": name, "sig": sig, "doc": inspect.getdoc(obj) or ""})
-    return out
-
-
-def file_version(text: str) -> str:
-    return hashlib.sha1(text.encode()).hexdigest()[:12]
+SKIP_COLS = ("syl", "newline")
 
 
 def _builtin(kind: str, gt, data) -> float | None:
@@ -45,20 +28,49 @@ def _builtin(kind: str, gt, data) -> float | None:
 
 
 def _err(e: tm.MetricsError) -> dict:
-    return {"error": str(e), "line": e.line}
+    return {"error": str(e), "file": e.file, "line": e.line}
 
 
-def preview(plan: dict, code: str, metric: str, overrides: list[str], position: int, step: str,
+def _cell(v):
+    if isinstance(v, float):
+        return None if math.isnan(v) else round(v, 3)
+    if isinstance(v, (list, tuple)):
+        return list(v)
+    return v if isinstance(v, (int, str, bool)) or v is None else str(v)
+
+
+def _table(df, cols=None) -> dict:
+    cols = [c for c in (cols or df.columns) if c not in SKIP_COLS]
+    return {"columns": cols, "rows": [[_cell(r[c]) for c in cols] for r in df.to_dict("records")]}
+
+
+def state(root: str = tm.WORKSPACE) -> dict:
+    """The workspace for the editor: its files, version, metrics, checks, or the error."""
+    files = tm.sources(root)
+    out = {"dir": root, "files": files, "order": [f for f in tm.FILES if f in files] + sorted(set(files) - set(tm.FILES)),
+           "version": tm.digest(files)}
+    try:
+        ws = tm.load(root, files)
+        out.update(metrics=sorted(ws.metrics), headline=ws.headline, checks=tm.run_checks(ws), error=None,
+                   about={n: m.about for n, m in ws.metrics.items()})
+    except tm.MetricsError as e:
+        out.update(metrics=[], headline={}, checks=[], error=_err(e))
+    return out
+
+
+def preview(plan: dict, files: dict, metric: str, overrides: list[str], position: int, step: str,
             song: str | None = None, line: int | None = None) -> dict:
     from evaluation.songs import songs as select
     from evaluation.store import read_views
     try:
-        found, _head = tm.compile_text(code)
+        ws = tm.load(plan["metrics_path"], files)
     except tm.MetricsError as e:
         return _err(e)
-    if metric not in found:
-        return {"error": f"no @metric named {metric!r} in the file", "metrics": sorted(found)}
-    m = found[metric]
+    checks = tm.run_checks(ws)
+    if metric not in ws.metrics:
+        return {"error": f"no metric {metric!r} in METRICS (metrics.py)", "file": "metrics.py", "metrics": sorted(ws.metrics),
+                "checks": checks}
+    m = ws.metrics[metric]
     root = plan["evaluation"]["results"]
     train = {s.name: s for s in select(plan, {"split": "train"})}
     out, kind, focus = [], None, None
@@ -70,68 +82,77 @@ def preview(plan: dict, code: str, metric: str, overrides: list[str], position: 
             continue
         kind = e["artifact"]
         if kind not in m.checkpoints:
-            return {"error": f"{metric} scores {list(m.checkpoints)}, not {kind} (@metric(checkpoints=...))"}
+            return {"error": f"{metric} scores {list(m.checkpoints)}, not {kind} (Metric(checkpoints=...))", "file": "metrics.py",
+                    "checks": checks}
         gt = usdx.read(s.txt)
         printed = io.StringIO()
+        want = (song or (out[0]["song"] if out else name)) == name
         try:
-            with contextlib.redirect_stdout(printed):
-                r = tm.evaluate(m, gt, kind, e["data"])
+            with redirect_stdout(printed):
+                r = tm.run(m, gt, kind, e["data"], trace=want, root=ws.root)
         except tm.MetricsError as err:
-            return {**_err(err), "song": name, "printed": printed.getvalue()[-4000:]}
+            return {**_err(err), "song": name, "printed": printed.getvalue()[-4000:], "checks": checks}
         n_lines = len(lines._chart_lines(gt)[0])
         new = tm.line_losses(r, n_lines)
-        old = lines.words_data(gt, e["data"]) if kind == "words" else lines.words_data(gt, [], plain=e["data"].get("plain", "")) \
-            if kind == "lyrics" else None
+        old = lines.words_data(gt, e["data"]) if kind == "words" else \
+            lines.words_data(gt, [], plain=e["data"].get("plain", "")) if kind == "lyrics" else None
         texts = ["".join(gt.notes[i].text for i in ix).strip() for ix in lines._chart_lines(gt)[0]]
+        cats = r.pairs.groupby("category")["cost"].agg(["count", "sum"]) if len(r.pairs) else None
         row = {"song": name, "builtin": _builtin(kind, gt, e["data"]), "score": r.score, "denom": r.denom,
-               "categories": {c: [n, round(100 * cost / r.denom, 2) if r.denom else 0.0] for c, (n, cost) in r.categories.items()},
+               "categories": {c: [int(v["count"]), round(100 * float(v["sum"]) / r.denom, 2) if r.denom else 0.0]
+                              for c, v in (cats.iterrows() if cats is not None else [])},
                "lines": [{"k": k, "words": texts[k], "loss": new[k],
                           "old": round(sum(old["lines"][k]["loss"].values()), 3) if old else None} for k in range(n_lines)]}
         out.append(row)
-        if (song or out[0]["song"]) == name:
-            focus = (row, gt, r, kind, e["data"], printed.getvalue())
+        if want:
+            focus = (row, r, printed.getvalue())
     if not out:
-        return {"error": f"no stored measurement of {step} for this configuration: Measure it first"}
+        return {"error": f"no stored measurement of {step} for this configuration: Measure it first", "checks": checks}
     if focus is None:
-        return {"kind": kind, "songs": out, "builtin_name": BUILTIN[kind][1]}
-    row, gt, r, kind, data, printed = focus
+        return {"kind": kind, "songs": out, "builtin_name": BUILTIN[kind][1], "checks": checks, "metrics": sorted(ws.metrics)}
+    row, r, printed = focus
     tot = [sum(x.values()) for x in tm.line_losses(r, len(row["lines"]))]
     k = line if line is not None else (max(range(len(tot)), key=lambda i: tot[i]) if tot else 0)
-    js, last = [], 0
-    for j in r.judgements:
-        if j.chart:
-            last = j.chart[0].line
-        if last == k:
-            js.append({"category": j.category, "cost": round(j.cost, 4), "points": round(100 * j.cost / r.denom, 3) if r.denom else 0,
-                       "chart": " ".join(t.text for t in j.chart), "ours": " ".join(t.text for t in j.ours), "note": j.note})
-    ct = [t for t in tm.chart_tokens(gt) if t.line == k]
-    t0 = min((t.t0 for t in ct if t.t0 is not None), default=None)
-    t1 = max((t.t1 for t in ct if t.t1 is not None), default=None)
-    ot = [t for t in tm.our_tokens(kind, data) if t0 is not None and t.t0 is not None and t0 - 0.5 <= t.t0 <= t1 + 0.5]
-    return {"kind": kind, "songs": out, "builtin_name": BUILTIN[kind][1], "printed": printed[-4000:],
+    pl = tm.pair_lines(r)
+    tok = r.tokens.set_index("id")
+    ours_src = {s for ids, kk in zip(r.pairs["ours"], pl) if kk == k for i in ids for s in tok.at[i, "src"]}
+    stages = []
+    for stage, what, df in r.trace:
+        if what == "tokens":
+            keep = ((df["side"] == "chart") & (df["line"] == k)) | \
+                   ((df["side"] == "ours") & df["src"].map(lambda s: bool(set(s) & ours_src)))
+            stages.append({"stage": stage, "kind": "tokens", **_table(df[keep])})
+        else:
+            sel = [kk == k for kk in tm.pair_lines(tm.Result(None, 0, 0, r.tokens, df, []))]
+            stages.append({"stage": stage, "kind": "pairs", **_table(df[sel])})
+    return {"kind": kind, "songs": out, "builtin_name": BUILTIN[kind][1], "printed": printed[-4000:], "checks": checks,
+            "metrics": sorted(ws.metrics), "about": m.about,
             "focus": {"song": row["song"], "line": k, "words": row["lines"][k]["words"] if k < len(row["lines"]) else "",
-                      "judgements": js, "chart_in": [[t.text, round(t.t0, 2)] for t in ct],
-                      "ours_in": [[t.text, round(t.t0, 2)] for t in ot], "timed": t0 is not None}}
+                      "stages": stages}}
 
 
-def save(plan: dict, code: str, version: str) -> dict:
-    """text_metrics.py written after it compiles (backup of the old one under results/plans/); the plan's
-    metrics (and so the metric version) updated; measured steps follow from the stored views."""
+def save(plan: dict, files: dict, version: str) -> dict:
+    """The workspace written after it loads (a copy of the old one under results/plans/); the plan's metrics
+    (and so the metric version) updated; measured steps follow from the stored views."""
     from evaluation import metrics
-    path = plan["metrics_path"]
-    old = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
-    if version and old and version != file_version(old):
-        raise ValueError("text_metrics.py changed since it was opened: reload it first")
-    tm.compile_text(code)                             # MetricsError with the line
+    root = plan["metrics_path"]
+    old = tm.sources(root)
+    if version and old and version != tm.digest(old):
+        raise ValueError("metrics/text changed since it was opened: reload it first")
+    bad = [n for n in files if not n.endswith(".py") or "/" in n or "\\" in n or n.startswith(".")]
+    if bad:
+        raise ValueError(f"only .py files in metrics/text: {bad}")
+    tm.load(root, files)                              # MetricsError with the file and line
     if old:
-        d = os.path.join(plan["evaluation"]["results"], "plans")
-        os.makedirs(d, exist_ok=True)
-        shutil.copy(path, os.path.join(d, f"text_metrics-{time.strftime('%Y%m%d-%H%M%S')}.py"))
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(code)
-    os.replace(tmp, path)
+        d = os.path.join(plan["evaluation"]["results"], "plans", f"metrics-text-{time.strftime('%Y%m%d-%H%M%S')}")
+        shutil.copytree(root, d)
+    os.makedirs(root, exist_ok=True)
+    for name, text in files.items():
+        tmp = os.path.join(root, name + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, os.path.join(root, name))
     plan.pop("metrics_error", None)
     base = {k: v for k, v in plan["metrics"].items() if k not in ("text", "headline")}
-    plan["metrics"] = metrics.resolve({**base, **tm.params_for(path)})
-    return {"version": file_version(code), "metrics_version": metrics.version(plan["metrics"])}
+    plan["metrics"] = metrics.resolve({**base, **tm.params_for(root)})
+    return {"version": tm.digest(tm.sources(root)), "metrics_version": metrics.version(plan["metrics"])}

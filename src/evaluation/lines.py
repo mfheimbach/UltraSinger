@@ -22,6 +22,7 @@ import html
 import json
 
 import numpy as np
+import pandas as pd
 
 from evaluation import usdx
 from evaluation.metrics.common import _norm_words, use_text
@@ -104,12 +105,12 @@ CAT_COLOURS = ("text", "missing", "extra", "start", "end", "pitch")      # revie
 
 
 def tm_spec(name: str, categories: list[str], about: str = "") -> dict:
-    """The page of a text metric (text_metrics.py): its own categories, coloured in turn."""
+    """The page of a text metric (metrics/text): its own categories, coloured in turn."""
     cols = {c: CAT_COLOURS[i % len(CAT_COLOURS)] for i, c in enumerate(categories)}
     return {"head": name, "terms": list(categories), "colours": cols,
             "chips": [("overview", "All", list(categories))] + [(c, c, [c]) for c in categories],
             "labels": {c: c for c in categories},
-            "explain": {"overview": f"{name} (text_metrics.py){': ' + about if about else ''}. Loss = 100 − its value; "
+            "explain": {"overview": f"{name} (metrics/text){': ' + about if about else ''}. Loss = 100 − its value; "
                                     "the categories add up to it. Chart words are boxes at their notes' pitch, ours in "
                                     "the colour of their category.", **{c: f"Judged {c} by {name}." for c in categories}},
             "tm": True}
@@ -446,55 +447,56 @@ def pitch_data(gt: usdx.Song, pv: dict) -> dict:
     return out
 
 
-def tm_data(gt: usdx.Song, kind: str, data, m) -> dict:
-    """A text metric's judgements drawn: chart words, ours in their category's colour, loss per line."""
+def tm_data(gt: usdx.Song, kind: str, data, m, root: str = "") -> dict:
+    """A text metric's judged pairs drawn: chart words, ours in their category's colour, loss per line."""
     from evaluation import textmetrics as tm
-    idx, line_of = _chart_lines(gt)
+    idx, _ = _chart_lines(gt)
     centre = _centres(gt, idx)
-    r = tm.evaluate(m, gt, kind, data)
+    r = tm.run(m, gt, kind, data, root=root)
     den = r.denom or 1.0
-    cats = sorted(c for c, (n, cost) in r.categories.items() if cost > 0)
+    p = r.pairs
+    cats = sorted({c for c, cost in zip(p["category"], p["cost"]) if cost > 0})
     cols = tm_spec("", cats)["colours"]
+    tok = r.tokens.set_index("id")
 
-    def y_of(toks, k):
-        ps = [gt.notes[i].pitch for t in toks for i in t.src if 0 <= i < len(gt.notes) and gt.notes[i].pitched]
+    def times(ids):
+        a = [tok.at[i, "t0"] for i in ids if pd.notna(tok.at[i, "t0"])]
+        b = [tok.at[i, "t1"] for i in ids if pd.notna(tok.at[i, "t1"])]
+        return (min(a) if a else None, max(b) if b else None)
+
+    def y_of(ids, k):
+        ps = [gt.notes[n].pitch for i in ids for n in tok.at[i, "src"] if 0 <= n < len(gt.notes) and gt.notes[n].pitched]
         return int(round(float(np.median(ps)) if ps else centre[k]))
+    extra_cols = [c for c in p.columns if c not in ("pair", "chart", "ours", "chart_text", "ours_text", "chart_t0", "ours_t0",
+                                                    "line", "category", "cost")]
     entries, extras, text = [], [], [[] for _ in idx]
-    last = 0
-    for j in r.judgements:
-        if j.chart:
-            last = j.chart[0].line
-        col = cols.get(j.category, "")
-        ours_txt = " ".join(t.text for t in j.ours)
-        pts = 100 * j.cost / den
-        tip = (f'{j.category}' + (f", {pts:.2f} points" if j.cost else "")
-               + (f'\nchart "{" ".join(t.text for t in j.chart)}"' if j.chart else "") + (f'\nours "{ours_txt}"' if j.ours else "")
-               + (f"\n{j.note}" if j.note else ""))
-        if not j.chart:
-            o = j.ours
-            t0 = next((t.t0 for t in o if t.t0 is not None), None)
+    for k, row in zip(tm.pair_lines(r), p.to_dict("records")):
+        cat, cost, cids, oids = row["category"], float(row["cost"]), list(row["chart"]), list(row["ours"])
+        col = cols.get(cat, "") if cost else ""
+        ctext = " ".join(tok.at[i, "text"] for i in cids)
+        otext = " ".join(tok.at[i, "text"] for i in oids)
+        tip = (f"{cat}" + (f", {100 * cost / den:.2f} points" if cost else "") + (f'\nchart "{ctext}"' if cids else "")
+               + (f'\nours "{otext}"' if oids else "")
+               + "".join(f"\n{c}: {row[c]}" for c in extra_cols if row.get(c) is not None and row.get(c) == row.get(c)))
+        loss = {cat: cost / den} if cost else {}
+        if not cids:
+            t0, t1 = times(oids)
             if t0 is None:
-                prev = entries[-1]["c"][1] if entries else gt.notes[idx[last][0]].start
-                t0 = prev + 0.3 * sum(1 for x in extras if x["k"] == last)
-            t1 = next((t.t1 for t in reversed(o) if t.t1 is not None), None) or t0 + 0.3
-            extras.append({"o": [_r(t0), _r(t1), int(round(centre[last])), ours_txt], "k": last, "dom": col,
-                           "loss": {j.category: j.cost / den} if j.cost else {}, "tip": tip})
-            text[last].append([j.category, None, ours_txt, col])
+                t0 = (entries[-1]["c"][1] if entries else gt.notes[idx[k][0]].start) + 0.3 * sum(1 for x in extras if x["k"] == k)
+            extras.append({"o": [_r(t0), _r(t1 if t1 is not None else t0 + 0.3), int(round(centre[k])), otext], "k": k,
+                           "dom": col, "loss": loss, "tip": tip})
+            text[k].append([cat, None, otext, col])
             continue
-        c0 = min(t.t0 for t in j.chart if t.t0 is not None)
-        c1 = max(t.t1 for t in j.chart if t.t1 is not None)
-        cy = y_of(j.chart, last)
-        e = {"c": [_r(c0), _r(c1), cy, " ".join(t.text for t in j.chart)], "o": None, "k": last,
-             "loss": {j.category: j.cost / den} if j.cost else {}, "tip": tip}
-        if j.ours:
-            o0 = next((t.t0 for t in j.ours if t.t0 is not None), None)
-            o1 = next((t.t1 for t in reversed(j.ours) if t.t1 is not None), None)
+        c0, c1 = times(cids)
+        cy = y_of(cids, k)
+        e = {"c": [_r(c0), _r(c1), cy, ctext], "o": None, "k": k, "loss": loss, "tip": tip}
+        if oids:
+            o0, o1 = times(oids)
             o0, o1 = (o0, o1 if o1 is not None else o0 + 0.3) if o0 is not None else (c0, c1)
-            e.update(o=[_r(o0), _r(o1), cy, ours_txt], dom=col if j.cost else "",
-                     cost={"start": 0, "end": 0, "pitch": 0, "text": 1 if j.cost else 0})
+            e.update(o=[_r(o0), _r(o1), cy, otext], dom=col, cost={"start": 0, "end": 0, "pitch": 0, "text": 1 if cost else 0})
         entries.append(e)
-        text[last].append([j.category, " ".join(t.text for t in j.chart), ours_txt or None, col if j.cost else ""])
-    counts = [[c, n, c if c in cols else None] for c, (n, cost) in sorted(r.categories.items())]
+        text[k].append([cat, ctext, otext or None, col])
+    counts = [[c, int(n), c if c in cols else None] for c, n in sorted(p["category"].value_counts().items())]
     d = _finish(gt, idx, entries, extras, cats, r.score, {"counts": counts, "categories": cats})
     if kind == "lyrics":
         d["text"] = text
@@ -502,14 +504,14 @@ def tm_data(gt: usdx.Song, kind: str, data, m) -> dict:
 
 
 def text_headline(params: dict | None, artifact: str):
-    """The text metric text_metrics.py makes the headline of this checkpoint, if any: (name, Metric)."""
+    """The text metric metrics/text makes the headline of this checkpoint, if any: (name, Metric, root)."""
     from evaluation import textmetrics as tm
     name = ((params or {}).get("headline") or {}).get(artifact)
     text = (params or {}).get("text") or {}
-    if not name or not text.get("file"):
+    if not name or not text.get("dir"):
         return None
-    found, _, _ = tm.load_file(text["file"])
-    return (name, found[name]) if name in found else None
+    ws = tm.load(text["dir"])
+    return (name, ws.metrics[name], ws.root) if name in ws.metrics else None
 
 
 def song_data(artifact: str, gt: usdx.Song, data, params: dict | None = None, chart: str | None = None) -> dict:
@@ -518,7 +520,7 @@ def song_data(artifact: str, gt: usdx.Song, data, params: dict | None = None, ch
     kind = kind_of(artifact)
     th = text_headline(params, kind) if kind in ("words", "lyrics", "syllables") else None
     if th:
-        d = tm_data(gt, kind, data, th[1])
+        d = tm_data(gt, kind, data, th[1], th[2])
         d["kind"] = kind
         return d
     if kind == "file.txt":
@@ -713,7 +715,7 @@ def build(plan: dict, overrides: list[str], position: int, step: str) -> str:
                                    chart if prev["artifact"] == "file.txt" else None)
             if th:                                    # categories of every song so far, one spec for the page
                 cats = sorted(set((spec or {}).get("terms", [])) | set(d.get("categories", [])))
-                spec = tm_spec(th[0], cats, th[1].doc.split(". ")[0].rstrip("."))
+                spec = tm_spec(th[0], cats, th[1].about)
             sections.append((song, d, before))
         except Exception as ex:  # noqa: BLE001  (one song never stops the page)
             skipped.append(f"{song} ({ex})")

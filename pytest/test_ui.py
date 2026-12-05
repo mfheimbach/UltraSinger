@@ -274,20 +274,25 @@ def test_songs_labels_pool_and_picked_runs(ui, tmp_path, monkeypatch):
 
 
 def test_the_metric_lab_endpoints(ui, tmp_path):
+    import shutil
+
     from evaluation import textmetrics as tm
     base, bench = ui
-    bench.plan["metrics_path"] = str(tmp_path / "text_metrics.py")
+    shutil.copytree(tm.WORKSPACE, tmp_path / "text")
+    bench.plan["metrics_path"] = str(tmp_path / "text")
     code, page = _get(base + "/api/lab")
     d = json.loads(page)
-    assert code == 200 and d["text"] == tm.TEMPLATE and not d["exists"] and d["metrics"] == ["words_by_time", "words_wer"]
-    assert any(h["name"] == "pair_by_time" and "within" in h["sig"] for h in d["helpers"])
-    code, r = _post(base + "/api/lab/preview", {"text": tm.TEMPLATE, "metric": "words_wer", "overrides": [], "pos": 0, "step": "x"})
+    assert code == 200 and d["order"][:3] == ["parse.py", "pair.py", "grade.py"] and "words_text" in d["metrics"]
+    assert d["error"] is None and all(c["ok"] for c in d["checks"])
+    code, r = _post(base + "/api/lab/preview", {"files": d["files"], "metric": "words_text", "overrides": [], "pos": 0, "step": "x"})
     assert code == 200 and "Measure it first" in r["error"]
-    code, r = _post(base + "/api/lab/preview", {"text": "def x(:\n", "metric": "words_wer", "overrides": [], "pos": 0, "step": "x"})
-    assert r["line"] == 1 and "SyntaxError" in r["error"]
-    assert _post(base + "/api/lab/preview", {"text": "x", "metric": "m", "overrides": [], "pos": "x", "step": "x"})[0] == 400
-    code, r = _post(base + "/api/lab/save", {"text": "def x(:\n", "version": d["version"]})
-    assert code == 400 and "line 1" in r["error"]
-    code, r = _post(base + "/api/lab/save", {"text": tm.TEMPLATE, "version": d["version"]})
-    assert code == 200 and (tmp_path / "text_metrics.py").read_text(encoding="utf-8") == tm.TEMPLATE
-    assert "text" in bench.plan["metrics"] and bench.plan["metrics"]["text"]["names"] == ["words_by_time", "words_wer"]
+    bad = dict(d["files"], **{"pair.py": "def x(:\n"})
+    code, r = _post(base + "/api/lab/preview", {"files": bad, "metric": "words_text", "overrides": [], "pos": 0, "step": "x"})
+    assert r["file"] == "pair.py" and r["line"] == 1 and "SyntaxError" in r["error"]
+    assert _post(base + "/api/lab/preview", {"files": {}, "metric": "m", "overrides": [], "pos": "x", "step": "x"})[0] == 400
+    code, r = _post(base + "/api/lab/save", {"files": bad, "version": d["version"]})
+    assert code == 400 and "pair.py:1" in r["error"]
+    edited = dict(d["files"], **{"grade.py": d["files"]["grade.py"] + "\n"})
+    code, r = _post(base + "/api/lab/save", {"files": edited, "version": d["version"]})
+    assert code == 200 and (tmp_path / "text" / "grade.py").read_text(encoding="utf-8") == edited["grade.py"]
+    assert bench.plan["metrics"]["text"]["names"] == sorted(d["metrics"])

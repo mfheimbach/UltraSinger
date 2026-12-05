@@ -1,0 +1,104 @@
+"""Pair steps: tokens table in, pairs table out (pair, chart, ours: lists of token ids), with the texts,
+times and chart line of both sides added by describe() so the grade steps and the workbench can read them."""
+import pandas as pd
+from rapidfuzz.distance import Levenshtein
+
+
+def similarity(a, b):
+    """Edit similarity 0..1 of two texts (1 - normalised Levenshtein distance)."""
+    return Levenshtein.normalized_similarity(a, b)
+
+
+def describe(pairs, t):
+    """Adds chart_text, ours_text (several tokens joined by spaces), chart_t0, ours_t0, line."""
+    tok = t.set_index("id")
+    def text(ids):
+        return " ".join(tok.at[i, "text"] for i in ids)
+    def t0(ids):
+        v = [tok.at[i, "t0"] for i in ids if pd.notna(tok.at[i, "t0"])]
+        return min(v) if v else None
+    lines, last = [], 0
+    for ids in pairs["chart"]:
+        if len(ids):
+            last = int(tok.at[ids[0], "line"])
+        lines.append(last)
+    return pairs.assign(chart_text=pairs["chart"].map(text), ours_text=pairs["ours"].map(text),
+                        chart_t0=pairs["chart"].map(t0), ours_t0=pairs["ours"].map(t0), line=lines)
+
+
+def in_order(t, cost=None, missing=1.0, extra=1.0, join=None):
+    """Pairs by text alone, in order, ignoring all times (the alignment with the least total cost, as the
+    word error rate does). cost(chart_text, ours_text) -> the cost of pairing two words (default: 0 if
+    equal, else 1 - similarity); missing / extra: the cost of leaving one out; join(chart_text, ours_text)
+    -> the cost of pairing two tokens with one, joined without a space (default: off)."""
+    c = t[t["side"] == "chart"].reset_index(drop=True)
+    o = t[t["side"] == "ours"].reset_index(drop=True)
+    ct, ot = list(c["text"]), list(o["text"])
+    sub = cost or (lambda a, b: 0.0 if a == b else 1.0 - similarity(a, b))
+    n, m = len(ct), len(ot)
+    INF = float("inf")
+    D = [[INF] * (m + 1) for _ in range(n + 1)]
+    B = [[0] * (m + 1) for _ in range(n + 1)]
+    D[0][0] = 0.0
+    for i in range(1, n + 1):
+        D[i][0], B[i][0] = D[i - 1][0] + missing, 2
+    for j in range(1, m + 1):
+        D[0][j], B[0][j] = D[0][j - 1] + extra, 3
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            best, how = D[i - 1][j - 1] + sub(ct[i - 1], ot[j - 1]), 1
+            if D[i - 1][j] + missing < best:
+                best, how = D[i - 1][j] + missing, 2
+            if D[i][j - 1] + extra < best:
+                best, how = D[i][j - 1] + extra, 3
+            if join is not None and j >= 2:
+                v = join(ct[i - 1], ot[j - 2] + ot[j - 1])
+                if v is not None and D[i - 1][j - 2] + v < best:
+                    best, how = D[i - 1][j - 2] + v, 4
+            if join is not None and i >= 2:
+                v = join(ct[i - 2] + ct[i - 1], ot[j - 1])
+                if v is not None and D[i - 2][j - 1] + v < best:
+                    best, how = D[i - 2][j - 1] + v, 5
+            D[i][j], B[i][j] = best, how
+    rows, i, j = [], n, m
+    while i or j:
+        how = B[i][j]
+        if how == 1:
+            rows.append(([i - 1], [j - 1])); i, j = i - 1, j - 1
+        elif how == 2:
+            rows.append(([i - 1], [])); i -= 1
+        elif how == 3:
+            rows.append(([], [j - 1])); j -= 1
+        elif how == 4:
+            rows.append(([i - 1], [j - 2, j - 1])); i, j = i - 1, j - 2
+        else:
+            rows.append(([i - 2, i - 1], [j - 1])); i, j = i - 2, j - 1
+    rows.reverse()
+    pairs = pd.DataFrame({"pair": range(len(rows)),
+                          "chart": [[int(c.at[k, "id"]) for k in a] for a, _ in rows],
+                          "ours": [[int(o.at[k, "id"]) for k in b] for _, b in rows]})
+    return describe(pairs, t)
+
+
+def by_time(t, within=0.5):
+    """Pairs by when they are sung: one-to-one, starts at most `within` seconds apart (as many pairs as
+    possible, then the closest). Unpaired tokens come as pairs with one side empty, in time order."""
+    import numpy as np
+    from scipy.optimize import linear_sum_assignment
+    c = t[t["side"] == "chart"].reset_index(drop=True)
+    o = t[t["side"] == "ours"].reset_index(drop=True)
+    if o["t0"].isna().any():
+        raise ValueError("by_time needs times on our side (found lyrics have none): use in_order")
+    pairs = []
+    if len(c) and len(o):
+        d = np.abs(c["t0"].to_numpy(float)[:, None] - o["t0"].to_numpy(float)[None, :])
+        ok = d <= within
+        rows, cols = linear_sum_assignment(np.where(ok, d - 2 * (within + 1), 0.0))
+        pairs = [(i, j) for i, j in zip(rows, cols) if ok[i, j]]
+    pc, po = {i for i, _ in pairs}, {j for _, j in pairs}
+    items = [([i], [j], c.at[i, "t0"]) for i, j in pairs] + [([i], [], c.at[i, "t0"]) for i in range(len(c)) if i not in pc] \
+        + [([], [j], o.at[j, "t0"]) for j in range(len(o)) if j not in po]
+    items.sort(key=lambda x: x[2])
+    p = pd.DataFrame({"pair": range(len(items)), "chart": [[int(c.at[i, "id"]) for i in a] for a, _, _ in items],
+                      "ours": [[int(o.at[j, "id"]) for j in b] for _, b, _ in items]})
+    return describe(p, t)

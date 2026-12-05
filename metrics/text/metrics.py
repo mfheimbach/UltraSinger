@@ -1,0 +1,35 @@
+"""Which steps make a metric. A Metric lists parse steps (in order), one pair step and grade steps;
+functools.partial sets a step's parameters."""
+from functools import partial
+
+from evaluation.textmetrics import Metric
+
+from . import grade, pair, parse
+
+
+def _wer_grade(pairs, t):
+    """Every difference costs 1 (the built-in word accuracy)."""
+    p = grade.text(pairs, t, spelling_at=1.01)
+    return p.assign(cost=[0.0 if c == "right" else 1.0 for c in p["category"]])
+
+
+METRICS = {
+    "words_wer": Metric(
+        about="the built-in word accuracy, for comparison: words in order, every difference costs 1",
+        parse=[partial(parse.words, tilde="split"), parse.clean],
+        pair=partial(pair.in_order, cost=lambda a, b: 0.0 if a == b else 1.0),
+        grade=[_wer_grade]),
+    "words_text": Metric(
+        about="text alone, times ignored: a spelling variant costs by how different it is",
+        parse=[parse.words, parse.clean],
+        pair=pair.in_order,
+        grade=[grade.text, grade.shift]),
+    "words_timing": Metric(
+        about="how far the words whose text matched are off in time (text errors left out)",
+        checkpoints=("words", "syllables"),
+        parse=[parse.words, parse.clean],
+        pair=pair.in_order,
+        grade=[grade.text, grade.shift, grade.timing]),
+}
+
+HEADLINE = {}   # e.g. {"words": "words_text"}: a checkpoint's main value (else the built-in)

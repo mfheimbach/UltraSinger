@@ -22,9 +22,9 @@ The pipeline view is Pipeline.layout() of the configuration with a list of overr
     POST /api/songs/label    {names, label, note?}: labels by hand
     POST /api/songs/unburn   {}: unburn every song (the objective changed)
     POST /api/songs/pool     {path}: point the catalog at another song folder
-    GET  /api/lab            text_metrics.py, its metrics, the helpers it can use
-    POST /api/lab/preview    {text, metric, overrides, pos, step, song?, line?}: a text metric on the stored step
-    POST /api/lab/save       {text, version}: text_metrics.py written (compiled first, backup)
+    GET  /api/lab            metrics/text: its files, metrics, checks
+    POST /api/lab/preview    {files, metric, overrides, pos, step, song?, line?}: a text metric on the stored step
+    POST /api/lab/save       {files, version}: metrics/text written (loaded first, a copy of the old one kept)
     GET  /api/lines          ?o=<overrides json>&pos=<position>&step=<step>: the lines page of a measured step
     GET  /api/notes          every module's notes {stage: markdown} (docs/modules/<stage>.md)
     POST /api/notes          {stage, text}: write a module's notes (empty text: remove them)
@@ -286,40 +286,33 @@ class Workbench:
             self._train = None
         return {"pool": folder}
 
-    # --- the metric lab (evaluation.lab): text_metrics.py next to live results
+    # --- the metric lab (evaluation.lab): metrics/text next to live results
     def lab(self) -> dict:
-        import os
-
-        from evaluation import lab, textmetrics as tm
-        path = self.plan["metrics_path"]
-        text = open(path, encoding="utf-8").read() if os.path.exists(path) else tm.TEMPLATE
-        err = None
-        try:
-            found, head = tm.compile_text(text)
-            names = sorted(found)
-        except tm.MetricsError as e:
-            names, head, err = [], {}, {"error": str(e), "line": e.line}
-        return {"text": text, "version": lab.file_version(text), "path": path, "exists": os.path.exists(path),
-                "helpers": lab.helpers(), "metrics": names, "headline": head, "error": err}
+        from evaluation import lab
+        return lab.state(self.plan["metrics_path"])
 
     def lab_preview(self, body: dict) -> dict:
         from evaluation import lab
-        ov = body.get("overrides") or []
-        if not isinstance(ov, list) or not isinstance(body.get("text"), str) or not body.get("metric") or not body.get("step"):
-            raise BadRequest("text, metric, overrides, pos, step")
+        ov, files = body.get("overrides") or [], body.get("files")
+        if not isinstance(ov, list) or not isinstance(files, dict) or not body.get("metric") or not body.get("step"):
+            raise BadRequest("files, metric, overrides, pos, step")
         try:
             pos = int(body.get("pos"))
             line = None if body.get("line") is None else int(body["line"])
         except (TypeError, ValueError):
             raise BadRequest("pos, line: numbers") from None
-        return lab.preview(self.plan, body["text"], str(body["metric"]), ov, pos, str(body["step"]), body.get("song"), line)
+        return lab.preview(self.plan, {str(k): str(v) for k, v in files.items()}, str(body["metric"]), ov, pos,
+                           str(body["step"]), body.get("song"), line)
 
     def lab_save(self, body: dict) -> dict:
         from evaluation import lab, textmetrics as tm
+        files = body.get("files")
+        if not isinstance(files, dict):
+            raise BadRequest("files: {name: text}")
         try:
-            return lab.save(self.plan, str(body.get("text") or ""), str(body.get("version") or ""))
+            return lab.save(self.plan, {str(k): str(v) for k, v in files.items()}, str(body.get("version") or ""))
         except tm.MetricsError as e:
-            raise BadRequest(f"line {e.line}: {e}" if e.line else str(e)) from None
+            raise BadRequest(f"{e.where()}: {e}" if e.file else str(e)) from None
         except ValueError as e:
             raise BadRequest(str(e)) from None
 

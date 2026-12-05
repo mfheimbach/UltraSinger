@@ -48,7 +48,7 @@ def version(params: dict | None = None) -> str:
     with open(os.path.join(os.path.dirname(HERE), "usdx.py"), "rb") as f:
         h.update(f.read())
     h.update(json.dumps(resolve(params), sort_keys=True, default=str).encode())
-    if (params or {}).get("text"):                   # text metrics: their helpers' code (the file's hash is in params)
+    if (params or {}).get("text"):                   # text metrics: the runner's code (the workspace's hash is in params)
         from evaluation import textmetrics
         with open(textmetrics.__file__, "rb") as f:
             h.update(f.read())
