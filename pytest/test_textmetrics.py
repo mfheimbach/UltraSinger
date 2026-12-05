@@ -25,11 +25,10 @@ def ws():
 
 
 def plain(m, **kw):
-    """The metric without the vocable steps (the fixture's lyrics are all la-la-la; their grade costs are
-    not the pairing's, so ties can tip)."""
+    """The metric without the repeat steps (the fixture's lyrics are all la-la-la)."""
     from dataclasses import replace
-    return replace(m, parse=[f for f in m.parse if getattr(f, "__name__", "") != "vocables"],
-                   grade=[f for f in m.grade if getattr(f, "__name__", "") != "vocables"], **kw)
+    return replace(m, parse=[f for f in m.parse if getattr(f, "__name__", "") != "repeats"],
+                   grade=[f for f in m.grade if getattr(f, "__name__", "") != "repeats"], **kw)
 
 
 def _words(gt, rng, timed=False, shift=0.0):
@@ -208,11 +207,14 @@ def test_the_lab_tries_unsaved_files_on_a_stored_step_and_saves_them(tmp_path, m
     assert {"words_wer", "words_text", "words_timing", "word_acc"} <= vals and restep.refresh(plan, []) == 0
 
 
-def test_vocable_runs_merge_and_cost_their_own(gt, ws):
-    w = [NS(word=x["w"], start=None, end=None) for x in lines._chart_words(gt)]
-    r = tm.run(ws.metrics["words_text"], gt, "words", lines.view("words", w[::2]), trace=True, root=ws.root)
-    t = r.tokens
-    assert t["vocable"].mean() > 0.9 and (t["repeat"] > 1).any()        # la la la: vocables, runs merged
-    assert set(r.pairs["category"]) <= {"right", "vocable", "vocable missing", "vocable extra"}
-    off = tm.run(plain(ws.metrics["words_text"]), gt, "words", lines.view("words", w[::2]), root=ws.root)
-    assert r.score > off.score                                          # half the la's gone costs less
+def test_runs_merge_by_repetition_alone(gt, ws):
+    chart = [x["w"] for x in lines._chart_words(gt)]
+    w = [NS(word=x, start=None, end=None) for x in chart]
+    w2 = [NS(word=x.word, start=None, end=None) for x in w for _ in range(2)]       # every word twice
+    r = tm.run(ws.metrics["words_text"], gt, "words", lines.view("words", w2), trace=True, root=ws.root)
+    ours = r.tokens[r.tokens["side"] == "ours"]
+    assert (ours["repeat"] >= 2).all()                                   # found by repetition, no word list
+    # ours has no lines: a run can span a chart line break ("la / la la"), leaving a chart "la" unpaired
+    assert set(r.pairs["category"]) <= {"right", "repeats", "spelling", "missing"} and r.score > 0.95, r.score
+    off = tm.run(plain(ws.metrics["words_text"]), gt, "words", lines.view("words", w2), root=ws.root)
+    assert off.score < 0.9

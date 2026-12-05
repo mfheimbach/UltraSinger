@@ -296,3 +296,22 @@ def test_the_metric_lab_endpoints(ui, tmp_path):
     code, r = _post(base + "/api/lab/save", {"files": edited, "version": d["version"]})
     assert code == 200 and (tmp_path / "text" / "grade.py").read_text(encoding="utf-8") == edited["grade.py"]
     assert bench.plan["metrics"]["text"]["names"] == sorted(d["metrics"])
+
+
+def test_stored_steps_are_scored_again_in_the_background(ui, monkeypatch):
+    import time
+
+    from evaluation import restep, steps_report
+    base, bench = ui
+    todo, done = [("A - Song", "g", "k", ""), ("B - Song", "g", "k", "")], []
+    monkeypatch.setattr(restep, "pending", lambda plan, ov: [x for x in todo if x not in done])
+    monkeypatch.setattr(restep, "score", lambda plan, item: (time.sleep(0.3), done.append(item)))
+    monkeypatch.setattr(steps_report, "summary", lambda plan, ov: {"songs": [s for s, *_ in done]})
+    code, r = _post(base + "/api/steps", {"overrides": []})
+    assert code == 200 and r["rescoring"] == {"done": 0, "total": 2}           # answered at once, not after
+    for _ in range(50):
+        time.sleep(0.1)
+        code, r = _post(base + "/api/steps", {"overrides": []})
+        if "rescoring" not in r:
+            break
+    assert r["songs"] == ["A - Song", "B - Song"] and "rescoring" not in r

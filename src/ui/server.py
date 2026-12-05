@@ -23,7 +23,7 @@ The pipeline view is Pipeline.layout() of the configuration with a list of overr
     POST /api/songs/unburn   {}: unburn every song (the objective changed)
     POST /api/songs/pool     {path}: point the catalog at another song folder
     GET  /api/lab            metrics/text: its files, metrics, checks
-    POST /api/lab/preview    {files, metric, overrides, pos, step, song?, line?}: a text metric on the stored step
+    POST /api/lab/preview    {files, metric, overrides, pos, step, song?, line?, only?}: a text metric on the stored step
     POST /api/lab/save       {files, version}: metrics/text written (loaded first, a copy of the old one kept)
     GET  /api/lines          ?o=<overrides json>&pos=<position>&step=<step>: the lines page of a measured step
     GET  /api/notes          every module's notes {stage: markdown} (docs/modules/<stage>.md)
@@ -63,6 +63,8 @@ class Workbench:
         self.results = os.path.abspath(plan["evaluation"]["results"])
         self._train: list[str] | None = None
         self._lock = threading.Lock()
+        self._rescoring: dict = {}          # configuration -> {"done", "total"} while its steps are scored again
+        self._rescore_lock = threading.Lock()
 
     # --- reading
     def inside(self, rel: str) -> str:
@@ -243,12 +245,41 @@ class Workbench:
         from evaluation.steps_report import summary
         if not isinstance(overrides, list) or not all(isinstance(o, str) for o in overrides):
             raise BadRequest("overrides: a list of strings")
-        try:                                           # the metrics changed: score the stored views again (no run)
-            restep.refresh(self.plan, overrides)
-        except (OSError, ValueError) as e:
-            import logging
-            logging.getLogger("ultrasinger.ui").warning(f"scoring the stored steps again failed: {e}")
-        return summary(self.plan, overrides)
+        # the metrics changed: score the stored views again (no run), song by song in the background; the
+        # page shows what is done and asks again ("rescoring": done of total)
+        key = json.dumps(sorted(overrides))
+        with self._rescore_lock:
+            st = self._rescoring.get(key)
+            if st is None:
+                try:
+                    todo = restep.pending(self.plan, overrides)
+                except (OSError, ValueError) as e:
+                    import logging
+                    logging.getLogger("ultrasinger.ui").warning(f"scoring the stored steps again failed: {e}")
+                    todo = []
+                if todo:
+                    st = self._rescoring[key] = {"done": 0, "total": len(todo)}
+                    threading.Thread(target=self._rescore, args=(key, todo, st), daemon=True).start()
+            st = dict(st) if st else None
+        out = summary(self.plan, overrides)
+        if st:
+            out["rescoring"] = st
+        return out
+
+    def _rescore(self, key: str, todo: list, st: dict) -> None:
+        import logging
+
+        from evaluation import restep
+        try:
+            for item in todo:
+                try:
+                    restep.score(self.plan, item)
+                except Exception as e:  # noqa: BLE001  (one song never stops the others)
+                    logging.getLogger("ultrasinger.ui").warning(f"scoring {item[0]} again failed: {e!r}")
+                st["done"] += 1
+        finally:
+            with self._rescore_lock:
+                self._rescoring.pop(key, None)
 
     # --- songs: labels and the pool (evaluation.labels)
     def songs(self) -> dict:
@@ -301,8 +332,11 @@ class Workbench:
             line = None if body.get("line") is None else int(body["line"])
         except (TypeError, ValueError):
             raise BadRequest("pos, line: numbers") from None
+        only = body.get("only")
+        if only is not None and not (isinstance(only, list) and all(isinstance(x, str) for x in only)):
+            raise BadRequest("only: a list of song names")
         return lab.preview(self.plan, {str(k): str(v) for k, v in files.items()}, str(body["metric"]), ov, pos,
-                           str(body["step"]), body.get("song"), line)
+                           str(body["step"]), body.get("song"), line, only)
 
     def lab_save(self, body: dict) -> dict:
         from evaluation import lab, textmetrics as tm
@@ -459,12 +493,15 @@ def handler(bench: Workbench):
             pass
 
         def _send(self, code: int, body: bytes, ctype: str) -> None:
-            self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                    # the page moved on before the answer was ready: nobody to tell
 
         def _json(self, obj, code: int = 200) -> None:
             self._send(code, json.dumps(obj, default=str).encode(), "application/json")

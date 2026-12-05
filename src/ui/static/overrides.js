@@ -37,12 +37,17 @@ export async function loadLayout(fallback = null) {
   render();
   loadSteps();
 }
+let again = null;
 export async function loadSteps() {                          // this configuration's measured steps (us exp --steps)
   const want = JSON.stringify(ui.overrides);
+  clearTimeout(again);
   try {
     const r = await post("/api/steps", {overrides: ui.overrides});
     await loadRefSteps();
-    if (JSON.stringify(ui.overrides) === want) { ui.steps = r; render(); }
+    if (JSON.stringify(ui.overrides) !== want) return;
+    ui.steps = r; render();
+    // the server scores stored steps again in the background after a metric change: ask until done
+    if (r.rescoring || (ui.refSteps && ui.refSteps.rescoring)) again = setTimeout(loadSteps, 1500);
   } catch (e) { ui.steps = null; }
 }
 export const sameSet = (a, b) => a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");

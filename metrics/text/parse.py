@@ -90,42 +90,34 @@ def phonemes(t, language=None):
     return t.assign(ipa=[sounds.ipa(w, lang) or None for w in t["text"]])
 
 
-# vocables: sung sounds rather than words, matched after clean() and with letter runs collapsed
-# ("ooooh" -> "oh", "whoaaa" -> "whoa"); a word may chain them ("ohoh", "nanana"). VOCABLE always counts;
-# REPEATED only next to another REPEATED (so "la" the article stays a word, "na na la" does not). Edit
-# both to your songs.
-VOCABLE = r"o+h*|a+h+|u+h+|e+h+|h*m{2,}|h+m+|w+h*o+a*h*|y+e+a+h*|y+e+h+|h+e+y+|e+y+|a+y+|h+a+|o+u+h*"
-REPEATED = r"l+a+|n+a+|d+a+|d+o+|b+a+|s+h+a+|w+o+|y+a+|h+e+"
-
-
-def vocables(t, vocable=VOCABLE, repeated=REPEATED, runs="merge", gap=1.0):
-    """Marks vocables (oh, ooh, whoa, yeah, la la, ...): adds vocable (True / False) and repeat (how many in a
-    row), and writes each with its letter runs collapsed (ooooh -> oh), so spelling variants meet.
-    runs: merge (a run of the same vocable in a row on one side and line becomes one token: repeat = its
-    length, times and sources joined; "oh oh oh oh" and "oh oh" then pair as one; a pause longer than gap
-    seconds ends a run) | keep (one token each)."""
-    def squeeze(s):
-        return re.sub(r"(.)\1+", r"\1", s)
-    alone, twice, rep = (re.compile(f"(?:{vocable})+"), re.compile(f"(?:{vocable}|{repeated})+"),
-                         re.compile(f"(?:{repeated})+"))
+def repeats(t, min_run=2, gap=1.0, squeeze=True):
+    """Runs of the same word in a row ("oh oh oh", "la la la", "no no no") become one token, found by
+    repetition alone (no word list): adds repeat (how many in a row; 1 for everything else). A run: at least
+    min_run of the same text one after another on one side, within one chart line, no pause longer than gap
+    seconds. squeeze: compare with letter runs collapsed ("ooh" = "oh"; the run is then written that way)."""
+    def norm(s):
+        return re.sub(r"(.)\1+", r"\1", s) if squeeze else s
     rows = t.to_dict("records")
-    sq = [squeeze(r["text"]) for r in rows]
-    is_v = [bool(alone.fullmatch(s)) for s in sq]
-    for k, s in enumerate(sq):                    # REPEATED: only next to another vocable on the same side
-        if not is_v[k] and twice.fullmatch(s):
-            near = [k2 for k2 in (k - 1, k + 1) if 0 <= k2 < len(rows) and rows[k2]["side"] == rows[k]["side"]]
-            is_v[k] = any(rep.fullmatch(sq[k2]) for k2 in near)
-    out = []
-    for r, s, v in zip(rows, sq, is_v):
-        last = out[-1] if out else None
-        if (runs == "merge" and v and last is not None and last["vocable"] and last["text"] == s
-                and last["side"] == r["side"] and last["line"] == r["line"]
-                and not (pd.notna(last["t1"]) and pd.notna(r["t0"]) and r["t0"] - last["t1"] > gap)):
-            last["repeat"] += 1
-            last["t1"] = r["t1"] if r["t1"] is not None else last["t1"]
-            last["src"] = list(last["src"]) + list(r["src"])
-            continue
-        out.append({**r, "text": s if v else r["text"], "vocable": v, "repeat": 1})
-    w = pd.DataFrame(out, columns=list(t.columns) + [c for c in ("vocable", "repeat") if c not in t.columns])
+    keys = [norm(r["text"]) for r in rows]
+
+    def same_run(a, b):
+        ra, rb = rows[a], rows[b]
+        return (keys[a] == keys[b] and ra["side"] == rb["side"] and ra["line"] == rb["line"]
+                and not (pd.notna(ra["t1"]) and pd.notna(rb["t0"]) and rb["t0"] - ra["t1"] > gap))
+    out, k = [], 0
+    while k < len(rows):
+        e = k
+        while e + 1 < len(rows) and same_run(e, e + 1):
+            e += 1
+        n = e - k + 1
+        if n >= min_run:
+            r = dict(rows[k], text=keys[k], repeat=n, t1=rows[e]["t1"] if pd.notna(rows[e]["t1"]) else rows[k]["t1"],
+                     src=[i for x in rows[k:e + 1] for i in x["src"]])
+        else:
+            r = dict(rows[k], repeat=1)
+            e = k
+        out.append(r)
+        k = e + 1
+    w = pd.DataFrame(out, columns=list(t.columns) + ([] if "repeat" in t.columns else ["repeat"]))
     w["id"] = range(len(w))
     return w

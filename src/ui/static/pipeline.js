@@ -35,7 +35,8 @@ export const fits = g => g.status === "ok" || g.status === "unused";
 export function renderChain() {
   const L = ui.layout, mv = mover();
   $("#alerts").innerHTML = (L.problems.length ? `<div class="alert bad"><b>Does not run.</b><ul>${L.problems.map(p => `<li>${esc(p)}</li>`).join("")}</ul></div>` : "")
-    + (L.notes.length ? `<div class="alert warn"><b>No effect.</b><ul>${L.notes.map(p => `<li>${esc(p)}</li>`).join("")}</ul></div>` : "");
+    + (L.notes.length ? `<div class="alert warn"><b>No effect.</b><ul>${L.notes.map(p => `<li>${esc(p)}</li>`).join("")}</ul></div>` : "")
+    + (ui.steps && ui.steps.rescoring ? `<div class="alert"><b>Scoring the measured steps again</b> for the changed metrics, from what they wrote (no run): ${ui.steps.rescoring.done} of ${ui.steps.rescoring.total} songs done. The values fill in as songs finish.</div>` : "");
   // the range: steps next to a place where the mover fits are tinted, the rest steps back
   const near = {};
   const groupOf = id => (L.steps.find(s => s.id === id) || {}).group;

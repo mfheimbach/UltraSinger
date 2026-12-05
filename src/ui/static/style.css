@@ -506,3 +506,5 @@ body.split:not([data-place="bench"]) .step .flow { display: none; }
 body.split:not([data-place="bench"]) .step .name { font-size: 12.5px; }
 body.split:not([data-place="bench"]) .chain-wrap { --rail-x: 13px; }
 .lab-songs td:first-child { min-width: 150px; }
+.switches { display: inline-flex; gap: 10px; flex-wrap: wrap; }
+.lab-songs tr.waiting td { color: var(--muted); }

@@ -96,9 +96,47 @@ def pool_path(path: str, pool: str) -> str:
     return pool if os.path.isabs(pool) else os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(path))), pool))
 
 
+_SCANS: dict = {}       # catalog path -> (signature, Catalog): the pool is scanned again only when it changes
+_WARNED: dict = {}
+
+
+def _signature(path: str) -> tuple:
+    """The catalog file and the pool's folders two levels down, with their modification times: adding,
+    removing or renaming a song changes its folder's time."""
+    import yaml
+    st = os.stat(path)
+    with open(path, encoding="utf-8") as f:
+        pool = pool_path(path, (yaml.safe_load(f) or {}).get("pool", ""))
+    out = [(path, st.st_mtime_ns)]
+    try:
+        with os.scandir(pool) as top:
+            for e in top:
+                if e.is_dir():
+                    out.append((e.path, e.stat().st_mtime_ns))
+                    with os.scandir(e.path) as sub:
+                        out += [(x.path, x.stat().st_mtime_ns) for x in sub if x.is_dir()]
+        out.append((pool, os.stat(pool).st_mtime_ns))
+    except OSError:
+        out.append((pool, None))
+    return tuple(sorted(out))
+
+
 def catalog(path: str) -> Catalog:
     """The song pool (one folder per edition) with the catalog's exclusions, hard songs, burned songs
-    (these seed the labels of songs seen for the first time; evaluation.labels keeps them)."""
+    (these seed the labels of songs seen for the first time; evaluation.labels keeps them). Kept until the
+    catalog or a pool folder changes."""
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"no song catalog at {path}: copy data/catalog.example.yaml there and fill it in")
+    key = os.path.abspath(path)
+    sig = _signature(path)
+    if key in _SCANS and _SCANS[key][0] == sig:
+        return _SCANS[key][1]
+    cat = _scan(path)
+    _SCANS[key] = (sig, cat)
+    return cat
+
+
+def _scan(path: str) -> Catalog:
     import yaml
     if not os.path.exists(path):
         raise FileNotFoundError(f"no song catalog at {path}: copy data/catalog.example.yaml there and fill it in")
@@ -109,7 +147,8 @@ def catalog(path: str) -> Catalog:
         raise FileNotFoundError(f"the song pool {pool} (catalog {path}: pool) is not a folder")
     usable, hard, excluded, missing = [], [], [], []
     found = discover(pool, missing=missing)
-    if missing:
+    if missing and _WARNED.get(pool) != tuple(missing):           # once, not on every look at the pool
+        _WARNED[pool] = tuple(missing)
         import logging
         logging.getLogger("ultrasinger.songs").warning(
             f"{len(missing)} songs in the pool have no audio (left out), e.g. {missing[0]}")

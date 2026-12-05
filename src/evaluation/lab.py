@@ -68,7 +68,9 @@ _CHECKS: dict = {}      # workspace -> its checks
 
 
 def preview(plan: dict, files: dict, metric: str, overrides: list[str], position: int, step: str,
-            song: str | None = None, line: int | None = None) -> dict:
+            song: str | None = None, line: int | None = None, only: list[str] | None = None) -> dict:
+    """The metric on the stored step: every song (or only these, for a page that fills in song by song;
+    names lists them all), one song's lines, and one line's table after every stage."""
     from evaluation.songs import songs as select
     from evaluation.store import read_views
     try:
@@ -85,7 +87,7 @@ def preview(plan: dict, files: dict, metric: str, overrides: list[str], position
     m = ws.metrics[metric]
     root = plan["evaluation"]["results"]
     train = {s.name: s for s in select(plan, {"split": "train"})}
-    out, kind, focus = [], None, None
+    out, kind, focus, names = [], None, None, []
     for name, sha, key in lines.runs(plan, overrides):
         s = train.get(name)
         views = read_views(root, name, sha, key) if s is not None and s.gt_sha() == sha else None
@@ -96,6 +98,9 @@ def preview(plan: dict, files: dict, metric: str, overrides: list[str], position
         if kind not in m.checkpoints:
             return {"error": f"{metric} scores {list(m.checkpoints)}, not {kind} (Metric(checkpoints=...))", "file": "metrics.py",
                     "checks": checks}
+        names.append(name)
+        if only is not None and name not in only:
+            continue
         want = (song or (out[0]["song"] if out else name)) == name
         ck = (ws.sha, metric, name, sha, key, position, step)
         if ck in _RUNS:                                 # the same code on the same measurement: no rerun
@@ -129,11 +134,12 @@ def preview(plan: dict, files: dict, metric: str, overrides: list[str], position
         _RUNS[ck] = (row, r, printed.getvalue())
         if want:
             focus = (row, r, printed.getvalue())
-    if not out:
+    if not names:
         return {"error": f"no stored measurement of {step} for this configuration: Measure it first", "checks": checks}
     if focus is None:
-        return {"kind": kind, "songs": out, "builtin_name": BUILTIN[kind][1], "checks": checks, "metrics": sorted(ws.metrics),
-                "about": m.about, "explain": ws.explain}
+        return {"kind": kind, "songs": out, "names": names, "builtin_name": BUILTIN[kind][1], "checks": checks,
+                "metrics": sorted(ws.metrics), "about": m.about, "explain": ws.explain,
+                "per": PER.get(m.per, "") if isinstance(m.per, str) else "your own denominator (Metric(per=...))"}
     row, r, printed = focus
     tot = [sum(x.values()) for x in tm.line_losses(r, len(row["lines"]))]
     k = line if line is not None else (max(range(len(tot)), key=lambda i: tot[i]) if tot else 0)
@@ -149,7 +155,7 @@ def preview(plan: dict, files: dict, metric: str, overrides: list[str], position
         else:
             sel = [kk == k for kk in tm.pair_lines(tm.Result(None, 0, 0, r.tokens, df, []))]
             stages.append({"stage": stage, "kind": "pairs", **_table(df[sel])})
-    return {"kind": kind, "songs": out, "builtin_name": BUILTIN[kind][1], "printed": printed[-4000:], "checks": checks,
+    return {"kind": kind, "songs": out, "names": names, "builtin_name": BUILTIN[kind][1], "printed": printed[-4000:], "checks": checks,
             "metrics": sorted(ws.metrics), "about": m.about, "explain": ws.explain,
             "per": PER.get(m.per, "") if isinstance(m.per, str) else "your own denominator (Metric(per=...))",
             "focus": {"song": row["song"], "line": k, "words": row["lines"][k]["words"] if k < len(row["lines"]) else "",

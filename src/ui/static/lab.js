@@ -2,7 +2,7 @@
 // half, live results on the stored measurements on the right, with the table after every stage for one line.
 // Saving rescores the measured steps from what they wrote (no run).
 import {$, $$, esc, get, post, toast} from "./api.js";
-import {guard, registerPlace} from "./nav.js";
+import {guard, nav, registerPlace} from "./nav.js";
 import {gutter} from "./split.js";
 import {loadSteps} from "./overrides.js";
 import {openSheet} from "./sheet.js";
@@ -68,6 +68,7 @@ function keys(e) {
 }
 function changed() {
   lab.files[lab.cur] = $("#ed-text").value; paint(); state();
+  if (lab.cur === "metrics.py") switches();
   clearTimeout(lab.timer); lab.timer = setTimeout(preview, 450);
 }
 function state(msg) {
@@ -128,7 +129,7 @@ function draw() {
       <header>
         <label>Metric <select id="lab-metric"></select></label>
         <label>on <select id="lab-step">${st.map((r, i) => `<option value="${i}"${i === lab.step ? " selected" : ""}>${esc(r.artifact)} after ${esc(r.step)}</option>`).join("")}</select></label>
-        <span class="grow"></span></header>
+        <span id="lab-switches" class="switches"></span><span class="grow"></span></header>
       <div id="lab-out">${st.length ? `<p class="hint">Scoring…</p>` : `<p class="hint">No measured words, lyrics or syllables in this configuration yet: Measure it first.</p>`}</div>
     </section>`;
   gutter($("#lab-gutter"), {container: v, key: "us-lab-editor", prop: "--ed-w", def: 0.5, min: 0.2, max: 0.8});
@@ -141,7 +142,24 @@ function draw() {
   $("#ed-revert").onclick = () => { ta.value = lab.saved[lab.cur] || ""; changed(); };
   $("#lab-metric").onchange = e => { lab.metric = e.target.value; lab.line = null; preview(); };
   $("#lab-step").onchange = e => { lab.step = +e.target.value; lab.song = null; lab.line = null; preview(); };
-  metricOptions(); checks(); paint(); state(); ta.focus();
+  metricOptions(); switches(); checks(); paint(); state(); ta.focus();
+}
+// switches: every NAME = True / False line of metrics.py is a checkbox; ticking it edits that line
+const SWITCH = /^([A-Z][A-Z0-9_]*)[ \t]*=[ \t]*(True|False)\b/gm;
+function switches() {
+  const el = $("#lab-switches"); if (!el) return;
+  const src = lab.files["metrics.py"] || "";
+  el.innerHTML = [...src.matchAll(SWITCH)].map(m => {
+    const line = src.slice(0, m.index).split("\n").length;
+    const about = src.split("\n").slice(0, line - 1).reverse().find(l => l.includes(m[1] + ":")) || `metrics.py line ${line}`;
+    return `<label class="switch small" title="${esc(about.replace(/^#\s*/, ""))}"><input type="checkbox" data-sw="${m[1]}"${m[2] === "True" ? " checked" : ""}> ${esc(m[1].toLowerCase())}</label>`;
+  }).join("");
+  $$("input[data-sw]", el).forEach(b => b.onchange = () => {
+    const name = b.dataset.sw, re = new RegExp(`^(${name}[ \\t]*=[ \\t]*)(True|False)\\b`, "m");
+    lab.files["metrics.py"] = lab.files["metrics.py"].replace(re, `$1${b.checked ? "True" : "False"}`);
+    if (lab.cur === "metrics.py") { $("#ed-text").value = lab.files["metrics.py"]; paint(); }
+    tabs(); state(); clearTimeout(lab.timer); preview();
+  });
 }
 function metricOptions() {
   const sel = $("#lab-metric"); if (!sel) return;
@@ -168,11 +186,34 @@ async function preview() {
   if (key === lab.pending) return;                    // the same one is still running; it draws when done
   lab.pending = key;
   const seq = ++lab.seq;
-  let d;
-  try { d = await post("/api/lab/preview", body); } catch (e) { lab.pending = null; return state(e.message); }
-  if (seq !== lab.seq) return;                       // a newer edit is on its way
-  lab.key = key; lab.last = d; lab.pending = null;
-  show(d);
+  const stale = () => seq !== lab.seq;                // a newer edit is on its way
+  try {
+    // song by song: the one in view first (with its line and stages), then the others as they finish
+    let first = lab.song;
+    if (!first) {
+      const d0 = await post("/api/lab/preview", {...body, only: []});
+      if (stale()) return;
+      if (d0.error || !(d0.names || []).length) { lab.pending = null; lab.key = key; lab.last = d0; return show(d0); }
+      first = d0.names[0];
+    }
+    const d = await post("/api/lab/preview", {...body, song: first, only: [first]});
+    if (stale()) return;
+    if (d.error) { lab.pending = null; lab.key = key; lab.last = d; return show(d); }
+    const order = d.names || [];
+    d.waiting = order.filter(n => n !== first);
+    show(d);
+    for (const name of [...d.waiting]) {
+      const x = await post("/api/lab/preview", {...body, song: first, only: [name]});
+      if (stale()) return;
+      if (x.error) { lab.pending = null; return show(x); }
+      d.songs.push(...x.songs);
+      d.songs.sort((a, b) => order.indexOf(a.song) - order.indexOf(b.song));
+      d.waiting = d.waiting.filter(n => n !== name);
+      if (nav.place === "metrics") results();
+    }
+    lab.key = key; lab.last = d;
+  } catch (e) { state(e.message); }
+  finally { if (!stale()) lab.pending = null; }
 }
 
 function show(d) {
@@ -213,7 +254,8 @@ function results() {
       ${cats.map(c => `<th>${chip(c)}</th>`).join("")}</tr>
       ${d.songs.map(s => `<tr data-song="${esc(s.song)}" class="${s === song ? "on" : ""}"><td>${esc(s.song)}</td><td>${pct(s.builtin)}</td><td><b>${pct(s.score)}</b></td><td>${delta(s.builtin, s.score)}</td>
         ${cats.map(c => { const x = s.categories[c]; return `<td title="${x ? `${x[0]} pairs ${esc(c)}: together they cost ${x[1].toFixed(2)} of the 100 points (grey)` : ""}">${x ? `${x[0]}${x[1] ? ` <span class="muted">−${x[1].toFixed(1)}</span>` : ""}` : ""}</td>`; }).join("")}</tr>`).join("")}
-      <tr class="mean" title="Plain mean over the songs"><td>mean of ${d.songs.length}</td><td>${pct(mean("builtin"))}</td><td><b>${pct(mean("score"))}</b></td><td>${delta(mean("builtin"), mean("score"))}</td><td colspan="${cats.length}"></td></tr></table>
+      ${(d.waiting || []).map(n => `<tr class="waiting"><td>${esc(n)}</td><td colspan="${3 + cats.length}" class="muted">scoring…</td></tr>`).join("")}
+      <tr class="mean" title="Plain mean over the songs"><td>mean of ${d.songs.length}${(d.waiting || []).length ? ` (${d.waiting.length} to come)` : ""}</td><td>${pct(mean("builtin"))}</td><td><b>${pct(mean("score"))}</b></td><td>${delta(mean("builtin"), mean("score"))}</td><td colspan="${cats.length}"></td></tr></table>
     <p class="hint">Per category: how many pairs, and the points they cost (grey); all grey points of a song add up to 100 − its score. Hover a heading or a number for what it means.</p>
     <div class="lab-cols">
       <div class="lab-lines"><h4 title="Each chart line: the built-in's loss (grey), yours (bold) in points, and yours by category (bar). Click a line: the table after every stage.">Lines of ${esc(song.song)} <span class="muted">by your loss (built-in grey)</span></h4>
