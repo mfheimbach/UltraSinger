@@ -1,6 +1,7 @@
 // Places: the sidebar (Bench, Results, Metrics, Songs, Plan). One place at a time in the main area, or a
 // place next to the bench (split). The browser's Back goes to the place before.
 import {$, $$} from "./api.js";
+import {gutter} from "./split.js";
 
 export const nav = {place: "bench", sub: null, openers: {}, guards: [], noPush: false};
 
@@ -34,6 +35,7 @@ window.addEventListener("popstate", e => {
 });
 
 $$("#side [data-place]").forEach(b => b.onclick = () => go(b.dataset.place));
+gutter($("#views-gutter"), {container: () => $(".views"), key: "us-bench-w", prop: "--bench-w", def: 0.25, min: 0.15, max: 0.7});
 try { document.body.classList.toggle("split", localStorage.getItem("us-split") === "1"); } catch { /* default */ }
 $("#sheet-split").onclick = () => {
   const on = !document.body.classList.contains("split");

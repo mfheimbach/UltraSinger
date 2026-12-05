@@ -53,7 +53,7 @@ def _post(url, body, header=True):
 def test_pages_state_and_results(ui):
     base, _ = ui
     assert "UltraSinger workbench" in _get(base + "/")[1]
-    for js in ("main", "api", "state", "overrides", "pipeline", "configuration", "stage", "runs", "sheet", "measure", "songs", "lab", "nav"):
+    for js in ("main", "api", "state", "overrides", "pipeline", "configuration", "stage", "runs", "sheet", "measure", "songs", "lab", "nav", "split"):
         assert _get(base + f"/static/{js}.js")[0] == 200
     st = json.loads(_get(base + "/api/state")[1])
     assert st["active"] is None and st["runs"][0]["path"] == "runs/20261202-0802-tune.log"

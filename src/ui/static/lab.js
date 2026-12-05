@@ -3,6 +3,7 @@
 // Saving rescores the measured steps from what they wrote (no run).
 import {$, $$, esc, get, post, toast} from "./api.js";
 import {guard, registerPlace} from "./nav.js";
+import {gutter} from "./split.js";
 import {loadSteps} from "./overrides.js";
 import {openSheet} from "./sheet.js";
 import {ui} from "./state.js";
@@ -122,6 +123,7 @@ function draw() {
           <textarea id="ed-text" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off" aria-label="file"></textarea></div></div>
       <div id="ed-checks" class="ed-checks"></div>
     </section>
+    <div class="gutter" id="lab-gutter"></div>
     <section class="lab-res">
       <header>
         <label>Metric <select id="lab-metric"></select></label>
@@ -129,6 +131,7 @@ function draw() {
         <span class="grow"></span></header>
       <div id="lab-out">${st.length ? `<p class="hint">Scoring…</p>` : `<p class="hint">No measured words, lyrics or syllables in this configuration yet: Measure it first.</p>`}</div>
     </section>`;
+  gutter($("#lab-gutter"), {container: v, key: "us-lab-editor", prop: "--ed-w", def: 0.5, min: 0.2, max: 0.8});
   const ta = $("#ed-text");
   ta.value = lab.files[lab.cur] || "";
   ta.addEventListener("input", changed);

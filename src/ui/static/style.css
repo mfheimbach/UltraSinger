@@ -472,3 +472,37 @@ body.split .place .sheet-head { flex-wrap: wrap; row-gap: 6px; }
 body.split .place .sheet-actions { flex-wrap: wrap; justify-content: flex-end; }
 body.split .place .sheet-actions .pick select { max-width: 240px; }
 body.split .place .sheet-head h2 { display: none; }
+
+/* movable borders */
+.gutter { flex: none; width: 7px; cursor: col-resize; background: var(--rule); background-clip: content-box; padding: 0 3px; touch-action: none; }
+.gutter:hover, body.resizing .gutter { background-color: var(--signal); padding: 0 2px; }
+body.resizing { cursor: col-resize; user-select: none; }
+body.resizing iframe { pointer-events: none; }
+#views-gutter { display: none; }
+body.split:not([data-place="bench"]) #views-gutter { display: block; }
+body.split:not([data-place="bench"]) .views > .bench { flex: 0 0 var(--bench-w, 30%); }
+body.split:not([data-place="bench"]) .views > .place { border-left: 0; }
+
+/* each pane scrolls on its own */
+.views > .bench { grid-template-rows: minmax(0, 1fr); }
+.views > .place, .place .sheet-panel { min-height: 0; }
+#lab-view { grid-template-columns: minmax(0, var(--ed-w, 50%)) 7px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+#lab-view > .gutter { width: auto; }
+.ed-tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; }
+.ed-tabs .tab { flex: none; }
+.lab-ed { border-right: 0; overflow: hidden; }
+.lab-res { overflow: hidden; }
+.lab-res header { flex-wrap: wrap; row-gap: 6px; }
+.lab-res header select { max-width: 100%; }
+
+/* next to a place, the pipeline is small: names and scores only */
+body.split:not([data-place="bench"]) .chain-pane { padding: 8px 8px 24px; }
+body.split:not([data-place="bench"]) .legend-row,
+body.split:not([data-place="bench"]) #ck-legend,
+body.split:not([data-place="bench"]) .modules-block,
+body.split:not([data-place="bench"]) .scoreboard { display: none; }
+body.split:not([data-place="bench"]) .step { --row: 30px; grid-template-columns: 26px minmax(0, 1fr) auto; padding-right: 6px; }
+body.split:not([data-place="bench"]) .step .flow { display: none; }
+body.split:not([data-place="bench"]) .step .name { font-size: 12.5px; }
+body.split:not([data-place="bench"]) .chain-wrap { --rail-x: 13px; }
+.lab-songs td:first-child { min-width: 150px; }
