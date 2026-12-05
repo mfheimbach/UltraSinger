@@ -291,9 +291,77 @@ stages:
       seed:
         value: 0
         doc: GAME samples noise; other seeds = alternative candidates
+      claim_gap:
+        value: 0.0
+        doc: 's; a note GAME finds in a pause between syllables joins the nearest syllable this close (0: dropped)'
+        space: [0.0, 0.15, 0.3, 0.6, 1.0]
       gpu_max_chunk_seconds:
         value: 45.0
         doc: longer chunks always run on CPU (GPU memory grows with length^2;
+  segment.snap_voicing:
+    cache: false
+    resources: {device: cpu}
+    params:
+      offset:
+        value: 0.0
+        doc: s added to every syllable before snapping (a lag of the word timing; negative = earlier)
+        space: {low: -0.3, high: 0.3}
+      max_shift:
+        value: 0.3
+        doc: s an edge next to a pause may move to the voicing
+        space: {low: 0.0, high: 0.8}
+      conf:
+        value: 0.4
+        doc: pitch confidence that counts as voiced
+        space: {low: 0.1, high: 0.8}
+      min_gap:
+        value: 0.01
+        doc: s; edges with less pause than this count as touching and stay
+      min_len:
+        value: 0.05
+        doc: shortest syllable after snapping
+  segment.onto_notes:
+    cache: true
+    resources: {device: gpu}
+    chaos: {seed: seed}
+    params:
+      model_dir: ~/.cache/game/GAME-1.0.3-small-onnx
+      boundary_threshold:
+        value: 0.2
+        space: [0.1, 0.2, 0.3]
+      steps: 8
+      chunk_seconds: 30.0
+      radius: 2
+      presence_threshold:
+        value: 0.2
+        space: [0.1, 0.2, 0.3]
+      seed:
+        value: 0
+        doc: GAME samples noise; other seeds = alternative candidates
+      gpu_max_chunk_seconds: 45.0
+      pause:
+        value: 0.8
+        doc: s; GAME gets a known boundary only in pauses this long between the syllables
+        space: {low: 0.3, high: 2.0}
+      max_shift:
+        value: 1.5
+        doc: s a syllable may move to a note (its cost grows linearly up to this)
+        space: {low: 0.3, high: 3.0}
+      skip_note:
+        value: 0.3
+        doc: cost of a note no syllable takes (sung but not transcribed)
+        space: {low: 0.05, high: 1.0}
+      no_note:
+        value: 0.8
+        doc: cost of a syllable without a note (keeps its times)
+        space: {low: 0.2, high: 2.0}
+      split:
+        value: 0.1
+        doc: cost per extra note a syllable takes
+        space: {low: 0.0, high: 0.5}
+      max_notes:
+        value: 4
+        doc: notes one syllable may take
   segment.rosvot:
     cache: true
     resources: {device: gpu}
@@ -587,6 +655,14 @@ pipeline:
     - syllables.silence_split
     - syllables.trim_overlaps
     - pitch.rmvpe
+    - use: segment.snap_voicing
+      enabled: false
+      space:
+        enabled: [false, true]
+    - use: segment.onto_notes
+      enabled: false
+      space:
+        enabled: [false, true]
     - use: segment.game
       space:
         use:

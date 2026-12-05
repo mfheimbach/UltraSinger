@@ -9,8 +9,9 @@ segment.game.model_dir at the folder with config.json). Model license: CC BY-NC-
 """
 
 
-import logging
+import copy
 import json
+import logging
 import os
 
 import librosa
@@ -89,7 +90,8 @@ def _chunks(syllables, total: float, max_seconds: float):
 
 def game_notes_per_syllable(audio_path: str, transcribed_data, language: str, model_dir: str,
                             device: str, boundary_threshold: float, steps: int, chunk_seconds: float,
-                            seed: int, radius: int, presence_threshold: float, gpu_max_chunk_seconds: float):
+                            seed: int, radius: int, presence_threshold: float, gpu_max_chunk_seconds: float,
+                            claim_gap: float = 0.0):
     """For each syllable: list of (start, end, midi_float) voiced notes predicted by GAME.
 
     A fresh model per song: the seeded Random ops keep their state inside a session, so reusing one
@@ -100,7 +102,7 @@ def game_notes_per_syllable(audio_path: str, transcribed_data, language: str, mo
     kept = [s for s in transcribed_data if round(float(s.end), 3) > round(float(s.start), 3)]
     timings = [(round(float(s.start), 3), round(float(s.end), 3)) for s in kept]
     args = (audio_path, timings, language, model_dir, device, boundary_threshold, steps, chunk_seconds,
-            seed, radius, presence_threshold, gpu_max_chunk_seconds)
+            seed, radius, presence_threshold, gpu_max_chunk_seconds, claim_gap)
     per_syllable, warnings = notes_for_timings(*args)
     for w in warnings:
         log.warning(w)
@@ -124,10 +126,12 @@ def _gpu_processes() -> str:
 
 
 def notes_for_timings(audio_path, timings, language, model_dir, device, boundary_threshold, steps,
-                      chunk_seconds, seed, radius, presence_threshold, gpu_max_chunk_seconds):
+                      chunk_seconds, seed, radius, presence_threshold, gpu_max_chunk_seconds, claim_gap=0.0):
     """GAME over the audio with known syllable timings [(start, end)]. Returns (notes per timing as
     [(start, end, midi)], warnings). On CUDA, chunks longer than gpu_max_chunk_seconds run on CPU:
-    decided by length only, so the notes never depend on how much GPU memory happened to be free."""
+    decided by length only, so the notes never depend on how much GPU memory happened to be free.
+    claim_gap: a note GAME finds in a pause between syllables (the word timing missed it) joins the
+    nearest syllable if it is at most this many seconds away (0: such notes are dropped)."""
     warnings = []
     model = GameModel(model_dir, device, seed)
     cpu_model, long_chunks = None, 0
@@ -184,11 +188,23 @@ def notes_for_timings(audio_path, timings, language, model_dir, device, boundary
         for d, p, sc in zip(durs, presence, scores):
             notes.append((t, t + float(d), bool(p), float(sc)))
             t += float(d)
-        for s, a, b in edges:
-            for n0, n1, p, sc in notes:
-                mid = (n0 + n1) / 2
-                if p and a <= mid < b:
-                    result[s.i].append((max(n0, a), min(n1, b), sc))
+        claimed = 0
+        for n0, n1, p, sc in notes:
+            if not p:
+                continue
+            mid = (n0 + n1) / 2
+            owner = next(((s, a, b) for s, a, b in edges if a <= mid < b), None)
+            if owner is not None:
+                s, a, b = owner
+                result[s.i].append((max(n0, a), min(n1, b), sc))
+            elif claim_gap > 0:
+                d, s = min(((max(0.0, a - n1) if mid < a else max(0.0, n0 - b)), s) for s, a, b in edges)
+                if d <= claim_gap:
+                    result[s.i].append((n0, n1, sc))
+                    claimed += 1
+        if claimed:
+            for s, _a, _b in edges:
+                result[s.i].sort()
     if long_chunks:
         log.info(f"GAME: {long_chunks} chunk(s) longer than {gpu_max_chunk_seconds:g} s ran on CPU")
     return result, warnings
@@ -197,12 +213,15 @@ def notes_for_timings(audio_path, timings, language, model_dir, device, boundary
 def split_syllables_by_game(transcribed_data, notes_per_syllable):
     """Split each syllable at GAME's note boundaries (first part keeps the text, others '~').
     Returns the new transcribed data and the GAME pitch per segment (same order)."""
-    import copy
     from modules.Speech_Recognition.TranscribedData import TranscribedData
 
     new_data, pitches = [], []
     for data in transcribed_data:
         notes = notes_per_syllable.get(id(data), [])
+        if notes and (notes[0][0] < data.start or notes[-1][1] > data.end):
+            # notes claimed from a pause next to the syllable (claim_gap): the syllable grows over them
+            data = copy.deepcopy(data)
+            data.start, data.end = min(data.start, notes[0][0]), max(data.end, notes[-1][1])
         if len(notes) <= 1:
             new_data.append(data)
             pitches.append(notes[0][2] if notes else None)

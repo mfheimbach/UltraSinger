@@ -401,3 +401,26 @@ def test_fill_pitch_takes_the_sure_neighbours_pitch():
     assert notes[3].pitch == 70.0                                    # voiced: only with replace=unsure
     assert notes[5].pitch is None and notes[5].pitch_from == "none"  # no sure neighbour within 2 s: kept
     assert fill_pitch(notes, ("voiced",), max_gap=2.0) == 1 and notes[3].pitch == 63.0
+
+
+def test_place_on_notes_moves_late_words_onto_the_notes_in_order():
+    from modules.Midi.place_on_notes import place
+
+    def s(a, b, w):
+        return TranscribedData(word=w, start=a, end=b)
+    syl = [s(0.9, 1.2, "one "), s(1.9, 2.2, "two "), s(2.9, 3.2, "three "), s(4.0, 4.6, "four "), s(6.0, 6.3, "five ")]
+    notes = [(0.5, 0.8), (1.5, 1.8), (2.5, 2.8), (3.3, 3.5), (4.0, 4.3), (4.3, 4.6)]
+    out, c = place(syl, notes, max_shift=1.5, skip_note=0.3, no_note=0.8, split=0.1, max_notes=4)
+    assert [(x.start, x.end) for x in out[:4]] == [(0.5, 0.8), (1.5, 1.8), (2.5, 2.8), (4.0, 4.6)]
+    assert (out[4].start, out[4].end) == pytest.approx((5.8, 6.1))  # no note: keeps its times, moved by the local lag
+    assert [x.word for x in out] == [x.word for x in syl]
+    assert c == {"placed": 4, "kept": 1, "skipped_notes": 1, "moved_s": pytest.approx(0.4)}
+    assert syl[0].start == 0.9                                     # the input is not changed
+
+
+def test_game_notes_claimed_from_a_pause_grow_their_syllable():
+    from modules.Midi.game_segmenter import split_syllables_by_game
+    a, b = TranscribedData(word="hel", start=1.0, end=1.4, is_word_end=False), TranscribedData(word="lo ", start=1.4, end=1.8)
+    out, pitches = split_syllables_by_game([a, b], {id(a): [(0.7, 1.0, 60.0), (1.0, 1.4, 62.0)], id(b): [(1.4, 1.8, 64.0)]})
+    assert [(x.start, x.end, x.word) for x in out] == [(0.7, 1.0, "hel"), (1.0, 1.4, "~"), (1.4, 1.8, "lo ")]
+    assert pitches == [60.0, 62.0, 64.0] and a.start == 1.0

@@ -54,6 +54,17 @@ experiments:              # us exp <name>
       snap_onsets: [notes.snap_onsets.enabled=true]
     reference: current
     report: [paired]
+  word_placement:         # moving words to where they are sung: strategies against the current configuration
+    songs: {split: train, n: 20}
+    configs:
+      current: []
+      snap_voicing: [segment.snap_voicing.enabled=true]
+      claim_gap: [segment.game.claim_gap=0.3]
+      onto_notes: [segment.onto_notes.enabled=true]
+      onto_notes_claim: [segment.onto_notes.enabled=true, segment.game.claim_gap=0.3]
+      snap_claim: [segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3]
+    reference: current
+    report: [paired]
 tuning:                   # us tune --groups "a,b" | --changed   (nothing by default)
   songs: {split: train, n: 50}   # one fixed, stratified subset: every group is searched on it
   holdout: {split: holdout, burned: exclude}   # scores the final combination once; adopt burns these songs
@@ -95,6 +106,14 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   - name: note merging
     trials: 40
     params: [notes.merge.slides, notes.merge.slide_max_semitones, notes.merge.slide_max_sixteenths, notes.merge.breath_pause_sixteenths, notes.merge.same_pitch_syllables]
+  - name: word snapping           # syllables to the voicing before GAME (strategy 1 of word placement)
+    params: [segment.snap_voicing.enabled, segment.snap_voicing.offset, segment.snap_voicing.max_shift, segment.snap_voicing.conf]
+  - name: GAME gap notes          # notes in pauses join the neighbouring syllable (strategy 2)
+    params: [segment.game.claim_gap]
+  - name: words onto free notes   # GAME without windows, syllables placed onto its notes (strategy 3)
+    with: [segment.onto_notes.enabled=true]
+    trials: 40
+    params: [segment.onto_notes.pause, segment.onto_notes.max_shift, segment.onto_notes.skip_note, segment.onto_notes.no_note, segment.onto_notes.split]
   - name: pitch fill              # fallback: notes without a sure pitch take their neighbours'
     params: [notes.fill_pitch.enabled, notes.fill_pitch.replace, notes.fill_pitch.max_gap]
   - name: key quantization
