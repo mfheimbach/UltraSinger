@@ -424,3 +424,31 @@ def test_game_notes_claimed_from_a_pause_grow_their_syllable():
     out, pitches = split_syllables_by_game([a, b], {id(a): [(0.7, 1.0, 60.0), (1.0, 1.4, 62.0)], id(b): [(1.4, 1.8, 64.0)]})
     assert [(x.start, x.end, x.word) for x in out] == [(0.7, 1.0, "hel"), (1.0, 1.4, "~"), (1.4, 1.8, "lo ")]
     assert pitches == [60.0, 62.0, 64.0] and a.start == 1.0
+
+
+def test_game_claims_gap_notes_for_the_nearest_syllable(monkeypatch):
+    import numpy as np
+
+    from modules.Midi import game_segmenter as gs
+
+    class Fake:
+        sr = 100
+
+        def __init__(self, *a):
+            pass
+
+        def language_id(self, code):
+            return 0
+
+        def run(self, wave, regions, *a):
+            # regions: gap 0-1, syllable 1-2, gap 2-3, syllable 3-4, gap 4-5: notes in both syllables, one
+            # in the middle gap nearer the first, one far off
+            return (np.array([0.5, 0.5, 1.0, 0.3, 0.7, 1.0, 1.0]), np.array([0, 1, 1, 1, 0, 1, 1]),
+                    np.array([0, 50.0, 60.0, 61.0, 0, 62.0, 63.0]))
+    monkeypatch.setattr(gs, "GameModel", Fake)
+    monkeypatch.setattr(gs.librosa, "load", lambda *a, **k: (np.zeros(500), 100))
+    args = ("x.wav", [(1.0, 2.0), (3.0, 4.0)], "en", "m", "cpu", 0.2, 8, 0, 0, 2, 0.2, 45.0)
+    drop, _ = gs.notes_for_timings(*args, claim_gap=0.0)
+    keep, _ = gs.notes_for_timings(*args, claim_gap=0.5)
+    assert drop == [[(1.0, 2.0, 60.0)], [(3.0, 4.0, 62.0)]]
+    assert keep == [[(0.5, 1.0, 50.0), (1.0, 2.0, 60.0), (2.0, 2.3, 61.0)], [(3.0, 4.0, 62.0), (4.0, 5.0, 63.0)]]

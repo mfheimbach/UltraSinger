@@ -36,13 +36,17 @@ class OntoNotes(Stage):
         max_notes: int
 
     def run(self, ctx, syllables, audio, language):
+        from modules.Midi.note_ops import trim_overlaps
         from modules.Midi.place_on_notes import free_notes, place
         p = self.params
         notes = free_notes(audio, syllables, language, os.path.expanduser(p.model_dir), ctx.device,
                            p.boundary_threshold, p.steps, p.chunk_seconds, p.seed, p.radius, p.presence_threshold,
                            p.gpu_max_chunk_seconds, p.pause)
         out, c = place(syllables, notes, p.max_shift, p.skip_note, p.no_note, p.split, p.max_notes)
+        placed = len(out)
+        out = trim_overlaps(out)       # a syllable without a note and without room merges into its neighbour
         logging.getLogger("ultrasinger.stages").info(
-            f"onto GAME's notes: {c['placed']} of {len(out)} syllables placed (median move {c['moved_s']:.2f} s), "
-            f"{c['kept']} kept their times, {c['skipped_notes']} of {len(notes)} notes left without a syllable")
+            f"onto GAME's notes: {c['placed']} of {placed} syllables placed (median move {c['moved_s']:.2f} s), "
+            f"{c['kept']} kept their times ({placed - len(out)} without room merged into a neighbour), "
+            f"{c['skipped_notes']} of {len(notes)} notes left without a syllable")
         return {"syllables": out}

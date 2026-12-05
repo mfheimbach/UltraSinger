@@ -198,8 +198,13 @@ def notes_for_timings(audio_path, timings, language, model_dir, device, boundary
                 s, a, b = owner
                 result[s.i].append((max(n0, a), min(n1, b), sc))
             elif claim_gap > 0:
-                d, s = min(((max(0.0, a - n1) if mid < a else max(0.0, n0 - b)), s) for s, a, b in edges)
-                if d <= claim_gap:
+                # the pause it lies in: between the syllable edges before and after its middle
+                lo = max((b for _s, _a, b in edges if b <= mid), default=c0)
+                hi = min((a for _s, a, _b in edges if a > mid), default=c1)
+                n0, n1 = max(n0, lo), min(n1, hi)          # GAME's frames can reach a few ms past the edges
+                d, s = min((((max(0.0, a - n1) if mid < a else max(0.0, n0 - b)), s) for s, a, b in edges),
+                           key=lambda x: x[0])
+                if d <= claim_gap and n1 - n0 > 0:
                     result[s.i].append((n0, n1, sc))
                     claimed += 1
         if claimed:
