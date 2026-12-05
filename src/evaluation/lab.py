@@ -58,6 +58,10 @@ def state(root: str = tm.WORKSPACE) -> dict:
     return out
 
 
+_RUNS: dict = {}        # (workspace, metric, song, chart, run, step) -> (row, Result with trace, printed)
+_CHECKS: dict = {}      # workspace -> its checks
+
+
 def preview(plan: dict, files: dict, metric: str, overrides: list[str], position: int, step: str,
             song: str | None = None, line: int | None = None) -> dict:
     from evaluation.songs import songs as select
@@ -66,7 +70,10 @@ def preview(plan: dict, files: dict, metric: str, overrides: list[str], position
         ws = tm.load(plan["metrics_path"], files)
     except tm.MetricsError as e:
         return _err(e)
-    checks = tm.run_checks(ws)
+    if ws.sha not in _CHECKS:
+        _CHECKS.clear()
+        _CHECKS[ws.sha] = tm.run_checks(ws)
+    checks = _CHECKS[ws.sha]
     if metric not in ws.metrics:
         return {"error": f"no metric {metric!r} in METRICS (metrics.py)", "file": "metrics.py", "metrics": sorted(ws.metrics),
                 "checks": checks}
@@ -84,12 +91,19 @@ def preview(plan: dict, files: dict, metric: str, overrides: list[str], position
         if kind not in m.checkpoints:
             return {"error": f"{metric} scores {list(m.checkpoints)}, not {kind} (Metric(checkpoints=...))", "file": "metrics.py",
                     "checks": checks}
+        want = (song or (out[0]["song"] if out else name)) == name
+        ck = (ws.sha, metric, name, sha, key, position, step)
+        if ck in _RUNS:                                 # the same code on the same measurement: no rerun
+            row, r, said = _RUNS[ck]
+            out.append(row)
+            if want:
+                focus = (row, r, said)
+            continue
         gt = usdx.read(s.txt)
         printed = io.StringIO()
-        want = (song or (out[0]["song"] if out else name)) == name
         try:
             with redirect_stdout(printed):
-                r = tm.run(m, gt, kind, e["data"], trace=want, root=ws.root)
+                r = tm.run(m, gt, kind, e["data"], trace=True, root=ws.root)
         except tm.MetricsError as err:
             return {**_err(err), "song": name, "printed": printed.getvalue()[-4000:], "checks": checks}
         n_lines = len(lines._chart_lines(gt)[0])
@@ -105,6 +119,9 @@ def preview(plan: dict, files: dict, metric: str, overrides: list[str], position
                "lines": [{"k": k, "words": texts[k], "loss": new[k],
                           "old": round(sum(old["lines"][k]["loss"].values()), 3) if old else None} for k in range(n_lines)]}
         out.append(row)
+        if len(_RUNS) > 400:
+            _RUNS.clear()
+        _RUNS[ck] = (row, r, printed.getvalue())
         if want:
             focus = (row, r, printed.getvalue())
     if not out:

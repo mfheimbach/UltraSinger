@@ -84,6 +84,37 @@ class Workspace:
 
 
 _CACHE: dict = {}
+_MEMO: dict = {}        # memo's stores: they outlive the workspace's reloads
+
+
+def memo(fn):
+    """Remembers fn's results (by its arguments, which must be hashable) across reloads of the workspace,
+    for as long as the file fn is written in stays as it is: any edit of that file starts afresh. For slow
+    helpers that give the same answer for the same arguments (sounds.ipa, sounds.similarity)."""
+    import functools
+    import inspect
+    try:
+        path = inspect.getsourcefile(fn)
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except (TypeError, OSError):
+        path, text = "", ""
+    key = (os.path.basename(path or ""), fn.__qualname__, hashlib.sha1(text.encode()).hexdigest())
+    if key not in _MEMO and len(_MEMO) >= 64:
+        _MEMO.pop(next(iter(_MEMO)))
+    store = _MEMO.setdefault(key, {})
+
+    @functools.wraps(fn)
+    def remembered(*args):
+        try:
+            return store[args]
+        except KeyError:
+            pass
+        v = fn(*args)
+        if len(store) < 1_000_000:
+            store[args] = v
+        return v
+    return remembered
 
 
 def sources(root: str = WORKSPACE) -> dict:

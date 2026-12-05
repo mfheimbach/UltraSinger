@@ -1,7 +1,9 @@
 """Pair steps: tokens table in, pairs table out (pair, chart, ours: lists of token ids), with the texts,
 times and chart line of both sides added by describe() so the grade steps and the workbench can read them."""
+import numpy as np
 import pandas as pd
 from rapidfuzz.distance import Levenshtein
+from rapidfuzz.process import cdist
 
 from . import sounds as _sounds
 
@@ -13,7 +15,7 @@ def similarity(a, b):
 
 def word_cost(a, b, a_ipa=None, b_ipa=None):
     """The cost of pairing two words: 1 - letter similarity, or 1 - sound similarity where that is
-    smaller (both IPA given, see parse.phonemes)."""
+    smaller (both IPA given, see parse.phonemes). in_order(sounds=True) computes this for all pairs."""
     if a == b:
         return 0.0
     c = 1.0 - similarity(a, b)
@@ -24,22 +26,22 @@ def word_cost(a, b, a_ipa=None, b_ipa=None):
 def describe(pairs, t):
     """Adds chart_text, ours_text (several tokens joined by spaces), chart_t0, ours_t0, line; and
     chart_ipa, ours_ipa (joined without spaces) when the tokens have ipa."""
-    tok = t.set_index("id")
+    col = {c: dict(zip(t["id"], t[c])) for c in ("text", "t0", "line", "ipa") if c in t.columns}
     def text(ids):
-        return " ".join(tok.at[i, "text"] for i in ids)
+        return " ".join(col["text"][i] for i in ids)
     def t0(ids):
-        v = [tok.at[i, "t0"] for i in ids if pd.notna(tok.at[i, "t0"])]
+        v = [col["t0"][i] for i in ids if pd.notna(col["t0"][i])]
         return min(v) if v else None
     lines, last = [], 0
     for ids in pairs["chart"]:
         if len(ids):
-            last = int(tok.at[ids[0], "line"])
+            last = int(col["line"][ids[0]])
         lines.append(last)
     pairs = pairs.assign(chart_text=pairs["chart"].map(text), ours_text=pairs["ours"].map(text),
                          chart_t0=pairs["chart"].map(t0), ours_t0=pairs["ours"].map(t0), line=lines)
-    if "ipa" in tok.columns:
+    if "ipa" in col:
         def ipa(ids):
-            v = [tok.at[i, "ipa"] for i in ids]
+            v = [col["ipa"][i] for i in ids]
             return "".join(v) if v and all(isinstance(x, str) for x in v) else None
         pairs = pairs.assign(chart_ipa=pairs["chart"].map(ipa), ours_ipa=pairs["ours"].map(ipa))
     return pairs
@@ -54,16 +56,25 @@ def in_order(t, cost=None, missing=1.0, extra=1.0, join=None, sounds=False):
     c = t[t["side"] == "chart"].reset_index(drop=True)
     o = t[t["side"] == "ours"].reset_index(drop=True)
     ct, ot = list(c["text"]), list(o["text"])
-    if sounds and cost is None:
-        if "ipa" not in t.columns:
-            raise ValueError("in_order(sounds=True) needs the ipa column: add parse.phonemes to the parse steps")
-        ci, oi = list(c["ipa"]), list(o["ipa"])
-        memo = {}
+    if cost is None and ct and ot:
+        # every chart word against every word of ours at once: 1 - letter similarity (0 if equal)
+        S = 1.0 - cdist(ct, ot, scorer=Levenshtein.normalized_similarity)
+        if sounds:
+            if "ipa" not in t.columns:
+                raise ValueError("in_order(sounds=True) needs the ipa column: add parse.phonemes to the parse steps")
+            # word_cost for all pairs at once: compare sounds only where they could cost less than the
+            # letters (every sound one word has more than the other costs at least 1/2 to leave out)
+            ci, oi = list(c["ipa"]), list(o["ipa"])
+            la = np.array([len(_sounds.features(x)) if isinstance(x, str) and x else 0 for x in ci])[:, None]
+            lb = np.array([len(_sounds.features(x)) if isinstance(x, str) and x else 0 for x in oi])[None, :]
+            bound = 0.5 * np.abs(la - lb) / np.maximum(np.maximum(la, lb), 1)
+            for i, j in zip(*((S > 0) & (la > 0) & (lb > 0) & (bound < S)).nonzero()):
+                v = _sounds.similarity(ci[i], oi[j])
+                if v is not None and 1.0 - v < S[i, j]:
+                    S[i, j] = 1.0 - v
+        S = S.tolist()
         def sub_ij(i, j):
-            k = (ct[i], ot[j])
-            if k not in memo:
-                memo[k] = word_cost(ct[i], ot[j], ci[i], oi[j])
-            return memo[k]
+            return S[i][j]
     else:
         sub = cost or (lambda a, b: 0.0 if a == b else 1.0 - similarity(a, b))
         def sub_ij(i, j):
@@ -107,9 +118,10 @@ def in_order(t, cost=None, missing=1.0, extra=1.0, join=None, sounds=False):
         else:
             rows.append(([i - 2, i - 1], [j - 1])); i, j = i - 2, j - 1
     rows.reverse()
+    cid, oid = list(c["id"]), list(o["id"])
     pairs = pd.DataFrame({"pair": range(len(rows)),
-                          "chart": [[int(c.at[k, "id"]) for k in a] for a, _ in rows],
-                          "ours": [[int(o.at[k, "id"]) for k in b] for _, b in rows]})
+                          "chart": [[int(cid[k]) for k in a] for a, _ in rows],
+                          "ours": [[int(oid[k]) for k in b] for _, b in rows]})
     return describe(pairs, t)
 
 
