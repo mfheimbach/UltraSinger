@@ -22,10 +22,9 @@ The pipeline view is Pipeline.layout() of the configuration with a list of overr
     POST /api/songs/label    {names, label, note?}: labels by hand
     POST /api/songs/unburn   {}: unburn every song (the objective changed)
     POST /api/songs/pool     {path}: point the catalog at another song folder
-    GET  /api/lab            metrics.yaml, the parse steps (built-in and yours), your steps file
+    GET  /api/lab            text_metrics.py, its metrics, the helpers it can use
     POST /api/lab/preview    {text, metric, overrides, pos, step, song?, line?}: a text metric on the stored step
-    POST /api/lab/save       {text, version}: metrics.yaml written (checked, backup)
-    POST /api/lab/custom     {text}: data/text_steps.py written and loaded
+    POST /api/lab/save       {text, version}: text_metrics.py written (compiled first, backup)
     GET  /api/lines          ?o=<overrides json>&pos=<position>&step=<step>: the lines page of a measured step
     GET  /api/notes          every module's notes {stage: markdown} (docs/modules/<stage>.md)
     POST /api/notes          {stage, text}: write a module's notes (empty text: remove them)
@@ -145,7 +144,7 @@ class Workbench:
         t = p["tuning"]
         tuning = {k: t.get(k) for k in ("trials", "patience", "patience_per_dim", "min_gain", "sampler")}
         return {"experiments": exps, "groups": groups, "tuning": tuning, "metric_variants": p.get("metric_variants") or {},
-                "metrics": p["metrics"], "objective": p["objective"], "songs_choices": list(SONGS_CHOICES),
+                "metrics": p["metrics"], "objective": p["objective"], "songs_choices": list(SONGS_CHOICES), "metrics_error": p.get("metrics_error"),
                 "tuning_songs": p["tuning"]["songs"].get("n"), "train": self.train()}
 
     def train(self) -> list[str]:
@@ -287,16 +286,21 @@ class Workbench:
             self._train = None
         return {"pool": folder}
 
-    # --- the metric lab (evaluation.lab)
+    # --- the metric lab (evaluation.lab): text_metrics.py next to live results
     def lab(self) -> dict:
         import os
 
         from evaluation import lab, textmetrics as tm
         path = self.plan["metrics_path"]
-        text = open(path, encoding="utf-8").read() if os.path.exists(path) else "headline: {}\ntext: {}\n"
-        custom = open(tm.CUSTOM_PATH, encoding="utf-8").read() if os.path.exists(tm.CUSTOM_PATH) else lab.CUSTOM_TEMPLATE
-        return {"text": text, "version": lab.file_version(text), "path": path, "steps": lab.steps_help(),
-                "custom": {"path": tm.CUSTOM_PATH, "text": custom, "error": tm.load_custom(), "exists": os.path.exists(tm.CUSTOM_PATH)}}
+        text = open(path, encoding="utf-8").read() if os.path.exists(path) else tm.TEMPLATE
+        err = None
+        try:
+            found, head = tm.compile_text(text)
+            names = sorted(found)
+        except tm.MetricsError as e:
+            names, head, err = [], {}, {"error": str(e), "line": e.line}
+        return {"text": text, "version": lab.file_version(text), "path": path, "exists": os.path.exists(path),
+                "helpers": lab.helpers(), "metrics": names, "headline": head, "error": err}
 
     def lab_preview(self, body: dict) -> dict:
         from evaluation import lab
@@ -311,16 +315,13 @@ class Workbench:
         return lab.preview(self.plan, body["text"], str(body["metric"]), ov, pos, str(body["step"]), body.get("song"), line)
 
     def lab_save(self, body: dict) -> dict:
-        from evaluation import lab
+        from evaluation import lab, textmetrics as tm
         try:
             return lab.save(self.plan, str(body.get("text") or ""), str(body.get("version") or ""))
-        except Exception as e:  # noqa: BLE001  (YAML and check errors go back to the editor)
+        except tm.MetricsError as e:
+            raise BadRequest(f"line {e.line}: {e}" if e.line else str(e)) from None
+        except ValueError as e:
             raise BadRequest(str(e)) from None
-
-    def lab_custom(self, body: dict) -> dict:
-        from evaluation import lab
-        err = lab.custom_save(str(body.get("text") or ""))
-        return {"error": err, "steps": lab.steps_help()}
 
     def lines(self, overrides_json: str, position: str, step: str) -> str:
         """The lines page (evaluation.lines) of a step of a measured configuration, from the stored views."""
@@ -531,8 +532,6 @@ def handler(bench: Workbench):
                     return self._json(bench.lab_preview(body))
                 if self.path == "/api/lab/save":
                     return self._json(bench.lab_save(body))
-                if self.path == "/api/lab/custom":
-                    return self._json(bench.lab_custom(body))
                 if self.path == "/api/songs/label":
                     return self._json(bench.songs_label(body))
                 if self.path == "/api/songs/unburn":

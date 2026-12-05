@@ -81,12 +81,12 @@ us rescore engines               # stored charts under other metric parameters (
 us ui --open                     # the workbench: the pipeline as the bench (move, switch, swap, set values; run, tune, review), results, plan
 ```
 
-Text metrics (`metrics.yaml`, `src/evaluation/textmetrics.py`): how the chart's words and ours are made
-comparable (generic parse steps: syllables into words with holds, quotes, case, punctuation, your own
-replacements; no built-in word lists; your own steps in `data/text_steps.py`) and how differences cost (an alignment with a cost table: spelling
-variants and different splits cost less than a wrong word). The workbench's Metrics tries an edit live on
-the stored measurements; when the metrics change, measured steps are scored again from what they wrote
-(`results/steps/views`), without running the pipeline.
+Text metrics (`text_metrics.py`, helpers in `src/evaluation/textmetrics.py`): plain Python functions that
+decide what counts as changed, missing, extra (or any category you name) and what each costs: pair the
+chart's words with ours (in order, by time, your rule), judge each pair, and the score is 1 - costs /
+chart words. `words_wer` reproduces the built-in word accuracy. The workbench's Metrics edits the file on
+one half of the screen with live results on the other (errors at their line); when it changes, measured
+steps are scored again from what they wrote (`results/steps/views`), without running the pipeline.
 
 Tuning searches each named group on one fixed subset of the train songs, keeps a change only if it
 beats the noise (noise SD x sqrt(2 ln k) for k candidates), prefers faster settings on ties, and

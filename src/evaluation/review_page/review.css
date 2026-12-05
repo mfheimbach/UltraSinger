@@ -152,3 +152,13 @@ table.tab td:first-child, table.tab th:first-child { text-align:left; }
 .lw.near { text-decoration:underline dotted; text-decoration-color:var(--t-start); }
 .lw.split { text-decoration:underline wavy; text-decoration-color:var(--t-end); }
 .viz-root[data-metric="near"] .hl { fill:var(--t-start); fill-opacity:.25; }
+/* a text metric's own categories (text_metrics.py): colours in turn */
+.lw.cat:not(.ok) { background:color-mix(in srgb, var(--c) 22%, transparent); text-decoration:underline; text-decoration-color:var(--c); }
+.lw.cat.ours { text-decoration:none; }
+.viz-root[data-metric="overview"] .ours.dom-missing { fill:var(--t-missing); } .viz-root[data-metric="overview"] .ours.dom-extra { fill:var(--t-extra); }
+.viz-root[data-metric="change"] .ours.dom-missing { fill:var(--t-missing); } .viz-root[data-metric="change"] .ours.dom-extra { fill:var(--t-extra); }
+.legend .lw.cat { background:color-mix(in srgb, var(--c) 22%, transparent); }
+.viz-root[data-tm] .ours.dom { opacity:1; }
+.viz-root[data-tm] .ours.dom-text { fill:var(--t-text); } .viz-root[data-tm] .ours.dom-missing { fill:var(--t-missing); }
+.viz-root[data-tm] .ours.dom-extra { fill:var(--t-extra); } .viz-root[data-tm] .ours.dom-start { fill:var(--t-start); }
+.viz-root[data-tm] .ours.dom-end { fill:var(--t-end); } .viz-root[data-tm] .ours.dom-pitch { fill:var(--t-pitch); }

@@ -9,6 +9,7 @@ const SPEC = JSON.parse(document.getElementById('spec').textContent);
 const explain = SPEC.explain, KIND = SPEC.kind, TERMS = SPEC.terms, TERM_OF = SPEC.chips;
 const col = t => `var(--t-${SPEC.colours[t] || t})`;
 root.dataset.kind = KIND;
+if (SPEC.tm) root.dataset.tm = "1";                 // a text metric's own categories: colours in every view
 const ROW = 10, BAND = 40, AXIS = 20, PAD = 12, MIN = 8, MAX = 640;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const f1 = v => v.toFixed(1);
@@ -91,7 +92,7 @@ function drawTimeline(s) {
   } else for (const n of d.notes) out.push(noteSvg(n, X, Y, text));
   for (const e of d.extras) {
     const x0 = X(e.o[0]), y = Y(e.o[2]);
-    out.push(`<g class="n" data-tip="${esc(e.tip)}"><rect class="ours extra" x="${f1(x0)}" y="${f1(y + ROW * 0.22)}" width="${f1(Math.max(2, X(e.o[1]) - x0))}" height="${f1(ROW * 0.56)}" rx="1.5"/></g>`
+    out.push(`<g class="n" data-tip="${esc(e.tip)}"><rect class="ours extra${e.dom ? " dom dom-" + e.dom : ""}" x="${f1(x0)}" y="${f1(y + ROW * 0.22)}" width="${f1(Math.max(2, X(e.o[1]) - x0))}" height="${f1(ROW * 0.56)}" rx="1.5"/></g>`
       + (text ? `<text class="m m-text" x="${f1(x0)}" y="${f1(y + ROW + 10)}">${esc(e.o[3])}</text>` : ""));
   }
   const step = [0.5, 1, 2, 5, 10, 20, 30, 60].find(v => v * pxs >= 70) || 60;   // time axis
@@ -164,11 +165,17 @@ function jump(s, k) {
   s.el.scrollIntoView({block: 'nearest', behavior: 'smooth'});
 }
 
+function catWord(cat, w, h, col) {
+  const st = col ? ` style="--c:var(--t-${col})"` : "", t = ` title="${esc(cat)}"`;
+  if (w === null) return `<b class="lw cat ours"${st}${t}>${esc(h)}</b>`;
+  return `<b class="lw cat${col ? "" : " ok"}"${st}${t}>${esc(w)}</b>${h && col ? ` <b class="lw hyp">${esc(h)}</b>` : ""}`;
+}
 function drawText(s) {                              // found lyrics: each chart line, the chart's words with ours in place
   const m = metric();
   s.lyr.innerHTML = (s.d.text || []).map((row, k) => {
     const ln = s.d.lines[k], v = lineLoss(ln, m);
-    const words = row.map(([op, w, h]) => op === "ok" ? `<b class="lw ok">${esc(w)}</b>`
+    const words = row.map(([op, w, h, col]) => col !== undefined ? catWord(op, w, h, col)          // a text metric's category
+      : op === "ok" ? `<b class="lw ok">${esc(w)}</b>`
       : ["changed", "near", "split"].includes(op) ? `<b class="lw ${op}">${esc(w)}</b>${h ? ` <b class="lw hyp">${esc(h)}</b>` : ""}`
       : op === "missing" ? `<b class="lw missing">${esc(w)}</b>` : `<b class="lw extra">${esc(h)}</b>`).join(" ");
     const pts = m === "change" ? (Math.abs(v) < 0.05 ? "±0" : (v < 0 ? "+" : "−") + Math.abs(v).toFixed(1)) : (v >= 0.05 ? "−" + v.toFixed(1) : "");

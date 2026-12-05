@@ -48,10 +48,8 @@ def version(params: dict | None = None) -> str:
     with open(os.path.join(os.path.dirname(HERE), "usdx.py"), "rb") as f:
         h.update(f.read())
     h.update(json.dumps(resolve(params), sort_keys=True, default=str).encode())
-    if (params or {}).get("text"):                   # text metrics: the steps' code and your own steps too
+    if (params or {}).get("text"):                   # text metrics: their helpers' code (the file's hash is in params)
         from evaluation import textmetrics
-        for path in (textmetrics.__file__, textmetrics.CUSTOM_PATH):
-            if os.path.exists(path):
-                with open(path, "rb") as f:
-                    h.update(f.read())
+        with open(textmetrics.__file__, "rb") as f:
+            h.update(f.read())
     return h.hexdigest()[:12]

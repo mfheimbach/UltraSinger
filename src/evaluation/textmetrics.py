@@ -1,42 +1,54 @@
-"""Text metrics: the chart's words against ours, parsed and scored as metrics.yaml says.
+"""Text metrics written in Python: you decide what counts as changed, missing, extra, or any category
+you name, and what each costs.
 
-A text metric has two halves:
+text_metrics.py (repository root) holds them; the workbench's Metrics edits it next to live results.
+A metric is a function of the chart's tokens and ours that returns judgements:
 
-  parse   steps that turn both sides into comparable tokens, in order (STEPS; your own in
-          data/text_steps.py with @step). The chart starts as its syllables (note texts, with their
-          spaces and ~), ours as what the step wrote: words, found lyrics or syllables.
-  score   an alignment of the two token lists with a cost table instead of the word error rate's
-          "every difference costs 1": a spelling variant (edit similarity >= near_at) costs
-          near x (1 - similarity), a word split or merged differently (two tokens = one) costs
-          split_merge, a changed, missing or extra word its own cost.
-          score = 1 - total cost / chart tokens (per: chart) or / the longer side (per: longer), in 0..1.
+    from evaluation.textmetrics import *
 
-    metrics.yaml
-      headline: {words: words_lenient}        # the workbench's main value of a checkpoint (else the built-in)
-      text:
-        words_lenient:
-          checkpoints: [words, syllables]     # what it scores (words, lyrics, syllables)
-          parse: [join_syllables, lowercase, {strip_punctuation: {keep: "'"}}]
-          score: {cost: {changed: 1, missing: 1, extra: 1, near: 1, split_merge: 0.25}, near_at: 0.75, per: chart}
+    @metric(checkpoints=("words", "lyrics", "syllables"))
+    def words_by_time(chart, ours):
+        chart, ours = normalize(words(chart)), normalize(words(ours))
+        out = []
+        for p in pair_by_time(chart, ours, within=0.5):
+            if not p.ours:
+                out.append(judge("missing", 1, chart=p.chart))
+            elif not p.chart:
+                out.append(judge("extra", 1, ours=p.ours))
+            elif same(p):
+                out.append(judge("right", 0, p.chart, p.ours))
+            else:
+                out.append(judge("changed", 1 - similarity(p), p.chart, p.ours))
+        return out
 
-    from evaluation import textmetrics as tm
-    tm.evaluate(defn, gt, "words", view_data)   # score, the aligned tokens, the cost of each
+    score = 1 - (sum of costs) / (chart tokens judged)        per="chart" (default)
+                                / (the larger side judged)      per="longer"
+                                / per(judgements)               a function of your own
+
+Tokens (Tok): text, t0, t1 (seconds; None for found lyrics), line (the chart line), src. The chart
+starts as its syllables (note texts with their spaces and ~), ours as what the step wrote (words,
+found lyrics, syllables): `words()` joins syllables into words. Helpers: words, normalize, lowercase,
+strip_punctuation, unicode_fold, split_on, regex, replace, drop_words; similarity, same, gap, overlap;
+pair_in_order (alignment with your costs, optional 2:1 joins), pair_by_time (one-to-one by start or
+overlap); judge. HEADLINE = {checkpoint: metric} names a checkpoint's main value.
 """
 from __future__ import annotations
 
-import copy
-import importlib.util
+import hashlib
 import os
 import re
+import traceback
 import unicodedata
 from dataclasses import dataclass, field
 
-import yaml
-
 KINDS = ("words", "lyrics", "syllables")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DEFAULT_PATH = os.path.join(ROOT, "metrics.yaml")
-CUSTOM_PATH = os.path.join(ROOT, "data", "text_steps.py")
+DEFAULT_PATH = os.path.join(ROOT, "text_metrics.py")
+FILENAME = "text_metrics.py"
+
+__all__ = ["Tok", "Pair", "Judgement", "metric", "judge", "words", "normalize", "join_syllables", "unicode_fold",
+           "lowercase", "strip_punctuation", "drop_apostrophes", "split_on", "replace", "drop_words", "regex",
+           "similarity", "same", "gap", "overlap", "pair_in_order", "pair_by_time"]
 
 
 @dataclass
@@ -47,42 +59,22 @@ class Tok:
     t1: float | None = None
     line: int = 0
     src: list = field(default_factory=list)      # chart note indices, or indices into ours
-    syl: bool = False                            # still a syllable (join_syllables makes words)
+    syl: bool = False                            # still a syllable (words() makes words)
     newline: bool = False                        # a chart line starts here
 
     def like(self, text: str) -> "Tok":
         return Tok(text, self.t0, self.t1, self.line, list(self.src), self.syl, self.newline)
 
-
-# ----------------------------------------------------------------------------- parse steps
-
-@dataclass
-class Step:
-    name: str
-    fn: object
-    defaults: dict
-    doc: str
-    custom: bool = False
+    def __repr__(self):
+        return f"Tok({self.text!r}, {self.t0}, line {self.line})"
 
 
-STEPS: dict[str, Step] = {}
-_CUSTOM: dict = {"mtime": None, "error": None, "names": []}
+# ----------------------------------------------------------------------------- tokens: helpers
 
-
-def step(name: str | None = None, **defaults):
-    """Register a parse step: fn(tokens, **params) -> tokens. The docstring is its help in the workbench."""
-    def wrap(fn):
-        n = name or fn.__name__
-        STEPS[n] = Step(n, fn, defaults, (fn.__doc__ or "").strip(), custom=_CUSTOM.get("loading", False))
-        return fn
-    return wrap
-
-
-@step(tilde="join", hyphen="join")
 def join_syllables(toks, tilde="join", hyphen="join"):
     """Syllables into words, as UltraStar writes them: a space starts or ends a word, a line starts a word.
     tilde: join (a syllable starting with ~ is a hold: it continues the word before, even after a space,
-    and keeps that word's end; the ~ goes) | split (~ is just removed, spaces decide) | keep (~ stays in the text).
+    and keeps that word's end; the ~ goes) | split (~ is just removed, spaces decide) | keep (~ stays).
     hyphen: join (a trailing - joins the next syllable) | split (it ends the word) | keep."""
     out, cur, closed = [], None, True
     for t in toks:
@@ -102,7 +94,7 @@ def join_syllables(toks, tilde="join", hyphen="join"):
             cur.text += word
             cur.t1 = t.t1 if t.t1 is not None else cur.t1
             cur.src += t.src
-        closed = raw.endswith(" ") or (hold and tilde == "join" and closed)   # a hold keeps the word's end
+        closed = raw.endswith(" ") or (hold and tilde == "join" and closed)
         if cur.text.endswith("-") and hyphen != "keep":
             if hyphen == "join":
                 cur.text, closed = cur.text[:-1], False
@@ -111,11 +103,12 @@ def join_syllables(toks, tilde="join", hyphen="join"):
     return [t for t in out if t.text]
 
 
-@step(accents=False, map={})
-def unicode_fold(toks, accents=False, map={}):  # noqa: B006  (read only)
+words = join_syllables
+
+
+def unicode_fold(toks, accents=False, map=None):
     """One way to write the same character: typographic quotes and apostrophes as ', dashes as -,
-    ellipsis as ...; accents=true also drops accents and umlauts (ä -> a); map: your own
-    replacements, e.g. {ß: ss}."""
+    ellipsis as ...; accents=True also drops accents and umlauts (ä -> a); map: your own replacements."""
     out = []
     for t in toks:
         s = unicodedata.normalize("NFC", t.text)
@@ -130,43 +123,41 @@ def unicode_fold(toks, accents=False, map={}):  # noqa: B006  (read only)
     return out
 
 
-@step()
 def lowercase(toks):
     """Lower case."""
     return [t.like(t.text.lower()) for t in toks]
 
 
-@step(keep="'")
 def strip_punctuation(toks, keep="'"):
-    """Remove everything that is not a letter or digit (keep: these characters stay inside a word,
-    but not at its ends); empty tokens go."""
+    """Remove everything that is not a letter or digit (keep: these stay inside a word, not at its ends);
+    empty tokens go."""
     keep = keep or ""
     pat = re.compile(r"[^\w" + re.escape(keep) + "]") if keep else re.compile(r"[^\w]")
     out = []
     for t in toks:
-        s = pat.sub("", t.text).strip(keep) if keep else pat.sub("", t.text)
-        s = s.replace("_", "")
+        s = pat.sub("", t.text).replace("_", "")
+        s = s.strip(keep) if keep else s
         if s:
             out.append(t.like(s))
     return out
 
 
-@step()
 def drop_apostrophes(toks):
-    """Remove apostrophes inside words: don't = dont, geht's = gehts."""
+    """Remove apostrophes inside words: don't = dont."""
     return [t.like(t.text.replace("'", "")) for t in toks if t.text.replace("'", "")]
 
 
-@step(chars="-/")
 def split_on(toks, chars="-/"):
-    """Split words at these characters (rock-n-roll -> rock n roll)."""
+    """Split words at these characters."""
     out = []
     for t in toks:
         out += [t.like(p) for p in re.split("[" + re.escape(chars) + "]", t.text) if p]
     return out
 
 
-def _replace(toks, table):
+def replace(toks, map=None):
+    """Whole words replaced by your map ({word: replacement}); a replacement with spaces becomes several words."""
+    table = {str(k): v for k, v in (map or {}).items()}
     out = []
     for t in toks:
         rep = table.get(t.text)
@@ -174,145 +165,306 @@ def _replace(toks, table):
     return out
 
 
-@step(map={})
-def replace(toks, map={}):  # noqa: B006
-    """Whole words replaced by your map ({word: replacement}); a replacement with spaces becomes several
-    words. No built-in lists: what counts as the same word is yours to say."""
-    return _replace(toks, {str(k): v for k, v in (map or {}).items()})
-
-
-@step(words=[])
 def drop_words(toks, words=()):
-    """Leave these words out on both sides (none by default: name them, e.g. words: [oh, la])."""
+    """Leave these words out (your list)."""
     drop = {str(w).lower() for w in words or ()}
     return [t for t in toks if t.text.lower() not in drop]
 
 
-@step(pattern="", repl="")
 def regex(toks, pattern="", repl=""):
-    """A regular expression replaced in every word (Python re); empty results go."""
+    """A regular expression replaced in every word; empty results go."""
     if not pattern:
         return toks
     p = re.compile(pattern)
     return [t.like(s) for t in toks for s in [p.sub(repl, t.text)] if s]
 
 
-def load_custom(path: str | None = None) -> str | None:
-    """Your own parse steps (data/text_steps.py, @step), reloaded when the file changed; the error or None."""
-    path = path or _CUSTOM.get("path") or CUSTOM_PATH
-    if path != _CUSTOM.get("path"):
-        _CUSTOM.update(path=path, mtime=-1.0)
-    try:
-        mtime = os.path.getmtime(path) if os.path.exists(path) else None
-    except OSError:
-        mtime = None
-    if mtime == _CUSTOM["mtime"]:
-        return _CUSTOM["error"]
-    for n in _CUSTOM["names"]:
-        STEPS.pop(n, None)
-    _CUSTOM.update(mtime=mtime, error=None, names=[])
-    if mtime is None:
-        return None
-    before = set(STEPS)
-    _CUSTOM["loading"] = True
-    try:
-        spec = importlib.util.spec_from_file_location("ultrasinger_text_steps", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-    except Exception as e:  # noqa: BLE001  (a broken custom file never breaks the built-in steps)
-        _CUSTOM["error"] = f"{type(e).__name__}: {e}"
-    finally:
-        _CUSTOM["loading"] = False
-    _CUSTOM["names"] = sorted(set(STEPS) - before)
-    return _CUSTOM["error"]
+def normalize(toks, lower=True, punctuation=True, keep="'", quotes=True, accents=False):
+    """The usual cleaning in one call: quotes (and accents), lower case, punctuation."""
+    if quotes or accents:
+        toks = unicode_fold(toks, accents=accents)
+    if lower:
+        toks = lowercase(toks)
+    if punctuation:
+        toks = strip_punctuation(toks, keep=keep)
+    return toks
 
 
-# ----------------------------------------------------------------------------- definitions
+# ----------------------------------------------------------------------------- comparing
 
-def load(path: str = DEFAULT_PATH) -> dict:
-    """metrics.yaml, checked: {headline: {kind: name}, text: {name: definition}}."""
-    if not os.path.exists(path):
-        return {"headline": {}, "text": {}}
-    with open(path, encoding="utf-8") as f:
-        return check(yaml.safe_load(f) or {})
+@dataclass
+class Pair:
+    """Chart tokens and ours that belong together (one side empty: nothing on the other side)."""
+    chart: list
+    ours: list
+    cost: float = 0.0             # what the pairing paid for it (pair_in_order)
+
+    def __repr__(self):
+        return f"Pair({[t.text for t in self.chart]} ~ {[t.text for t in self.ours]})"
 
 
-def _steps_of(parse) -> list[tuple[str, dict]]:
-    out = []
-    for s in parse or []:
-        if isinstance(s, str):
-            out.append((s, {}))
-        elif isinstance(s, dict) and len(s) == 1:
-            (n, p), = s.items()
-            out.append((str(n), dict(p or {})))
+def _text(x) -> str:
+    if isinstance(x, Tok):
+        return x.text
+    if isinstance(x, (list, tuple)):
+        return "".join(_text(t) for t in x)
+    return str(x or "")
+
+
+def _sides(a, b):
+    return (a.chart, a.ours) if b is None and isinstance(a, Pair) else (a, b)
+
+
+def similarity(a, b=None) -> float:
+    """Edit similarity 0..1 (1 - normalised Levenshtein distance) of two texts, tokens or token lists;
+    similarity(pair) compares a pair's two sides (several tokens joined without spaces)."""
+    from rapidfuzz.distance import Levenshtein
+    a, b = _sides(a, b)
+    return Levenshtein.normalized_similarity(_text(a), _text(b))
+
+
+def same(a, b=None) -> bool:
+    """The same text (a pair's sides, several tokens joined without spaces)."""
+    a, b = _sides(a, b)
+    return _text(a) == _text(b)
+
+
+def _t0(x):
+    v = [t.t0 for t in (x if isinstance(x, (list, tuple)) else [x]) if t.t0 is not None]
+    return min(v) if v else None
+
+
+def _t1(x):
+    v = [t.t1 for t in (x if isinstance(x, (list, tuple)) else [x]) if t.t1 is not None]
+    return max(v) if v else None
+
+
+def gap(a, b=None) -> float | None:
+    """Seconds between the starts (ours - chart; None without times)."""
+    a, b = _sides(a, b)
+    s0, s1 = _t0(a), _t0(b)
+    return None if s0 is None or s1 is None else s1 - s0
+
+
+def overlap(a, b=None) -> float:
+    """Seconds both are sung at once (0 without times)."""
+    a, b = _sides(a, b)
+    a0, a1, b0, b1 = _t0(a), _t1(a), _t0(b), _t1(b)
+    if None in (a0, a1, b0, b1):
+        return 0.0
+    return max(0.0, min(a1, b1) - max(a0, b0))
+
+
+def pair_in_order(chart, ours, cost=None, missing=1.0, extra=1.0, join=None):
+    """Pairs in order (the alignment with the least total cost, like the word error rate):
+    cost(c, o) -> what pairing chart token c with our token o costs (None: never); default 0 if the
+    same text, else 1. missing / extra: what leaving one out costs. join(chart_tokens, our_tokens) ->
+    the cost of pairing two tokens with one (None: never; default: off), for words split differently."""
+    n, m = len(chart), len(ours)
+    sub = cost or (lambda c, o: 0.0 if c.text == o.text else 1.0)
+    INF = float("inf")
+    D = [[INF] * (m + 1) for _ in range(n + 1)]
+    B = [[0] * (m + 1) for _ in range(n + 1)]
+    C: dict = {}
+    D[0][0] = 0.0
+    for i in range(1, n + 1):
+        D[i][0], B[i][0] = D[i - 1][0] + missing, 2
+    for j in range(1, m + 1):
+        D[0][j], B[0][j] = D[0][j - 1] + extra, 3
+    for i in range(1, n + 1):
+        Di, Dp, Bi, ci = D[i], D[i - 1], B[i], chart[i - 1]
+        for j in range(1, m + 1):
+            best, how = INF, 0
+            c = sub(ci, ours[j - 1])
+            if c is not None:
+                best, how = Dp[j - 1] + c, 1
+            v = Dp[j] + missing
+            if v < best:
+                best, how = v, 2
+            v = Di[j - 1] + extra
+            if v < best:
+                best, how = v, 3
+            if join is not None:
+                if j >= 2:
+                    c = join([ci], ours[j - 2:j])
+                    if c is not None and Dp[j - 2] + c < best:
+                        best, how = Dp[j - 2] + c, 4
+                        C[(i, j)] = c
+                if i >= 2:
+                    c = join(chart[i - 2:i], [ours[j - 1]])
+                    if c is not None and D[i - 2][j - 1] + c < best:
+                        best, how = D[i - 2][j - 1] + c, 5
+                        C[(i, j)] = c
+            Di[j], Bi[j] = best, how
+    out, i, j = [], n, m
+    while i or j:
+        how = B[i][j]
+        if how == 1:
+            out.append(Pair([chart[i - 1]], [ours[j - 1]], D[i][j] - D[i - 1][j - 1]))
+            i, j = i - 1, j - 1
+        elif how == 2:
+            out.append(Pair([chart[i - 1]], [], missing))
+            i -= 1
+        elif how == 3:
+            out.append(Pair([], [ours[j - 1]], extra))
+            j -= 1
+        elif how == 4:
+            out.append(Pair([chart[i - 1]], ours[j - 2:j], C[(i, j)]))
+            i, j = i - 1, j - 2
         else:
-            raise ValueError(f"a parse step is a name or {{name: {{params}}}}, not {s!r}")
-    return out
+            out.append(Pair(chart[i - 2:i], [ours[j - 1]], C[(i, j)]))
+            i, j = i - 2, j - 1
+    return out[::-1]
 
 
-SCORE_DEFAULTS = {"cost": {"changed": 1.0, "missing": 1.0, "extra": 1.0, "near": 1.0, "split_merge": 0.25},
-                  "near_at": 0.75, "split_at": 0.9, "per": "chart"}
+def pair_by_time(chart, ours, within=0.5, by="start"):
+    """One-to-one pairs by time: by="start": starts at most `within` seconds apart (as many pairs as
+    possible, then the closest); by="overlap": sung at the same time (most overlap). Unpaired tokens come
+    as pairs with one side empty, everything in time order. Needs times on both sides."""
+    import numpy as np
+    from scipy.optimize import linear_sum_assignment
+    if any(t.t0 is None for t in ours) or any(t.t0 is None for t in chart):
+        raise ValueError("pair_by_time needs times on both sides (found lyrics have none): use pair_in_order")
+    n, m = len(chart), len(ours)
+    pairs = []
+    if n and m:
+        a0 = np.array([t.t0 for t in chart])
+        b0 = np.array([t.t0 for t in ours])
+        if by == "start":
+            d = np.abs(a0[:, None] - b0[None, :])
+            ok = d <= within
+            w = np.where(ok, d - 2 * (within + 1), 0.0)
+        elif by == "overlap":
+            a1 = np.array([t.t1 if t.t1 is not None else t.t0 for t in chart])
+            b1 = np.array([t.t1 if t.t1 is not None else t.t0 for t in ours])
+            ov = np.minimum(a1[:, None], b1[None, :]) - np.maximum(a0[:, None], b0[None, :])
+            ok = ov > 0
+            w = np.where(ok, -1.0 - ov, 0.0)
+        else:
+            raise ValueError('by: "start" or "overlap"')
+        rows, cols = linear_sum_assignment(w)
+        pairs = [(int(i), int(j)) for i, j in zip(rows, cols) if ok[i, j]]
+    pc, po = {i for i, _ in pairs}, {j for _, j in pairs}
+    out = [Pair([chart[i]], [ours[j]]) for i, j in pairs]
+    out += [Pair([chart[i]], []) for i in range(n) if i not in pc]
+    out += [Pair([], [ours[j]]) for j in range(m) if j not in po]
+    return sorted(out, key=lambda p: _t0(p.chart or p.ours) or 0.0)
 
 
-def check(doc: dict) -> dict:
-    """The definitions with defaults filled in; unknown steps, parameters, kinds or keys raise ValueError."""
-    load_custom()
-    if not isinstance(doc, dict):
-        raise ValueError("metrics.yaml: a mapping with text: (and headline:)")
-    unknown = set(doc) - {"text", "headline"}
-    if unknown:
-        raise ValueError(f"metrics.yaml: unknown keys {sorted(map(str, unknown))} (text, headline)")
-    out = {"headline": dict(doc.get("headline") or {}), "text": {}}
-    for name, d in (doc.get("text") or {}).items():
-        where = f"text.{name}"
-        if not re.fullmatch(r"[a-z][a-z0-9_]*", str(name)):
-            raise ValueError(f"{where}: a metric name is lower case letters, digits and _")
-        if not isinstance(d, dict):
-            raise ValueError(f"{where}: a mapping with checkpoints, parse, score")
-        bad = set(d) - {"checkpoints", "parse", "score", "about"}
+# ----------------------------------------------------------------------------- judgements and metrics
+
+@dataclass
+class Judgement:
+    """What happened to some chart tokens and some of ours: your category and its cost."""
+    category: str
+    cost: float
+    chart: list
+    ours: list
+    note: str = ""
+
+
+def _toks(x) -> list:
+    if x is None:
+        return []
+    if isinstance(x, Tok):
+        return [x]
+    return list(x)
+
+
+def judge(category: str, cost: float = 0.0, chart=None, ours=None, note: str = "") -> Judgement:
+    """A judgement: chart / ours a token, a list of them or None."""
+    return Judgement(str(category), float(cost), _toks(chart), _toks(ours), str(note))
+
+
+@dataclass
+class Metric:
+    name: str
+    fn: object
+    checkpoints: tuple
+    per: object
+    doc: str
+
+
+_REGISTRY: list = []
+
+
+def metric(checkpoints=KINDS, per="chart", name: str | None = None):
+    """A text metric: fn(chart, ours) -> [judge(...)]. checkpoints: what it scores (words, lyrics,
+    syllables); per: the score's denominator ("chart" tokens judged, the "longer" side, or a function
+    of the judgements)."""
+    def wrap(fn):
+        cps = (checkpoints,) if isinstance(checkpoints, str) else tuple(checkpoints)
+        bad = set(cps) - set(KINDS)
         if bad:
-            raise ValueError(f"{where}: unknown keys {sorted(map(str, bad))} (checkpoints, parse, score, about)")
-        on = d.get("checkpoints") or list(KINDS)
-        on = [on] if isinstance(on, str) else list(on)
-        if set(on) - set(KINDS):
-            raise ValueError(f"{where}.checkpoints: {list(KINDS)}")
-        steps = []
-        for sname, params in _steps_of(d.get("parse")):
-            if sname not in STEPS:
-                raise ValueError(f"{where}.parse: no step {sname!r} (steps: {sorted(STEPS)})")
-            extra = set(params) - set(STEPS[sname].defaults)
-            if extra:
-                raise ValueError(f"{where}.parse.{sname}: no parameter {sorted(extra)} (parameters: {sorted(STEPS[sname].defaults)})")
-            steps.append((sname, {**copy.deepcopy(STEPS[sname].defaults), **params}))
-        if not steps or steps[0][0] != "join_syllables":
-            steps.insert(0, ("join_syllables", dict(STEPS["join_syllables"].defaults)))
-        sc = d.get("score") or {}
-        bad = set(sc) - set(SCORE_DEFAULTS)
-        if bad:
-            raise ValueError(f"{where}.score: unknown keys {sorted(bad)} ({sorted(SCORE_DEFAULTS)})")
-        cost = {**SCORE_DEFAULTS["cost"], **(sc.get("cost") or {})}
-        bad = set(cost) - set(SCORE_DEFAULTS["cost"])
-        if bad:
-            raise ValueError(f"{where}.score.cost: unknown costs {sorted(bad)} ({sorted(SCORE_DEFAULTS['cost'])})")
-        for k, v in cost.items():
-            if v is not None and (not isinstance(v, (int, float)) or v < 0):
-                raise ValueError(f"{where}.score.cost.{k}: a number >= 0 (split_merge: null = off)")
-        near_at = float(sc.get("near_at", SCORE_DEFAULTS["near_at"]))
-        split_at = float(sc.get("split_at", SCORE_DEFAULTS["split_at"]))
-        per = sc.get("per", "chart")
-        if per not in ("chart", "longer"):
-            raise ValueError(f"{where}.score.per: chart | longer")
-        out["text"][name] = {"on": on, "parse": steps, "cost": {k: None if v is None else float(v) for k, v in cost.items()},
-                             "near_at": near_at, "split_at": split_at, "per": per, "about": str(d.get("about") or "")}
-    for kind, name in out["headline"].items():
-        if kind not in KINDS:
-            raise ValueError(f"headline: checkpoints are {list(KINDS)}, not {kind!r}")
-        if name not in out["text"] or kind not in out["text"][name]["on"]:
-            raise ValueError(f"headline.{kind}: no text metric {name!r} that scores {kind}")
-    return out
+            raise ValueError(f"{fn.__name__}: checkpoints are {KINDS}, not {sorted(bad)}")
+        _REGISTRY.append(Metric(name or fn.__name__, fn, cps, per, (fn.__doc__ or "").strip()))
+        return fn
+    return wrap
 
 
-# ----------------------------------------------------------------------------- tokens of both sides
+class MetricsError(Exception):
+    """An error in text_metrics.py, with the line it is on."""
+
+    def __init__(self, message: str, line: int | None = None):
+        super().__init__(message)
+        self.line = line
+
+
+def _line_of(e: BaseException) -> int | None:
+    if isinstance(e, SyntaxError) and e.filename == FILENAME:
+        return e.lineno
+    for fr in reversed(traceback.extract_tb(e.__traceback__)):
+        if fr.filename == FILENAME:
+            return fr.lineno
+    return None
+
+
+def compile_text(text: str) -> tuple[dict, dict]:
+    """The metrics of a text_metrics.py text: ({name: Metric}, HEADLINE); MetricsError with the line."""
+    _REGISTRY.clear()
+    env: dict = {"__name__": "text_metrics"}
+    try:
+        exec(compile(text, FILENAME, "exec"), env)  # noqa: S102  (your own metrics file, local)
+    except Exception as e:  # noqa: BLE001
+        _REGISTRY.clear()
+        raise MetricsError(f"{type(e).__name__}: {e}", _line_of(e)) from None
+    found = {m.name: m for m in _REGISTRY}
+    _REGISTRY.clear()
+    head = env.get("HEADLINE") or {}
+    if not isinstance(head, dict):
+        raise MetricsError("HEADLINE: a dict {checkpoint: metric name}")
+    for kind, n in head.items():
+        if kind not in KINDS or n not in found or kind not in found[n].checkpoints:
+            raise MetricsError(f"HEADLINE[{kind!r}] = {n!r}: no metric of that name scoring {kind}")
+    return found, dict(head)
+
+
+_CACHE: dict = {}
+
+
+def load_file(path: str = DEFAULT_PATH) -> tuple[dict, dict, str]:
+    """The metrics of the file (cached by its content): ({name: Metric}, HEADLINE, text)."""
+    if not os.path.exists(path):
+        return {}, {}, ""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    key = (path, hashlib.sha1(text.encode()).hexdigest())
+    if key not in _CACHE:
+        _CACHE.clear()
+        _CACHE[key] = compile_text(text)
+    found, head = _CACHE[key]
+    return found, head, text
+
+
+def params_for(path: str = DEFAULT_PATH) -> dict:
+    """What the plan's metric parameters carry of the text metrics (in the metric version): the file,
+    its content's hash, the names, the headline."""
+    found, head, text = load_file(path)
+    return {"text": {"file": path, "sha": hashlib.sha1(text.encode()).hexdigest()[:12], "names": sorted(found)},
+            "headline": head}
+
+
+# ----------------------------------------------------------------------------- both sides, scoring
 
 def chart_tokens(gt) -> list[Tok]:
     """The chart's syllables: every note with text, its spaces and ~ as written, its line."""
@@ -334,133 +486,116 @@ def our_tokens(kind: str, data) -> list[Tok]:
     raise ValueError(f"no text in {kind}")
 
 
-def parse(steps: list, toks: list[Tok], trace: list | None = None) -> list[Tok]:
-    for name, params in steps:
-        toks = STEPS[name].fn(toks, **params)
-        if trace is not None:
-            trace.append((name, toks))
-    return toks
-
-
-# ----------------------------------------------------------------------------- the alignment
-
-def align(ref: list[str], hyp: list[str], cost: dict, near_at: float, split_at: float = 0.9):
-    """Minimal-cost alignment: [(op, ref indices, hyp indices, cost)] in order.
-    ops: ok, near (a spelling variant), changed, missing, extra, merge (two of ours = one chart
-    word), split (one of ours = two chart words); a split or merge needs the two joined to be at
-    least split_at alike (and costs split_merge plus near x the rest)."""
-    from rapidfuzz.distance import Levenshtein
-    from rapidfuzz.process import cdist
-    n, m = len(ref), len(hyp)
-    near, chg, miss, ext, sm = cost["near"], cost["changed"], cost["missing"], cost["extra"], cost["split_merge"]
-
-    def sub_cost(s):
-        return 0.0 if s >= 1.0 else near * (1.0 - s) if s >= near_at else chg
-    S = cdist(ref, hyp, scorer=Levenshtein.normalized_similarity).tolist() if n and m else []
-    use_sm = sm is not None and n and m
-    SM = cdist(ref, [hyp[j] + hyp[j + 1] for j in range(m - 1)], scorer=Levenshtein.normalized_similarity).tolist() if use_sm and m > 1 else None
-    SS = cdist([ref[i] + ref[i + 1] for i in range(n - 1)], hyp, scorer=Levenshtein.normalized_similarity).tolist() if use_sm and n > 1 else None
-    INF = float("inf")
-    D = [[INF] * (m + 1) for _ in range(n + 1)]
-    B = [[0] * (m + 1) for _ in range(n + 1)]
-    D[0][0] = 0.0
-    for i in range(1, n + 1):
-        D[i][0], B[i][0] = D[i - 1][0] + miss, 2
-    for j in range(1, m + 1):
-        D[0][j], B[0][j] = D[0][j - 1] + ext, 3
-    for i in range(1, n + 1):
-        Di, Dp, Si = D[i], D[i - 1], S[i - 1]
-        Bi = B[i]
-        for j in range(1, m + 1):
-            best, how = Dp[j - 1] + sub_cost(Si[j - 1]), 1
-            v = Dp[j] + miss
-            if v < best:
-                best, how = v, 2
-            v = Di[j - 1] + ext
-            if v < best:
-                best, how = v, 3
-            if SM is not None and j >= 2:                 # chart word i = ours j-1 + j
-                s = SM[i - 1][j - 2]
-                if s >= split_at:
-                    v = Dp[j - 2] + sm + (near * (1.0 - s) if s < 1.0 else 0.0)
-                    if v < best:
-                        best, how = v, 4
-            if SS is not None and i >= 2:                 # chart words i-1 + i = ours j
-                s = SS[i - 2][j - 1]
-                if s >= split_at:
-                    v = D[i - 2][j - 1] + sm + (near * (1.0 - s) if s < 1.0 else 0.0)
-                    if v < best:
-                        best, how = v, 5
-            Di[j], Bi[j] = best, how
-    ops, i, j = [], n, m
-    while i or j:
-        how = B[i][j]
-        if how == 1:
-            s = S[i - 1][j - 1]
-            c = sub_cost(s)
-            ops.append(("ok" if c == 0 else "near" if s >= near_at else "changed", [i - 1], [j - 1], c))
-            i, j = i - 1, j - 1
-        elif how == 2:
-            ops.append(("missing", [i - 1], [], miss))
-            i -= 1
-        elif how == 3:
-            ops.append(("extra", [], [j - 1], ext))
-            j -= 1
-        elif how == 4:
-            ops.append(("merge", [i - 1], [j - 2, j - 1], D[i][j] - D[i - 1][j - 2]))
-            i, j = i - 1, j - 2
-        else:
-            ops.append(("split", [i - 2, i - 1], [j - 1], D[i][j] - D[i - 2][j - 1]))
-            i, j = i - 2, j - 1
-    return ops[::-1], D[n][m]
-
-
 @dataclass
 class Result:
     score: float | None
     total: float
-    denom: int
-    ops: list                 # (op, ref indices, hyp indices, cost)
-    chart: list[Tok]
-    ours: list[Tok]
-    counts: dict
+    denom: float
+    judgements: list
+    categories: dict             # category -> [count, cost]
 
 
-def evaluate(defn: dict, gt, kind: str, data, trace: dict | None = None) -> Result:
-    """One text metric on one step's stored view; trace: filled with each side's tokens after every step."""
+def evaluate(m: Metric, gt, kind: str, data) -> Result:
+    """One metric on one step's stored view; MetricsError (with the line) when your code fails."""
     from evaluation.metrics.common import use_text
-    ct = parse(defn["parse"], chart_tokens(gt), trace.setdefault("chart", []) if trace is not None else None)
-    ot = parse(defn["parse"], our_tokens(kind, data), trace.setdefault("ours", []) if trace is not None else None)
-    ops, total = align([t.text for t in ct], [t.text for t in ot], defn["cost"], defn["near_at"], defn.get("split_at", 0.9))
-    denom = max(len(ct), len(ot)) if defn["per"] == "longer" else len(ct)
-    counts = {k: 0 for k in ("ok", "near", "changed", "missing", "extra", "merge", "split")}
-    for op, *_ in ops:
-        counts[op] += 1
-    score = max(0.0, 1.0 - total / denom) if denom and use_text(gt) else None
-    return Result(score, total, denom, ops, ct, ot, counts)
+    ct, ot = chart_tokens(gt), our_tokens(kind, data)
+    try:
+        js = list(m.fn(ct, ot) or [])
+        bad = [j for j in js if not isinstance(j, Judgement)]
+        if bad:
+            raise TypeError(f"return judge(...) items, not {type(bad[0]).__name__}")
+        if callable(m.per):
+            denom = float(m.per(js))
+        else:
+            nc = len({id(t) for j in js for t in j.chart})
+            no = len({id(t) for j in js for t in j.ours})
+            denom = float(max(nc, no) if m.per == "longer" else nc)
+    except Exception as e:  # noqa: BLE001
+        raise MetricsError(f"{m.name}: {type(e).__name__}: {e}", _line_of(e)) from None
+    total = sum(j.cost for j in js)
+    cats: dict = {}
+    for j in js:
+        c = cats.setdefault(j.category, [0, 0.0])
+        c[0] += 1
+        c[1] += j.cost
+    score = max(0.0, 1.0 - total / denom) if denom > 0 and use_text(gt) else None
+    return Result(score, total, denom, js, cats)
 
 
-def values(text_defs: dict, kind: str, gt, data) -> dict:
-    """Every text metric that scores this checkpoint: {name: score} (for the step metrics)."""
+def values(text: dict | None, kind: str, gt, data) -> dict:
+    """Every text metric of the plan's file that scores this checkpoint: {name: score}."""
+    if not text or not text.get("file"):
+        return {}
+    found, _, _ = load_file(text["file"])
     out = {}
-    for name, d in (text_defs or {}).items():
-        if kind in d["on"]:
-            r = evaluate(d, gt, kind, data)
+    for name, m in found.items():
+        if kind in m.checkpoints:
+            r = evaluate(m, gt, kind, data)
             if r.score is not None:
                 out[name] = r.score
     return out
 
 
 def line_losses(r: Result, n_lines: int) -> list[dict]:
-    """Per chart line: the cost by op in points (100 x cost / denominator), extras with the word before."""
-    out = [dict.fromkeys(("changed", "near", "missing", "extra", "split"), 0.0) for _ in range(n_lines)]
+    """Per chart line: cost by category in points (100 x cost / denominator); a judgement without chart
+    tokens (an extra word) counts on the line before it."""
+    out = [{} for _ in range(n_lines)]
     last = 0
-    for op, ri, _hi, c in r.ops:
-        if ri:
-            last = r.chart[ri[0]].line
-        if op == "ok" or not r.denom:
-            continue
-        key = "split" if op in ("merge", "split") else op
-        if 0 <= last < n_lines:
-            out[last][key] += 100.0 * c / r.denom
+    for j in r.judgements:
+        if j.chart:
+            last = j.chart[0].line
+        if j.cost and r.denom and 0 <= last < n_lines:
+            out[last][j.category] = out[last].get(j.category, 0.0) + 100.0 * j.cost / r.denom
     return out
+
+
+TEMPLATE = '''"""Text metrics: what counts as changed, missing, extra (or any category you name) and what it costs.
+
+Each @metric function gets the chart's tokens and ours (Tok: text, t0, t1, line) and returns judgements:
+judge(category, cost, chart=..., ours=...). score = 1 - sum of costs / chart tokens judged.
+Helpers: words, normalize, similarity, same, gap, overlap, pair_in_order, pair_by_time (docs in
+src/evaluation/textmetrics.py and in the workbench). Edited in the workbench (Metrics) next to live
+results; measured steps are scored again when this file changes, without a run.
+"""
+from evaluation.textmetrics import *  # noqa: F403
+
+HEADLINE = {}   # e.g. {"words": "words_by_time"}: a checkpoint's main value (else the built-in)
+
+
+@metric(checkpoints=("words", "lyrics", "syllables"))
+def words_wer(chart, ours):
+    """The built-in word accuracy (1 - word error rate), for comparison: words in order, every
+    difference costs 1."""
+    chart = normalize(words(chart, tilde="split"))
+    ours = normalize(words(ours, tilde="split"))
+    out = []
+    for p in pair_in_order(chart, ours):
+        if not p.ours:
+            out.append(judge("missing", 1, chart=p.chart))
+        elif not p.chart:
+            out.append(judge("extra", 1, ours=p.ours))
+        elif same(p):
+            out.append(judge("right", 0, p.chart, p.ours))
+        else:
+            out.append(judge("changed", 1, p.chart, p.ours))
+    return out
+
+
+@metric(checkpoints=("words", "syllables"))
+def words_by_time(chart, ours):
+    """An example to rewrite: words paired by when they are sung (starts within 0.5 s), so a missing
+    word is one nobody sings near its time; a paired word costs by how different its text is."""
+    chart = normalize(words(chart))
+    ours = normalize(words(ours))
+    out = []
+    for p in pair_by_time(chart, ours, within=0.5):
+        if not p.ours:
+            out.append(judge("missing", 1, chart=p.chart))
+        elif not p.chart:
+            out.append(judge("extra", 1, ours=p.ours))
+        elif same(p):
+            out.append(judge("right", 0, p.chart, p.ours))
+        else:
+            out.append(judge("changed", 1 - similarity(p), p.chart, p.ours))
+    return out
+'''

@@ -273,25 +273,21 @@ def test_songs_labels_pool_and_picked_runs(ui, tmp_path, monkeypatch):
     assert _post(base + "/api/start", {"cmd": "exp", "name": exp, "pick": [train[0]]})[0] == 400        # hard now: not train
 
 
-def test_the_metric_lab_endpoints(ui, tmp_path, monkeypatch):
+def test_the_metric_lab_endpoints(ui, tmp_path):
     from evaluation import textmetrics as tm
     base, bench = ui
-    repo_metrics = open(bench.plan["metrics_path"], encoding="utf-8").read()
-    bench.plan["metrics_path"] = str(tmp_path / "metrics.yaml")
-    (tmp_path / "metrics.yaml").write_text(repo_metrics, encoding="utf-8")
-    monkeypatch.setattr(tm, "CUSTOM_PATH", str(tmp_path / "text_steps.py"))
-    monkeypatch.setitem(tm._CUSTOM, "path", str(tmp_path / "text_steps.py"))
+    bench.plan["metrics_path"] = str(tmp_path / "text_metrics.py")
     code, page = _get(base + "/api/lab")
     d = json.loads(page)
-    assert code == 200 and d["text"] == repo_metrics and any(s["name"] == "join_syllables" for s in d["steps"])
-    assert not d["custom"]["exists"] and "@step" in d["custom"]["text"]
-    code, r = _post(base + "/api/lab/preview", {"text": repo_metrics, "metric": "words_lenient", "overrides": [], "pos": 0, "step": "x"})
+    assert code == 200 and d["text"] == tm.TEMPLATE and not d["exists"] and d["metrics"] == ["words_by_time", "words_wer"]
+    assert any(h["name"] == "pair_by_time" and "within" in h["sig"] for h in d["helpers"])
+    code, r = _post(base + "/api/lab/preview", {"text": tm.TEMPLATE, "metric": "words_wer", "overrides": [], "pos": 0, "step": "x"})
     assert code == 200 and "Measure it first" in r["error"]
-    assert _post(base + "/api/lab/preview", {"text": repo_metrics, "metric": "m", "overrides": [], "pos": "x", "step": "x"})[0] == 400
-    assert _post(base + "/api/lab/save", {"text": "text: {m: {parse: [nope]}}", "version": d["version"]})[0] == 400
-    code, r = _post(base + "/api/lab/save", {"text": repo_metrics + "\n", "version": d["version"]})
-    assert code == 200 and (tmp_path / "metrics.yaml").read_text(encoding="utf-8") == repo_metrics + "\n"
-    code, r = _post(base + "/api/lab/custom", {"text": d["custom"]["text"]})
-    assert code == 200 and r["error"] is None and any(s["name"] == "drop_short" and s["custom"] for s in r["steps"])
-    code, r = _post(base + "/api/lab/custom", {"text": "def x(:\n"})
-    assert "SyntaxError" in r["error"]
+    code, r = _post(base + "/api/lab/preview", {"text": "def x(:\n", "metric": "words_wer", "overrides": [], "pos": 0, "step": "x"})
+    assert r["line"] == 1 and "SyntaxError" in r["error"]
+    assert _post(base + "/api/lab/preview", {"text": "x", "metric": "m", "overrides": [], "pos": "x", "step": "x"})[0] == 400
+    code, r = _post(base + "/api/lab/save", {"text": "def x(:\n", "version": d["version"]})
+    assert code == 400 and "line 1" in r["error"]
+    code, r = _post(base + "/api/lab/save", {"text": tm.TEMPLATE, "version": d["version"]})
+    assert code == 200 and (tmp_path / "text_metrics.py").read_text(encoding="utf-8") == tm.TEMPLATE
+    assert "text" in bench.plan["metrics"] and bench.plan["metrics"]["text"]["names"] == ["words_by_time", "words_wer"]

@@ -63,8 +63,15 @@ def load(path: str = ROOT, config_path: str | None = None) -> dict:
     for key in ("results", "work"):
         plan["evaluation"][key] = os.path.join(here, plan["evaluation"][key])
     from evaluation import metrics, textmetrics
-    plan["metrics_path"] = os.path.join(here, "metrics.yaml")
-    plan["metrics"] = {**(plan.get("metrics") or {}), **textmetrics.load(plan["metrics_path"])}   # text metrics (metrics.yaml)
+    plan["metrics_path"] = os.path.join(here, "text_metrics.py")
+    try:                                                       # text metrics (text_metrics.py)
+        text = textmetrics.params_for(plan["metrics_path"])
+    except textmetrics.MetricsError as e:                      # loudly, but the workbench still opens to fix it
+        import logging
+        plan["metrics_error"] = f"text_metrics.py line {e.line}: {e}" if e.line else f"text_metrics.py: {e}"
+        logging.getLogger("ultrasinger.plan").warning(f"{plan['metrics_error']} (text metrics left out)")
+        text = {}
+    plan["metrics"] = {**(plan.get("metrics") or {}), **text}
     plan["metrics"] = metrics.resolve(plan.get("metrics"))     # defaults + overrides; unknown names refused
     from evaluation.rescore import variants
     variants(plan)                                             # metric variants: same check
