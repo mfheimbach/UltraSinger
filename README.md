@@ -101,6 +101,22 @@ beats the noise (noise SD x sqrt(2 ln k) for k candidates), prefers faster setti
 scores the final combination once on holdout songs no decision has seen. Holdout and test are for
 decisions only: experiments run on train; `us adopt` burns the holdout songs it was decided on.
 
+## Models trained on your songs
+
+Three candidate steps learn from the train songs (never holdout or test); their models are derived from
+your song library and stay outside the repository (`~/.cache/ultrasinger/models/`). The ideas and much
+of the code come from MrDix's UltraSinger fork (MIT).
+
+```bash
+us exp word_placement --steps            # stores pitch tracks and charts of train songs (any --steps run does)
+us train pitch-context                   # notes.pitch_context: a note's pitch from its musical context
+us train chart-confidence                # write.confidence: how far a chart can be trusted, per song and line
+us train segmentation --extract          # segment.learned: note segmentation learned from the charts (GPU)
+```
+
+`us exp engines` then compares them with the current configuration (`pitch_context`,
+`learned_segmentation`); `write.confidence` writes `<song> [Confidence].json` next to a chart.
+
 ## Other commands
 
 ```bash
