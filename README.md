@@ -83,11 +83,14 @@ us ui --open                     # the workbench: the pipeline as the bench (mov
 
 Text metrics live in `metrics/text/` as ordinary code you own: `parse.py` (tokens table in, tokens table
 out: syllables into words, cleaning), `pair.py` (tokens in, pairs out: by text alone in order, or by time),
-`grade.py` (pairs in, pairs out: your categories and costs, the time shift of text matches), `metrics.py`
+`grade.py` (pairs in, pairs out: your categories and costs, the time shift of text matches), `sounds.py`
+(how words sound: IPA from gruut, a feature distance from panphon, both MIT), `metrics.py`
 (which steps make a metric; `HEADLINE`) and `checks.py` (small examples that must hold). The runner in
 `src/evaluation/textmetrics.py` only feeds the steps and records each one's table; nothing happens in
 between. `words_wer` reproduces the built-in word accuracy; `words_text` grades text alone (times ignored);
-`words_timing` measures how far the text matches are off in time. The workbench's Metrics edits the files on
+`words_sound` is `words_text` where a word costs by its sound instead when that is closer (colour/color,
+nite/night: chart language from `#LANGUAGE`; en, de, es, fr, it, nl, pt); `words_timing` measures how far the
+text matches are off in time. The workbench's Metrics edits the files on
 one half of the screen with live results on the other: per song, per line, and the table after every stage.
 When they change, measured steps are scored again from what they wrote (`results/steps/views`), no run.
 

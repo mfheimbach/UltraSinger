@@ -3,14 +3,27 @@ times and chart line of both sides added by describe() so the grade steps and th
 import pandas as pd
 from rapidfuzz.distance import Levenshtein
 
+from . import sounds as _sounds
+
 
 def similarity(a, b):
     """Edit similarity 0..1 of two texts (1 - normalised Levenshtein distance)."""
     return Levenshtein.normalized_similarity(a, b)
 
 
+def word_cost(a, b, a_ipa=None, b_ipa=None):
+    """The cost of pairing two words: 1 - letter similarity, or 1 - sound similarity where that is
+    smaller (both IPA given, see parse.phonemes)."""
+    if a == b:
+        return 0.0
+    c = 1.0 - similarity(a, b)
+    s = _sounds.similarity(a_ipa, b_ipa)
+    return c if s is None else min(c, 1.0 - s)
+
+
 def describe(pairs, t):
-    """Adds chart_text, ours_text (several tokens joined by spaces), chart_t0, ours_t0, line."""
+    """Adds chart_text, ours_text (several tokens joined by spaces), chart_t0, ours_t0, line; and
+    chart_ipa, ours_ipa (joined without spaces) when the tokens have ipa."""
     tok = t.set_index("id")
     def text(ids):
         return " ".join(tok.at[i, "text"] for i in ids)
@@ -22,19 +35,39 @@ def describe(pairs, t):
         if len(ids):
             last = int(tok.at[ids[0], "line"])
         lines.append(last)
-    return pairs.assign(chart_text=pairs["chart"].map(text), ours_text=pairs["ours"].map(text),
-                        chart_t0=pairs["chart"].map(t0), ours_t0=pairs["ours"].map(t0), line=lines)
+    pairs = pairs.assign(chart_text=pairs["chart"].map(text), ours_text=pairs["ours"].map(text),
+                         chart_t0=pairs["chart"].map(t0), ours_t0=pairs["ours"].map(t0), line=lines)
+    if "ipa" in tok.columns:
+        def ipa(ids):
+            v = [tok.at[i, "ipa"] for i in ids]
+            return "".join(v) if v and all(isinstance(x, str) for x in v) else None
+        pairs = pairs.assign(chart_ipa=pairs["chart"].map(ipa), ours_ipa=pairs["ours"].map(ipa))
+    return pairs
 
 
-def in_order(t, cost=None, missing=1.0, extra=1.0, join=None):
+def in_order(t, cost=None, missing=1.0, extra=1.0, join=None, sounds=False):
     """Pairs by text alone, in order, ignoring all times (the alignment with the least total cost, as the
     word error rate does). cost(chart_text, ours_text) -> the cost of pairing two words (default: 0 if
-    equal, else 1 - similarity); missing / extra: the cost of leaving one out; join(chart_text, ours_text)
+    equal, else 1 - similarity); sounds: the default cost is word_cost with the tokens' ipa (needs
+    parse.phonemes first); missing / extra: the cost of leaving one out; join(chart_text, ours_text)
     -> the cost of pairing two tokens with one, joined without a space (default: off)."""
     c = t[t["side"] == "chart"].reset_index(drop=True)
     o = t[t["side"] == "ours"].reset_index(drop=True)
     ct, ot = list(c["text"]), list(o["text"])
-    sub = cost or (lambda a, b: 0.0 if a == b else 1.0 - similarity(a, b))
+    if sounds and cost is None:
+        if "ipa" not in t.columns:
+            raise ValueError("in_order(sounds=True) needs the ipa column: add parse.phonemes to the parse steps")
+        ci, oi = list(c["ipa"]), list(o["ipa"])
+        memo = {}
+        def sub_ij(i, j):
+            k = (ct[i], ot[j])
+            if k not in memo:
+                memo[k] = word_cost(ct[i], ot[j], ci[i], oi[j])
+            return memo[k]
+    else:
+        sub = cost or (lambda a, b: 0.0 if a == b else 1.0 - similarity(a, b))
+        def sub_ij(i, j):
+            return sub(ct[i], ot[j])
     n, m = len(ct), len(ot)
     INF = float("inf")
     D = [[INF] * (m + 1) for _ in range(n + 1)]
@@ -46,7 +79,7 @@ def in_order(t, cost=None, missing=1.0, extra=1.0, join=None):
         D[0][j], B[0][j] = D[0][j - 1] + extra, 3
     for i in range(1, n + 1):
         for j in range(1, m + 1):
-            best, how = D[i - 1][j - 1] + sub(ct[i - 1], ot[j - 1]), 1
+            best, how = D[i - 1][j - 1] + sub_ij(i - 1, j - 1), 1
             if D[i - 1][j] + missing < best:
                 best, how = D[i - 1][j] + missing, 2
             if D[i][j - 1] + extra < best:

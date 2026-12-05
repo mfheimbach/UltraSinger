@@ -27,7 +27,7 @@ import pandas as pd
 KINDS = ("words", "lyrics", "syllables")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WORKSPACE = os.path.join(ROOT, "metrics", "text")
-FILES = ("parse.py", "pair.py", "grade.py", "metrics.py", "checks.py")
+FILES = ("parse.py", "pair.py", "grade.py", "sounds.py", "metrics.py", "checks.py")
 
 
 @dataclass
@@ -212,6 +212,8 @@ def run(m: Metric, gt, kind: str, data, trace: bool = False, root: str | None = 
     from evaluation.metrics.common import use_text
     root = root or ""
     t = inputs(gt, kind, data)
+    language = getattr(gt, "language", "") or ""
+    t.attrs["language"] = language              # for parse steps that need it (parse.phonemes)
     tr = [("inputs", "tokens", t.copy())] if trace else []
     stage = "?"
     try:
@@ -220,6 +222,7 @@ def run(m: Metric, gt, kind: str, data, trace: bool = False, root: str | None = 
             t = fn(t)
             if not isinstance(t, pd.DataFrame) or not {"side", "text", "id"} <= set(t.columns):
                 raise TypeError(f"a parse step returns the tokens table (side, id, text, ...), not {type(t).__name__}")
+            t.attrs.setdefault("language", language)   # a new table loses pandas attrs
             if trace:
                 tr.append((stage, "tokens", t.copy()))
         stage = _name(m.pair)

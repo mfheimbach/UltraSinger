@@ -3,6 +3,7 @@
     parse.py    tokens -> tokens   (both sides: syllables into words, cleaning, ...)
     pair.py     tokens -> pairs    (which chart tokens and which of ours belong together)
     grade.py    pairs  -> pairs    (category and cost of every pair; anything else you want to see)
+    sounds.py   how words sound: IPA (gruut) and a feature distance between two IPA strings (panphon)
     metrics.py  METRICS: which steps make a metric; HEADLINE: a checkpoint's main value
     checks.py   check_ functions: small examples that must hold, run on every edit
 

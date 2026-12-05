@@ -66,6 +66,16 @@ def test_text_ignores_time_and_timing_measures_only_matched_words(gt, ws):
     assert ta.score > 0.9 and tb.score < 0.3 and set(tb.pairs["category"]) <= {"late", "early", "in time", "not matched"}
 
 
+def test_sounds_use_the_chart_language_and_never_cost_more_than_letters(gt, ws):
+    w = _words(gt, random.Random(3), timed=True)
+    r = tm.run(ws.metrics["words_sound"], gt, "words", lines.view("words", w), trace=True, root=ws.root)
+    t = r.tokens
+    assert t["ipa"].notna().mean() > 0.9, t.attrs                  # the chart's #LANGUAGE reached parse.phonemes
+    assert {"chart_ipa", "ours_ipa"} <= set(r.pairs.columns)
+    letters = tm.run(ws.metrics["words_text"], gt, "words", lines.view("words", w), root=ws.root)
+    assert r.score >= letters.score - 1e-9
+
+
 def test_the_trace_has_every_stage(gt, ws):
     r = tm.run(ws.metrics["words_timing"], gt, "words", lines.view("words", _words(gt, random.Random(2), True)), trace=True, root=ws.root)
     names = [s for s, _, _ in r.trace]

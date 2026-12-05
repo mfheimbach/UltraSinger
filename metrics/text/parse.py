@@ -78,3 +78,13 @@ def drop(t, words=(), side=None):
     gone = {w.lower() for w in words}
     keep = ~(t["text"].str.lower().isin(gone) & ((t["side"] == side) if side else True))
     return t[keep].reset_index(drop=True)
+
+
+def phonemes(t, language=None):
+    """Adds ipa: how each token sounds (sounds.ipa), in the chart's language (t.attrs["language"], or
+    `language` to force one, e.g. "en"). Languages gruut does not know get ipa None: letters only."""
+    from . import sounds
+    lang = sounds.gruut_language(language or t.attrs.get("language"))
+    if lang is None:
+        return t.assign(ipa=None)
+    return t.assign(ipa=[sounds.ipa(w, lang) or None for w in t["text"]])

@@ -49,6 +49,8 @@ dependencies = [
     "jiwer",
     "optuna",
     "rich>=14.3.3",      # progress bars of long runs
+    "gruut[de,es,fr,it,nl,pt]",  # metrics/text/sounds.py: IPA of words (MIT)
+    "panphon",           # metrics/text/sounds.py: distance between sounds (MIT)
 ]
 
 [project.scripts]

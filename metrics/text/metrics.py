@@ -24,6 +24,11 @@ METRICS = {
         parse=[parse.words, parse.clean],
         pair=pair.in_order,
         grade=[grade.text, grade.shift]),
+    "words_sound": Metric(
+        about="as words_text, but a word that sounds like the chart's costs by how it sounds (IPA), if that is closer",
+        parse=[parse.words, parse.clean, parse.phonemes],
+        pair=partial(pair.in_order, sounds=True),
+        grade=[partial(grade.text, sounds=True), grade.shift]),
     "words_timing": Metric(
         about="how far the words whose text matched are off in time (text errors left out)",
         checkpoints=("words", "syllables"),

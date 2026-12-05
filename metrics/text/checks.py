@@ -32,3 +32,10 @@ def check_holds_join_their_word():
     t = pd.DataFrame(rows)
     t.insert(1, "id", range(len(t)))
     assert list(parse.words(t)["text"]) == ["Liebe"]
+
+
+def check_a_word_that_sounds_the_same_costs_little():
+    t = parse.phonemes(_tokens(["colour", "night"], ["color", "nite"]), language="en")
+    p = grade.text(pair.in_order(t, sounds=True), t, sounds=True)
+    letters = grade.text(pair.in_order(t), t)
+    assert p["cost"].sum() < letters["cost"].sum(), (list(p["cost"]), list(letters["cost"]))

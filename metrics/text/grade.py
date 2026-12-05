@@ -2,22 +2,32 @@
 any other column you add (a shift, a note) shows in the workbench."""
 import pandas as pd
 
+from . import sounds as _sounds
 from .pair import similarity
 
 
-def text(pairs, t, spelling_at=0.8, extra=1.0):
-    """Text only, no times: right (same text, 0), spelling (at least spelling_at alike: 1 - similarity),
-    changed (1), missing (1), extra (`extra`). Pairs of two tokens with one compare them joined."""
+def text(pairs, t, spelling_at=0.8, extra=1.0, sounds=False):
+    """Text only, no times: right (same text, 0), spelling (letters at least spelling_at alike:
+    1 - similarity), changed (1), missing (1), extra (`extra`). sounds: where the sounds are more alike
+    than the letters (chart_ipa, ours_ipa; parse.phonemes), that similarity counts instead, and a pair
+    alike by sound only is "sounds alike". Pairs of two tokens with one compare them joined."""
     cats, costs = [], []
-    for c, o in zip(pairs["chart_text"], pairs["ours_text"]):
+    if sounds and "chart_ipa" not in pairs:
+        raise ValueError("text(sounds=True) needs chart_ipa and ours_ipa: add parse.phonemes to the parse steps")
+    ipas = zip(pairs["chart_ipa"], pairs["ours_ipa"]) if sounds else [(None, None)] * len(pairs)
+    for c, o, (ci, oi) in zip(pairs["chart_text"], pairs["ours_text"], ipas):
         if not o:
             cats.append("missing"); costs.append(1.0)
         elif not c:
             cats.append("extra"); costs.append(extra)
         else:
             s = similarity(c.replace(" ", ""), o.replace(" ", ""))
-            cats.append("right" if s == 1 else "spelling" if s >= spelling_at else "changed")
-            costs.append(0.0 if s == 1 else 1 - s if s >= spelling_at else 1.0)
+            v = _sounds.similarity(ci, oi) if sounds and s < 1 else None
+            if v is not None and v > s and v >= spelling_at:
+                cats.append("spelling" if s >= spelling_at else "sounds alike"); costs.append(1 - v)
+            else:
+                cats.append("right" if s == 1 else "spelling" if s >= spelling_at else "changed")
+                costs.append(0.0 if s == 1 else 1 - s if s >= spelling_at else 1.0)
     return pairs.assign(category=cats, cost=costs)
 
 
