@@ -1,50 +1,52 @@
-// The sheet over the bench: results, reports, logs, the plan editor (evaluation/plan.py).
+// The places other than the bench (nav.js): Results (graphs, lines, history, reports, logs) and the plan
+// editor (evaluation/plan.py); songs.js and lab.js draw Songs and Metrics into the same area.
 import {$, $$, LOWER_BETTER, SHARE, esc, fmtd, fmtv, get, post, toast} from "./api.js";
 import {bindResults, resultRows, start} from "./configuration.js";
 import {reloadPlan} from "./main.js";
 import {render} from "./pipeline.js";
+import {guard, registerPlace, showPlace} from "./nav.js";
 import {colourLog} from "./runs.js";
 import {S, ui} from "./state.js";
 
-// ---------------------------------------------------------------- sheet: results, reports, logs, the plan
-// the browser's Back closes an open sheet (instead of leaving the bench and losing its state)
-let pushed = false;
-export function openSheet(title, body, actions = "", wide = false) {
+// ---------------------------------------------------------------- a place: its title, actions, body
+const SUBS = {results: [["graphs", "Graphs"], ["lines", "Lines"], ["history", "History"]]};
+export function openSheet(title, body, actions = "", wide = false, place = "results", sub = null) {
+  if (!showPlace(place, sub)) return false;
   $("#sheet-title").textContent = title; $("#sheet-body").innerHTML = body; $("#sheet-actions").innerHTML = actions;
   $(".sheet-panel").classList.toggle("wide", wide);
-  if (!pushed) { history.pushState({sheet: true}, ""); pushed = true; }
-  $("#sheet").hidden = false; $("#sheet-close").focus();
+  $("#sheet-body").classList.toggle("flush", wide === "flush");
+  const subs = SUBS[place], el = $("#sheet-sub");
+  el.hidden = !subs;
+  el.innerHTML = subs ? subs.map(([k, label]) => `<button data-sub="${k}" aria-pressed="${k === sub}">${label}</button>`).join("") : "";
+  $$("button[data-sub]", el).forEach(b => b.onclick = () => openResultsPlace(b.dataset.sub));
+  return true;
 }
-export function closeSheet() {
-  if (planEdit && planDirty() && !confirm("Drop the unsaved changes to the plan?")) return;
-  planEdit = false; $("#sheet").hidden = true;
-  if (pushed) { pushed = false; history.back(); }
+export function closeSheet() { showPlace("bench"); }
+guard((from, to) => from !== "plan" || to === "plan" || !planEdit || !planDirty() || confirm("Drop the unsaved changes to the plan?"));
+
+export function openResultsPlace(sub) {
+  if (sub === "lines") return openLines();
+  if (sub === "history") return openResults();
+  return openStepReport();
 }
-window.addEventListener("popstate", () => {
-  if (!pushed) return;
-  pushed = false;
-  if (planEdit && planDirty() && !confirm("Drop the unsaved changes to the plan?")) { history.pushState({sheet: true}, ""); pushed = true; return; }
-  planEdit = false; $("#sheet").hidden = true;
-});
-$("#sheet-close").onclick = closeSheet;
-$("#sheet").onclick = e => { if (e.target.id === "sheet") closeSheet(); };
+registerPlace("results", openResultsPlace);
+registerPlace("plan", () => openPlan());
 
 export let kindFilter = "all";
 export function openResults() {
   const kinds = ["all", ...new Set(S.run.results.map(r => r.kind))];
   const rows = S.run.results.filter(r => kindFilter === "all" || r.kind === kindFilter);
-  openSheet("Results", `<div class="filters">${kinds.map(k => `<button aria-pressed="${k === kindFilter}" data-k="${k}">${k}</button>`).join("")}</div>${resultRows(rows)}`);
+  openSheet("Results", `<div class="filters">${kinds.map(k => `<button aria-pressed="${k === kindFilter}" data-k="${k}">${k}</button>`).join("")}</div>${resultRows(rows)}`, "", false, "results", "history");
   $$(".filters button").forEach(b => b.onclick = () => { kindFilter = b.dataset.k; openResults(); });
   bindResults($("#sheet-body"));
 }
-$("#open-results").onclick = openResults;
 
 export async function openResult(path) {
   const r = S.run.results.find(x => x.path === path) || {name: path, kind: ""};
   const url = `/api/file?path=${encodeURIComponent(path)}`;
   const back = `<button class="quiet" id="back">All results</button>`;
   if (path.endsWith(".html")) {
-    openSheet(r.name, `<iframe src="${url}"></iframe>`, `<a class="quiet" href="${url}" target="_blank" rel="noopener">Open in a tab</a>${back}`);
+    openSheet(r.name, `<iframe src="${url}"></iframe>`, `<a class="quiet" href="${url}" target="_blank" rel="noopener">Open in a tab</a>${back}`, "flush", "results", "history");
   } else {
     let body; try { const t = await (await get(url)).text(); body = path.endsWith(".md") ? md(t) : `<pre class="log">${esc(t)}</pre>`; }
     catch (e) { body = `<p class="muted">${esc(e.message)}</p>`; }
@@ -52,13 +54,13 @@ export async function openResult(path) {
     if (r.kind === "tuning") actions = `<a class="quiet" href="${url.replace("report.md", "candidate.yaml")}" target="_blank">candidate.yaml</a>` + actions;
     if (r.kind === "experiment" && Object.keys(S.plan.metric_variants).length)
       actions = `<button class="quiet" id="rescore" title="The stored charts under every metric variant of the plan">Rescore with metric variants</button>` + actions;
-    openSheet(r.name, body, actions);
+    openSheet(r.name, body, actions, false, "results", "history");
     if ($("#rescore")) $("#rescore").onclick = () => start({cmd: "rescore", name: r.experiment});
   }
   $("#back").onclick = openResults;
 }
 export async function openLog(path, name) {
-  try { openSheet(name, `<pre class="log" style="max-height:none">${colourLog(await (await get(`/api/log?path=${encodeURIComponent(path)}&n=400`)).text())}</pre>`); }
+  try { openSheet(name, `<pre class="log" style="max-height:none">${colourLog(await (await get(`/api/log?path=${encodeURIComponent(path)}&n=400`)).text())}</pre>`, "", false, "results", "history"); }
   catch (e) { toast(e.message); }
 }
 
@@ -71,7 +73,7 @@ export async function openPlan() {
   openSheet(r.path, `<div id="plan-msg"></div><textarea id="plan-text" spellcheck="false" wrap="off"></textarea>
     <p class="muted">Ctrl+S saves. Saving checks every experiment configuration and tuning group first and keeps the previous file
       under results/plans/. A run already going keeps the plan it started with.</p>`,
-    `<span id="plan-state" class="muted"></span><button class="quiet" id="plan-check">Check</button><button class="go" id="plan-save">Save</button>`);
+    `<span id="plan-state" class="muted"></span><button class="quiet" id="plan-check">Check</button><button class="go" id="plan-save">Save</button>`, false, "plan");
   const t = $("#plan-text"); t.value = r.text; planState();
   t.oninput = planState;
   t.onkeydown = e => {
@@ -80,7 +82,6 @@ export async function openPlan() {
   };
   $("#plan-check").onclick = planCheck; $("#plan-save").onclick = planSave;
 }
-$("#open-plan").onclick = openPlan;
 export function planState() { $("#plan-state").textContent = planDirty() ? "Unsaved changes" : ""; }
 export function planMsg(kind, text) { $("#plan-msg").innerHTML = text ? `<div class="alert ${kind}">${esc(text)}</div>` : ""; }
 export function markLine(msg) {
@@ -130,22 +131,29 @@ export const ART = {words: "words", lyrics: "found lyrics", syllables: "syllable
 export const linesUrl = r => `/api/lines?o=${encodeURIComponent(JSON.stringify(ui.overrides))}&pos=${r.position}&step=${encodeURIComponent(r.step)}`;
 const lineName = r => `${ART[r.artifact] || r.artifact} after ${r.step}`;
 export function openLines(r) {
-  const st = ui.steps; if (!st || !st.songs.length) return toast("Measure first: the lines come with the measurement");
+  const st = ui.steps;
+  if (!st || !st.songs.length) {
+    return openSheet("Lines", `<p class="lead">No measured steps in this configuration yet.</p><p class="hint">The lines of every step come with a
+      measurement: press Measure (top right). Each step's lines then open here, also by clicking its value on the bench.</p>`, "", false, "results", "lines");
+  }
   r = r || [...st.steps].reverse().find(x => x.artifact === "file.txt") || st.steps[st.steps.length - 1];
   const opt = (x, i) => { const head = st.headline[x.artifact], m = x.metrics[head];
     return `<option value="${i}"${x === r ? " selected" : ""}>${esc(lineName(x))}: ${fmtv(head, m && m.mean)}</option>`; };
   openSheet("Lines", `<iframe id="lines-frame" title="lines" src="${linesUrl(r)}"></iframe>`,
     `<label class="pick">Checkpoint <select id="lines-pick">${st.steps.map(opt).join("")}</select></label>
      <a class="quiet" id="lines-tab" href="${linesUrl(r)}" target="_blank" rel="noopener">Open in a tab</a>
-     <button class="quiet" id="lines-graphs">Graphs</button>`, true);
+     `, "flush", "results", "lines");
   $("#lines-pick").onchange = e => {                 // replace, not navigate: Back still closes the sheet
     const x = st.steps[+e.target.value]; $("#lines-frame").contentWindow.location.replace(linesUrl(x)); $("#lines-tab").href = linesUrl(x); };
-  $("#lines-graphs").onclick = openStepReport;
 }
 
 const srMetric = {};                                  // per checkpoint kind: the metric the graph shows
 export function openStepReport() {
-  const st = ui.steps; if (!st || !st.songs.length) return toast("Not measured step by step yet");
+  const st = ui.steps;
+  if (!st || !st.songs.length) {
+    return openSheet("Graphs", `<p class="lead">No measured steps in this configuration yet.</p><p class="hint">Measure (top right) scores every step
+      against the chart; the graphs of every checkpoint and metric then show here.</p>`, "", false, "results", "graphs");
+  }
   const CK = ui.layout.checkpoints, kinds = [];
   for (const r of st.steps) { const k = r.artifact === "file.txt" ? "notes" : r.artifact; if (!kinds.includes(k)) kinds.push(k); }
   const compare = a => (CK.markers.find(m => m.artifact === a) || {}).compare || "";
@@ -195,8 +203,7 @@ export function openStepReport() {
   openSheet(`Step by step: ${ui.base ? ui.base.replace("/", " / ") : "config.yaml"}`,
     `<p class="muted">Every checkpoint after its step against the chart, on ${st.songs.length} songs (${esc(st.songs.join(", "))}).
       Thin lines are songs, the thick line their mean. Pick any metric of a checkpoint; a step's button (or row) opens its lines.</p>${kinds.map(panel).join("")}<h3>Every step</h3>${table}`,
-    `<button class="quiet" id="sr-lines">Lines</button>`, true);
+    "", true, "results", "graphs");
   $$("#sheet-body select[data-kind]").forEach(sel => sel.onchange = () => { srMetric[sel.dataset.kind] = sel.value; const top = $("#sheet-body").scrollTop; openStepReport(); $("#sheet-body").scrollTop = top; });
   $$("#sheet-body [data-line]").forEach(b => b.onclick = () => openLines(st.steps[+b.dataset.line]));
-  $("#sr-lines").onclick = () => openLines();
 }

@@ -7,7 +7,7 @@ import {reloadPlan} from "./main.js";
 import {overrideFor, setOverride, setOverrides, slotOf} from "./overrides.js";
 import {cancelDrag, drag, fits, renderChain, select} from "./pipeline.js";
 import {stop} from "./runs.js";
-import {closeSheet, md, openLines} from "./sheet.js";
+import {md, openLines} from "./sheet.js";
 import {openLab} from "./lab.js";
 import {busy, measure, sizeLabel} from "./measure.js";
 import {S, ui} from "./state.js";
@@ -215,7 +215,7 @@ export function renderStep(s) {
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   if (drag) return cancelDrag();
-  if (!$("#sheet").hidden) return closeSheet();
+  if (!$("#sheet").hidden) return;                   // Esc belongs to the bench (places are left by the sidebar)
   if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
   if (ui.sel || ui.selGroup !== null || ui.placing) { select({}); ui.showPlaces = false; renderChain(); renderInspector(); }
 });

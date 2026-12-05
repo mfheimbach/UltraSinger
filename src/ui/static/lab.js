@@ -2,7 +2,9 @@
 // half, live results on the stored measurements on the right, with the table after every stage for one line.
 // Saving rescores the measured steps from what they wrote (no run).
 import {$, $$, esc, get, post, toast} from "./api.js";
+import {guard, registerPlace} from "./nav.js";
 import {loadSteps} from "./overrides.js";
+import {openSheet} from "./sheet.js";
 import {ui} from "./state.js";
 
 const TEXT = ["words", "lyrics", "syllables"];
@@ -91,10 +93,12 @@ function open(f) {
 
 // ------------------------------------------------------------------ the view
 export async function openLab(row) {
-  let d;
-  try { d = await (await get("/api/lab")).json(); } catch (e) { return toast(e.message); }
-  Object.assign(lab, {files: {...d.files}, saved: {...d.files}, order: d.order, version: d.version, dir: d.dir,
-                      metrics: d.metrics, err: d.error, checks: d.checks || []});
+  if (!(Object.keys(lab.files).length && dirty())) {   // unsaved edits stay while you look elsewhere
+    let d;
+    try { d = await (await get("/api/lab")).json(); } catch (e) { return toast(e.message); }
+    Object.assign(lab, {files: {...d.files}, saved: {...d.files}, order: d.order, version: d.version, dir: d.dir,
+                        metrics: d.metrics, err: d.error, checks: d.checks || []});
+  }
   if (!lab.order.includes(lab.cur)) lab.cur = lab.order[0];
   if (!ui.steps) await loadSteps();
   const st = textSteps();
@@ -105,10 +109,9 @@ export async function openLab(row) {
 }
 
 function draw() {
-  let v = $("#lab-view");
-  if (!v) { v = document.createElement("div"); v.id = "lab-view"; document.body.appendChild(v); }
-  if (!lab.open) { history.pushState({lab: true}, ""); lab.open = true; }
   const st = textSteps();
+  if (!openSheet("Metrics", `<div id="lab-view"></div>`, "", "flush", "metrics")) return;
+  const v = $("#lab-view");
   v.innerHTML = `
     <section class="lab-ed">
       <header><b title="${esc(lab.dir || "")}">metrics/text</b><span id="ed-state"></span><span class="grow"></span>
@@ -123,7 +126,7 @@ function draw() {
       <header>
         <label>Metric <select id="lab-metric"></select></label>
         <label>on <select id="lab-step">${st.map((r, i) => `<option value="${i}"${i === lab.step ? " selected" : ""}>${esc(r.artifact)} after ${esc(r.step)}</option>`).join("")}</select></label>
-        <span class="grow"></span><button class="quiet" id="lab-close">Close</button></header>
+        <span class="grow"></span></header>
       <div id="lab-out">${st.length ? `<p class="hint">Scoring…</p>` : `<p class="hint">No measured words, lyrics or syllables in this configuration yet: Measure it first.</p>`}</div>
     </section>`;
   const ta = $("#ed-text");
@@ -135,7 +138,6 @@ function draw() {
   $("#ed-revert").onclick = () => { ta.value = lab.saved[lab.cur] || ""; changed(); };
   $("#lab-metric").onchange = e => { lab.metric = e.target.value; lab.line = null; preview(); };
   $("#lab-step").onchange = e => { lab.step = +e.target.value; lab.song = null; lab.line = null; preview(); };
-  $("#lab-close").onclick = close;
   metricOptions(); checks(); paint(); state(); ta.focus();
 }
 function metricOptions() {
@@ -152,16 +154,7 @@ function checks() {
   $$("button.chk", el).forEach(b => b.onclick = () => { if (b.dataset.f) { lab.err = {file: b.dataset.f, line: +b.dataset.l, error: "a check fails here"}; open(b.dataset.f); } });
 }
 
-function close() {
-  if (dirty() && !confirm("Close without saving? The edits are lost.")) return;
-  const v = $("#lab-view"); if (v) v.remove();
-  if (lab.open) { lab.open = false; history.back(); }
-}
-window.addEventListener("popstate", () => {
-  if (!lab.open) return;
-  if (dirty() && !confirm("Close without saving? The edits are lost.")) { history.pushState({lab: true}, ""); return; }
-  lab.open = false; const v = $("#lab-view"); if (v) v.remove();
-});
+guard((from, to) => from !== "metrics" || to === "metrics" || !dirty() || confirm("Leave Metrics with unsaved edits? They stay here (not saved) until you reload the page."));
 
 async function preview() {
   const r = textSteps()[lab.step];
@@ -235,4 +228,4 @@ async function save() {
   } catch (e) { state(e.message); }
 }
 
-$("#open-lab").onclick = () => openLab();
+registerPlace("metrics", () => openLab());

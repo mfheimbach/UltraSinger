@@ -2,7 +2,8 @@
 // new songs get labels), the pool folder, burned songs; tick train songs to measure exactly those.
 import {$, $$, esc, get, post, toast} from "./api.js";
 import {measure, renderCTA} from "./measure.js";
-import {closeSheet, openSheet} from "./sheet.js";
+import {registerPlace, showPlace} from "./nav.js";
+import {openSheet} from "./sheet.js";
 import {ui} from "./state.js";
 
 const SETS = ["train", "holdout", "test", "hard", "exclude"];
@@ -37,7 +38,7 @@ function draw() {
     openSheet("Songs", `<div id="songs-root"><p class="lead">No song pool yet: ${esc(data.error)}</p>
       <p class="hint">Point it at the folder that holds your UltraStar songs (one folder per collection, one per song with its .txt and audio).
       Every song there gets a label (train, holdout, test) by the seeded split; new songs added later get labels, the others keep theirs.</p>
-      ${poolForm("")}</div>`, "", true);
+      ${poolForm("")}</div>`, "", true, "songs");
     bindPool(); return;
   }
   const c = data.counts, gone = data.songs.filter(r => !r.present).length;
@@ -80,7 +81,7 @@ function draw() {
     </div>`,
     `<span class="muted">${picked.length ? `Measure runs on ${picked.length} picked song${picked.length > 1 ? "s" : ""}` : "Measure picks songs itself"}</span>
      ${tickedTrain.length ? `<button class="go" id="pick-ticked">Measure these ${tickedTrain.length}</button>` : ""}
-     ${picked.length ? `<button class="quiet" id="pick-clear">Back to automatic</button>` : ""}`, true);
+     ${picked.length ? `<button class="quiet" id="pick-clear">Back to automatic</button>` : ""}`, false, "songs");
   bindPool();
   $$(".setchip").forEach(b => b.onclick = () => { view.set = b.dataset.set; draw(); });
   $("#song-q").oninput = e => { view.q = e.target.value; redrawKeepFocus("#song-q"); };
@@ -96,7 +97,7 @@ function draw() {
     try { const r = await post("/api/songs/unburn", {}); toast(`Unburned ${r.unburned} songs`); openSongs(); } catch (e) { toast(e.message); }
   };
   if ($("#pick-ticked")) $("#pick-ticked").onclick = () => {        // what the button says: pick them and measure
-    ui.pick = new Set(tickedTrain); savePick(); setSize("pick"); view.ticked.clear(); closeSheet(); renderCTA(); measure();
+    ui.pick = new Set(tickedTrain); savePick(); setSize("pick"); view.ticked.clear(); showPlace("bench"); renderCTA(); measure();
   };
   if ($("#pick-clear")) $("#pick-clear").onclick = () => { ui.pick = new Set(); savePick(); if (ui.size === "pick") setSize(3); renderCTA(); draw(); };
 }
@@ -128,4 +129,4 @@ function bindPool() {
     catch (e) { toast(e.message); }
   };
 }
-$("#open-songs").onclick = openSongs;
+registerPlace("songs", () => openSongs());

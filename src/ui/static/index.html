@@ -8,20 +8,23 @@
 <link rel="icon" href="data:,">
 </head>
 <body>
+<nav id="side" class="side" aria-label="Places">
+  <div class="brand">UltraSinger</div>
+  <button data-place="bench" id="open-bench" title="The pipeline: change steps, measure">Bench</button>
+  <button data-place="results" id="open-results" title="Scores, graphs, lines, every run">Results</button>
+  <button data-place="metrics" id="open-lab" title="How the text is parsed and graded: your files, live">Metrics</button>
+  <button data-place="songs" id="open-songs" title="The song pool, labels, the songs to measure">Songs</button>
+  <button data-place="plan" id="open-plan" title="experiments.yaml: experiments, tuning groups">Plan</button>
+</nav>
 <header class="top">
-  <h1>UltraSinger</h1>
   <label class="base"><span>Configuration</span> <select id="base"></select></label>
   <span id="changes" class="muted"></span>
   <span class="grow"></span>
   <div id="cta" class="cta"></div>
-  <span class="sep"></span>
-  <button class="quiet" id="open-songs">Songs</button>
-  <button class="quiet" id="open-lab" title="How words, lyrics and syllable texts are scored: edit and try live">Metrics</button>
-  <button class="quiet" id="open-results">Results</button>
-  <button class="quiet" id="open-plan">Plan</button>
   <div id="measure-pop" class="pop" hidden></div>
 </header>
 
+<div class="views">
 <main class="bench">
   <section class="chain-pane" aria-label="Pipeline">
     <div id="scoreboard" class="scoreboard"></div>
@@ -46,16 +49,18 @@
   <aside id="inspector" class="inspector" aria-label="Inspector"></aside>
 </main>
 
-<footer id="strip" class="strip"></footer>
-<div id="drawer" class="drawer" hidden></div>
-
-<div id="sheet" class="sheet" hidden>
-  <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
-    <div class="sheet-head"><h2 id="sheet-title"></h2><span id="sheet-actions" class="sheet-actions"></span>
-      <button class="quiet" id="sheet-close" title="Close (Esc)">Close</button></div>
+<section id="sheet" class="place" hidden aria-labelledby="sheet-title">
+  <div class="sheet-panel">
+    <div class="sheet-head"><h2 id="sheet-title"></h2><nav id="sheet-sub" class="subnav" hidden></nav>
+      <span id="sheet-actions" class="sheet-actions"></span>
+      <button class="quiet" id="sheet-split" title="Show the bench next to this place">Next to the bench</button></div>
     <div id="sheet-body" class="sheet-body"></div>
   </div>
+</section>
 </div>
+
+<footer id="strip" class="strip"></footer>
+<div id="drawer" class="drawer" hidden></div>
 <div id="toast" role="status"></div>
 <script type="module" src="/static/main.js"></script>
 </body>

@@ -126,7 +126,7 @@ table.tab td:first-child, table.tab th:first-child { text-align:left; }
 .viz-root[data-metric="change"] .ours.dom-pitch { fill:var(--t-pitch); } .viz-root[data-metric="change"] .ours.dom-text { fill:var(--t-text); }
 .chip .sw.chg { background:linear-gradient(90deg, var(--better) 50%, var(--worse) 50%); }
 .mini .mid { stroke:var(--grid); stroke-width:1; vector-effect:non-scaling-stroke; }
-.score .chg { margin-top:4px; font-size:12px; font-weight:600; color:var(--text-secondary); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.score .chg { margin-top:4px; font-size:12px; font-weight:600; color:var(--text-secondary); font-variant-numeric:tabular-nums; max-width:110px; text-align:center; overflow-wrap:anywhere; }
 .score .chg.up { color:var(--better); } .score .chg.down { color:var(--worse); }
 .pc { fill:none; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; }
 .pc.ok { stroke:var(--ours); } .pc.off { stroke:var(--t-pitch); stroke-width:2.2; }
