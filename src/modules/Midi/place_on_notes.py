@@ -82,7 +82,7 @@ def place(syllables, notes, max_shift: float, skip_note: float, no_note: float, 
         c["moved_s"] = float(np.median([abs(o.start - s.start) for o, s, t in zip(out, syl, c["took"]) if t])) \
             if any(c["took"]) else 0.0
     c.pop("took")
-    return out, c
+    return out, c                       # c["blocks"]: per syllable (first, last) note it took, or None
 
 
 def place_once(syllables, notes, max_shift: float, skip_note: float, no_note: float, split: float,
@@ -93,11 +93,12 @@ def place_once(syllables, notes, max_shift: float, skip_note: float, no_note: fl
     note (a start further than max_shift away, or a pause longer than join_gap between its notes, is not
     allowed); a syllable without a note costs no_note
     (it keeps its times, squeezed between its neighbours); a note nobody takes costs skip_note.
-    Returns the syllables and counts {placed, kept, skipped_notes, moved_s (median |start change|), took}."""
+    Returns the syllables and counts {placed, kept, skipped_notes, moved_s (median |start change|), took,
+    blocks: per syllable (first, last) note index or None}."""
     syl = [copy.deepcopy(s) for s in syllables]
     n, m = len(syl), len(notes)
     if n == 0 or m == 0:
-        return syl, {"placed": 0, "kept": n, "skipped_notes": m, "moved_s": 0.0, "took": [False] * n}
+        return syl, {"placed": 0, "kept": n, "skipped_notes": m, "moved_s": 0.0, "took": [False] * n, "blocks": [None] * n}
     ns = np.array([x[0] for x in notes], float)
     ne = np.array([x[1] for x in notes], float)
     gap = np.append(ns[1:] - ne[:-1], np.inf)          # pause after each note
@@ -166,4 +167,4 @@ def place_once(syllables, notes, max_shift: float, skip_note: float, no_note: fl
     used = sum(t[1] - t[0] + 1 for t in take if t is not None)
     return syl, {"placed": sum(t is not None for t in take), "kept": sum(t is None for t in take),
                  "skipped_notes": m - used, "moved_s": float(np.median(moved)) if moved else 0.0,
-                 "took": [t is not None for t in take]}
+                 "took": [t is not None for t in take], "blocks": take}

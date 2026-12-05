@@ -49,6 +49,7 @@ experiments:              # us exp <name>
       lead_vocal: [separate.lead.enabled=true]
       lead_gabox: [separate.lead.enabled=true, separate.lead.model=mel_band_roformer_karaoke_gabox_v2.ckpt]
       rap_notes: [notes.freestyle.enabled=true, notes.freestyle.kind=R]
+      learned_segmentation: [segment.game.use=segment.learned]           # needs us train segmentation first
       pitch_context: [notes.pitch_context.enabled=true]                  # needs us train pitch-context first
       pitch_context_strong: [notes.pitch_context.enabled=true, notes.pitch_context.strength=strong]
       crepe: [pitch.rmvpe.use=pitch.crepe]

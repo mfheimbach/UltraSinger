@@ -414,7 +414,8 @@ def test_place_on_notes_moves_late_words_onto_the_notes_in_order():
     assert [(x.start, x.end) for x in out[:4]] == [(0.5, 0.8), (1.5, 1.8), (2.5, 2.8), (4.0, 4.6)]
     assert (out[4].start, out[4].end) == pytest.approx((5.8, 6.1))  # no note: keeps its times, moved by the local lag
     assert [x.word for x in out] == [x.word for x in syl]
-    assert c == {"placed": 4, "kept": 1, "skipped_notes": 1, "moved_s": pytest.approx(0.4)}
+    assert c == {"placed": 4, "kept": 1, "skipped_notes": 1, "moved_s": pytest.approx(0.4),
+                 "blocks": [(0, 0), (1, 1), (2, 2), (4, 5), None]}
     assert syl[0].start == 0.9                                     # the input is not changed
 
 

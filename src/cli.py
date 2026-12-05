@@ -22,6 +22,7 @@
   us setup rosvot                        install an engine that runs outside this environment
   us train pitch-context                 learn note pitches from their context (train songs measured with --steps)
   us train chart-confidence              learn to rate a chart without a reference (stored charts of train songs)
+  us train segmentation [--extract]      learn note segmentation from the train songs (a candidate for GAME)
 
 Values live in config.yaml (presets/ hold overlays); experiments in experiments.yaml.
 --set: step.param=value | step.after=other | step.before=other | -step | +stage[#id][@after=step]
@@ -149,7 +150,11 @@ def parser() -> argparse.ArgumentParser:
     g.add_argument("--delete", action="store_true", help="actually delete (default: list only)")
     g.add_argument("--plan", default=PLAN)
     tr = sub.add_parser("train", help="train a model from the measured train songs (stored with --steps)")
-    tr.add_argument("model", choices=["pitch-context", "chart-confidence"])
+    tr.add_argument("model", choices=["pitch-context", "chart-confidence", "segmentation"])
+    tr.add_argument("--extract", action="store_true", help="segmentation: first run the audio steps on every train song "
+                    "and keep its frames and labels (GPU; resumable)")
+    tr.add_argument("--epochs", type=int, default=30)
+    tr.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     tr.add_argument("--out", help="model file (default: ~/.cache/ultrasinger/models/<model>.npz; outside the repository)")
     tr.add_argument("--trees", type=int, default=300)
     tr.add_argument("--min-songs", type=int, default=30)
@@ -280,6 +285,14 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "follow":
         return jobs.follow(plan["evaluation"]["results"])
+    if a.cmd == "train" and a.model == "segmentation":
+        from evaluation import segmentation_train as st
+        if a.extract:
+            print(f"extracted {st.extract(plan, device=device(a.device))} train songs")
+        r = st.train(out=a.out or st.DEFAULT_MODEL, epochs=a.epochs, min_songs=a.min_songs)
+        print(f"segmentation model: {r['model']} ({r['train_songs']} train songs, {r['val_songs']} kept aside)")
+        print(f"validation F1 of the decoded notes against the charts: {r['val_f1']:.3f} (decoding {r['decode']})")
+        return 0
     if a.cmd == "train" and a.model == "chart-confidence":
         from evaluation import confidence_train as ctr
         r = ctr.train(plan, a.out or ctr.DEFAULT_MODEL, min_songs=a.min_songs)
