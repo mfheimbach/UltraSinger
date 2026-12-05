@@ -361,6 +361,18 @@ stages:
     cache: false
     resources: {device: cpu}
     params: {}
+  notes.fill_pitch:
+    cache: false
+    resources: {device: cpu}
+    params:
+      replace:
+        value: unvoiced
+        doc: 'which notes take their neighbours'' pitch: unvoiced (no voiced frame, else C4) | unsure (also no confident frame, unless GAME gave one)'
+        space: [unvoiced, unsure]
+      max_gap:
+        value: 2.0
+        doc: s; a sure neighbour further away than this does not count
+        space: {low: 0.3, high: 8.0}
   notes.quantize_key:
     cache: false
     resources: {device: cpu}
@@ -583,6 +595,10 @@ pipeline:
             notes.game_pitch.enabled: [false]
     - notes.from_pitch
     - notes.game_pitch
+    - use: notes.fill_pitch
+      enabled: false
+      space:
+        enabled: [false, true]
     - use: notes.quantize_key
       enabled: true
       space:

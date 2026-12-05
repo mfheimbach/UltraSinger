@@ -386,3 +386,18 @@ def test_the_whole_run_estimate_uses_recent_throughput(monkeypatch):
     assert bars.lines(snap)[0][2] == "t · step 2 of 6"
     snap["run"]["jobs"] = None
     assert bars.run_estimate(snap) == (None, "")               # no estimate without an expected count
+
+
+def test_fill_pitch_takes_the_sure_neighbours_pitch():
+    from modules.Midi.MidiSegment import MidiSegment
+    from modules.Midi.note_ops import fill_pitch
+
+    def n(t, pitch, src):
+        return MidiSegment("C4", t, t + 0.4, "x", pitch=pitch, pitch_from=src)
+    notes = [n(0.0, 60.0, "game"), n(0.5, None, "none"), n(1.0, 64.0, "confident"), n(1.5, 70.0, "voiced"),
+             n(2.0, 62.0, "game"), n(9.0, None, "none")]
+    assert fill_pitch(notes, ("none",), max_gap=2.0) == 1
+    assert notes[1].pitch == 62.0 and notes[1].note == "D4" and notes[1].pitch_from == "neighbours"   # halfway 60 -> 64
+    assert notes[3].pitch == 70.0                                    # voiced: only with replace=unsure
+    assert notes[5].pitch is None and notes[5].pitch_from == "none"  # no sure neighbour within 2 s: kept
+    assert fill_pitch(notes, ("voiced",), max_gap=2.0) == 1 and notes[3].pitch == 63.0

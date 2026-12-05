@@ -95,6 +95,8 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   - name: note merging
     trials: 40
     params: [notes.merge.slides, notes.merge.slide_max_semitones, notes.merge.slide_max_sixteenths, notes.merge.breath_pause_sixteenths, notes.merge.same_pitch_syllables]
+  - name: pitch fill              # fallback: notes without a sure pitch take their neighbours'
+    params: [notes.fill_pitch.enabled, notes.fill_pitch.replace, notes.fill_pitch.max_gap]
   - name: key quantization
     trials: 20
     params: [notes.quantize_key.enabled, notes.quantize_key.min_offset]

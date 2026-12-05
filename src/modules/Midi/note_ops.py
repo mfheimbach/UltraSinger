@@ -60,6 +60,38 @@ def apply_game_pitches(midi_segments, game_pitches) -> None:
             continue
         seg.note = librosa.midi_to_note(int(round(midi)), unicode=False)
         seg.pitch = float(midi)
+        seg.pitch_from = "game"
+
+
+def fill_pitch(notes, replace: tuple[str, ...], max_gap: float) -> int:
+    """Notes whose pitch came from `replace` sources (none: no voiced frame, C4; voiced: no confident frame)
+    take the pitch of their sure neighbours (pitch from GAME or confident frames): interpolated in time
+    between the nearest sure note before and after, or the one there is, if within max_gap seconds.
+    Returns how many notes changed."""
+    sure = [i for i, n in enumerate(notes) if getattr(n, "pitch_from", "") in ("game", "confident") and n.pitch is not None]
+    changed = 0
+    for i, n in enumerate(notes):
+        if getattr(n, "pitch_from", "") not in replace:
+            continue
+        k = np.searchsorted(sure, i)
+        before = notes[sure[k - 1]] if k > 0 else None
+        after = notes[sure[k]] if k < len(sure) else None
+        if before is not None and n.start - before.end > max_gap:
+            before = None
+        if after is not None and after.start - n.end > max_gap:
+            after = None
+        if before is None and after is None:
+            continue
+        if before is not None and after is not None:
+            a, b = (before.start + before.end) / 2, (after.start + after.end) / 2
+            w = 0.5 if b <= a else min(1.0, max(0.0, ((n.start + n.end) / 2 - a) / (b - a)))
+            midi = before.pitch + w * (after.pitch - before.pitch)
+        else:
+            midi = (before or after).pitch
+        n.pitch, n.pitch_from = float(midi), "neighbours"
+        n.note = librosa.midi_to_note(int(round(midi)), unicode=False)
+        changed += 1
+    return changed
 
 
 def quantize_notes(midi_segments, allowed_notes: set[str], min_offset: float) -> int:
