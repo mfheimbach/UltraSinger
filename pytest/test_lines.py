@@ -62,13 +62,16 @@ def test_every_kind_adds_up_to_its_headline(gt):
     assert sum(len(t) for t in d["text"]) == len(lines._chart_words(gt)) + sum(c[1] for c in d["counts"] if c[0] == "extra")
     t = np.arange(0, gt.notes[-1].end + 1, 0.01)
     f, c = np.zeros_like(t), np.zeros_like(t)
+    f[::5], c[::5] = 220.0, .9                       # voiced between the notes too: costs on the curve's side
     for n in gt.notes:
         sel = (t >= n.start) & (t < n.end)
         f[sel] = 440 * 2 ** ((n.pitch + 48 + rng.choice([0, 12, 1.2, -0.3]) - 69) / 12)
         c[sel] = np.where(np.arange(sel.sum()) % 7 == 0, .2, .9)
     pv = NS(times=t, frequencies=f, confidence=c)
     d = lines.song_data("pitch", gt, lines.view("pitch", pv))
-    assert abs(d["score"] - sm.pitch_metrics(gt, pv)["pitch_acc"]) < 1e-9 and abs(_loss(d) - 100 * (1 - d["score"])) < 1e-2
+    pm = sm.pitch_metrics(gt, pv)
+    assert abs(d["score"] - pm["pitch_both"]) < 1e-9 and abs(_loss(d) - 100 * (1 - d["score"])) < 1e-2
+    assert pm["pitch_both"] == (pm["pitch_acc"] + pm["pitch_precision"]) / 2 and any(ln["loss"]["extra"] > 0 for ln in d["lines"])
     import librosa
     notes = [NS(note=librosa.midi_to_note(n.pitch + 48 + rng.choice([0, 0, 1])), start=n.start + abs(rng.gauss(0, .03)), end=n.end,
                 word=n.text, line_start=n.line_start, kind=n.kind) for n in gt.notes if rng.random() > .1]

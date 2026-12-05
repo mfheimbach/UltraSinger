@@ -130,7 +130,7 @@ table.tab td:first-child, table.tab th:first-child { text-align:left; }
 .score .chg.up { color:var(--better); } .score .chg.down { color:var(--worse); }
 .pc { fill:none; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; }
 .pc.ok { stroke:var(--ours); } .pc.off { stroke:var(--t-pitch); stroke-width:2.2; }
-.pc.free { stroke:var(--chart-line); stroke-width:1; opacity:.45; }
+.pc.free { stroke:var(--t-extra); stroke-width:1.2; opacity:.7; }
 .legend .pc { stroke-width:2; }
 .chart.unv { fill:color-mix(in srgb, var(--t-missing) 14%, var(--chart-fill)); }
 .unvbar { fill:var(--t-missing); }

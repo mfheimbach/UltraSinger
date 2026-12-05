@@ -97,9 +97,10 @@ def preview(plan: dict, files: dict, metric: str, overrides: list[str], position
         old = lines.words_data(gt, e["data"]) if kind == "words" else \
             lines.words_data(gt, [], plain=e["data"].get("plain", "")) if kind == "lyrics" else None
         texts = ["".join(gt.notes[i].text for i in ix).strip() for ix in lines._chart_lines(gt)[0]]
-        cats = r.pairs.groupby("category")["cost"].agg(["count", "sum"]) if len(r.pairs) else None
+        lost = r.pairs.assign(points=r.pairs["cost"] * r.pairs["weight"] * 100) if len(r.pairs) else None
+        cats = lost.groupby("category")["points"].agg(["count", "sum"]) if lost is not None else None
         row = {"song": name, "builtin": _builtin(kind, gt, e["data"]), "score": r.score, "denom": r.denom,
-               "categories": {c: [int(v["count"]), round(100 * float(v["sum"]) / r.denom, 2) if r.denom else 0.0]
+               "categories": {c: [int(v["count"]), round(float(v["sum"]), 2)]
                               for c, v in (cats.iterrows() if cats is not None else [])},
                "lines": [{"k": k, "words": texts[k], "loss": new[k],
                           "old": round(sum(old["lines"][k]["loss"].values()), 3) if old else None} for k in range(n_lines)]}

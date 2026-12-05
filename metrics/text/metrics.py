@@ -20,12 +20,15 @@ METRICS = {
         pair=partial(pair.in_order, cost=lambda a, b: 0.0 if a == b else 1.0),
         grade=[_wer_grade]),
     "words_text": Metric(
-        about="text alone, times ignored: a spelling variant costs by how different it is",
+        about="text alone, times ignored: a spelling variant costs by how different it is; both directions "
+              "(the chart judged by ours and ours by the chart: missing costs one side, extra the other)",
+        per="both",
         parse=[parse.words, parse.clean],
         pair=pair.in_order,
         grade=[grade.text, grade.shift]),
     "words_sound": Metric(
         about="as words_text, but a word that sounds like the chart's costs by how it sounds (IPA), if that is closer",
+        per="both",
         parse=[parse.words, parse.clean, parse.phonemes],
         pair=partial(pair.in_order, sounds=True),
         grade=[partial(grade.text, sounds=True), grade.shift]),

@@ -76,11 +76,26 @@ def test_sounds_use_the_chart_language_and_never_cost_more_than_letters(gt, ws):
     assert r.score >= letters.score - 1e-9
 
 
+def test_both_directions_charge_missing_to_the_chart_and_extra_to_ours(gt, ws):
+    from dataclasses import replace
+    perfect = [NS(word=w["w"], start=None, end=None) for w in lines._chart_words(gt)]
+    n = len(perfect)
+    one = replace(ws.metrics["words_text"], per="chart")
+    both = replace(ws.metrics["words_text"], per="both")
+    doubled = lines.view("words", perfect + perfect)          # every word once more: n extra
+    half = lines.view("words", perfect[: n // 2])             # half the words missing
+    assert tm.run(one, gt, "words", doubled).score == 0.0      # the chart alone: n extra cost n / n
+    assert tm.run(both, gt, "words", doubled).score == pytest.approx(1 - 0.5 * n / (2 * n))
+    r = tm.run(both, gt, "words", half)
+    assert r.score == pytest.approx(1 - 0.5 * (n - n // 2) / n)   # ours are all right; the chart misses half
+    assert sum(sum(x.values()) for x in tm.line_losses(r, len(lines._chart_lines(gt)[0]))) == pytest.approx(100 * (1 - r.score), abs=1e-6)
+
+
 def test_the_trace_has_every_stage(gt, ws):
     r = tm.run(ws.metrics["words_timing"], gt, "words", lines.view("words", _words(gt, random.Random(2), True)), trace=True, root=ws.root)
     names = [s for s, _, _ in r.trace]
     assert names[0] == "inputs" and names[1] == "words" and names[2] == "clean" and names[3] == "in_order"
-    assert [k for _, k, _ in r.trace] == ["tokens"] * 3 + ["pairs"] * 4
+    assert [k for _, k, _ in r.trace] == ["tokens"] * 3 + ["pairs"] * 5 and names[-1] == "score"
     n = len(lines._chart_lines(gt)[0])
     assert sum(sum(x.values()) for x in tm.line_losses(r, n)) == pytest.approx(100 * (1 - r.score), abs=1e-6)
 

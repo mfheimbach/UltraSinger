@@ -7,8 +7,10 @@ metric of each kind (HEADLINE, higher is better) is what the workbench shows per
   words      word_acc (1 - word error rate), wer, cer, word_start_score (starts paired, tau as timing)
   lyrics     lyrics_acc of the best candidate (1 - word error rate)
   syllables  syllable_start_score, syllable_end_score, syllable_count_ratio, syllable_wer
-  pitch      pitch_acc: share of the chart's sung frames where the curve is voiced and within half a
-             semitone of the chart's pitch class; voicing_recall, pitch_acc_voiced
+  pitch      pitch_both: both directions, the mean of pitch_acc (share of the chart's sung frames where the
+             curve is voiced and within half a semitone of the chart's pitch class) and pitch_precision
+             (share of the curve's voiced frames that lie on a chart note at its pitch class: voicing
+             where the chart sings nothing costs here); voicing_recall, pitch_acc_voiced
   notes      note_score and every chart metric of the notes as a chart (the writer's pitch convention)
   file.txt   note_score and every chart metric of the written chart
 """
@@ -23,7 +25,7 @@ from evaluation.metrics.notes import boundary_score
 from evaluation.metrics.registry import resolve
 
 HEADLINE = {"words": "word_acc", "lyrics": "lyrics_acc", "syllables": "syllable_start_score",
-            "pitch": "pitch_acc", "notes": "note_score", "file.txt": "note_score"}
+            "pitch": "pitch_both", "notes": "note_score", "file.txt": "note_score"}
 
 
 def headline(params: dict | None = None) -> dict:
@@ -118,7 +120,10 @@ def pitch_metrics(gt: usdx.Song, pitch) -> dict:
     d = np.abs(midi - want) % 12
     ok = sung & voiced & (np.minimum(d, 12 - d) <= 0.5)
     both = sung & voiced
-    return {"pitch_acc": float(ok.sum() / sung.sum()), "voicing_recall": float(both.sum() / sung.sum()),
+    acc = float(ok.sum() / sung.sum())
+    prec = float(ok.sum() / voiced.sum()) if voiced.any() else 0.0
+    return {"pitch_both": (acc + prec) / 2, "pitch_acc": acc, "pitch_precision": prec,
+            "voicing_recall": float(both.sum() / sung.sum()),
             "pitch_acc_voiced": float(ok.sum() / both.sum()) if both.any() else float("nan"),
             "voicing_false_alarm": float((voiced & ~sung).sum() / max(1, (~sung).sum()))}
 

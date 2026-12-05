@@ -87,7 +87,9 @@ out: syllables into words, cleaning), `pair.py` (tokens in, pairs out: by text a
 (how words sound: IPA from gruut, a feature distance from panphon, both MIT), `metrics.py`
 (which steps make a metric; `HEADLINE`) and `checks.py` (small examples that must hold). The runner in
 `src/evaluation/textmetrics.py` only feeds the steps and records each one's table; nothing happens in
-between. `words_wer` reproduces the built-in word accuracy; `words_text` grades text alone (times ignored);
+between. `words_wer` reproduces the built-in word accuracy; `words_text` grades text alone (times ignored) in both
+directions (`Metric(per="both")`: the mean of the chart judged by ours and ours by the chart, so missing
+words cost the chart's side and extra words ours; each pair's `weight` is in the score stage's table);
 `words_sound` is `words_text` where a word costs by its sound instead when that is closer (colour/color,
 nite/night: chart language from `#LANGUAGE`; en, de, es, fr, it, nl, pt); `words_timing` measures how far the
 text matches are off in time. The workbench's Metrics edits the files on

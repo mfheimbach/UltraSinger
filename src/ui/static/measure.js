@@ -11,7 +11,7 @@ import {openSongs, setSize} from "./songs.js";
 import {S, ui} from "./state.js";
 
 export const LABEL = {word_acc: "word accuracy", lyrics_acc: "lyrics accuracy", syllable_start_score: "start timing",
-                      pitch_acc: "pitch accuracy", note_score: "note score"};
+                      pitch_acc: "pitch accuracy", pitch_both: "pitch, both ways", note_score: "note score"};
 const KIND = {words: "words", lyrics: "lyrics", syllables: "syllables", pitch: "pitch", notes: "notes", "file.txt": "chart"};
 
 // the experiment a measurement runs in: the one holding this configuration, else the first with a reference

@@ -8,7 +8,7 @@ it measures (`view`, results/steps/views), so the page is drawn from stored data
   words      word_acc = 1 - word error rate: changed, missing and extra words (jiwer alignment)
   lyrics     lyrics_acc: the same, for the found lyrics (no times: a text comparison per line)
   syllables  syllable_start_score: onsets paired one-to-one within tau: start cost, missing, extra
-  pitch      pitch_acc: the chart's sung frames: off pitch, not voiced
+  pitch      pitch_both: chart and curve judge each other: off pitch, not voiced, voiced off the chart
   notes      note_score and its terms (evaluation.review): start, end, pitch, text, missing, extra
   file.txt   the same, for the written chart
 
@@ -87,18 +87,23 @@ KINDS = {
                            "changed": "Another word where the chart has one: the chart's word struck, ours after it.",
                            "missing": "Chart words not in the found lyrics (struck, pink), found words the chart doesn't "
                                       "have (violet)."}},
-    "pitch": {"head": "pitch accuracy", "terms": ["pitch", "unvoiced"],
-              "chips": [("overview", "All terms", ["pitch", "unvoiced"]), ("pitch", "Off pitch", ["pitch"]),
-                        ("unvoiced", "Not voiced", ["unvoiced"])],
-              "labels": {"pitch": "off pitch (voiced, more than ½ semitone off)", "unvoiced": "not voiced (or not confident)"},
+    "pitch": {"head": "pitch, both ways", "terms": ["pitch", "unvoiced", "extra"],
+              "chips": [("overview", "All terms", ["pitch", "unvoiced", "extra"]), ("pitch", "Off pitch", ["pitch"]),
+                        ("unvoiced", "Not voiced", ["unvoiced"]), ("extra", "Voiced off the chart", ["extra"])],
+              "labels": {"pitch": "off pitch (voiced, more than ½ semitone off)", "unvoiced": "not voiced (or not confident)",
+                         "extra": "voiced where the chart sings nothing"},
               "colours": {"unvoiced": "missing"},
               "explain": {
-                  "overview": "The pitch curve over the chart's notes. Every frame inside a pitched chart note counts: "
-                              "voiced and within half a semitone of the chart's pitch class is right. Loss = 100 − pitch "
-                              "accuracy = off-pitch frames + unvoiced frames. The curve is drawn in the chart note's "
-                              "octave; outside the notes it is faint.",
-                  "pitch": "Voiced frames more than half a semitone off (green curve).",
-                  "unvoiced": "Frames inside a chart note where the curve is not voiced: the pink part of the note."}},
+                  "overview": "The pitch curve and the chart judge each other; the score is the mean of both directions. "
+                              "The chart's side: every frame inside a pitched chart note, right if the curve is voiced "
+                              "and within half a semitone of the note's pitch class. The curve's side: every voiced "
+                              "frame, right if it lies on a chart note at its pitch class. Loss = 100 − score: an off-pitch "
+                              "frame costs on both sides, an unvoiced one on the chart's, a voiced frame outside the notes "
+                              "on the curve's. The curve is drawn in the chart note's octave; outside the notes in violet.",
+                  "pitch": "Voiced frames more than half a semitone off (green curve): they cost on both sides.",
+                  "unvoiced": "Frames inside a chart note where the curve is not voiced: the pink part of the note.",
+                  "extra": "Voiced frames where the chart has no note (violet curve): backing vocals, bleed, "
+                           "ad-libs the chart leaves out, or notes our chart would invent."}},
 }
 KINDS["file.txt"] = {**KINDS["notes"], "head": "note score"}
 CAT_COLOURS = ("text", "missing", "extra", "start", "end", "pitch")      # review.css --t-*: categories in turn
@@ -408,6 +413,9 @@ def pitch_data(gt: usdx.Song, pv: dict) -> dict:
     ok = sung & voiced & (np.minimum(d, 12 - d) <= 0.5)
     off = sung & voiced & ~ok
     unv = sung & ~voiced
+    nv = int(voiced.sum())
+    cs = 0.5 / total if total else 0.0          # a frame's share on the chart's side
+    cv = 0.5 / nv if nv else 0.0                # on the curve's side
     entries = []
     for i, n in enumerate(gt.notes):
         if not n.pitched:
@@ -420,14 +428,15 @@ def pitch_data(gt: usdx.Song, pv: dict) -> dict:
         a, b, u = int(ok[fr].sum()), int(off[fr].sum()), int(unv[fr].sum())
         pts = [[round(float(tt), 3), round(_octave(mm - ULTRASTAR_C4_MIDI, n.pitch), 2), int(kk)]
                for tt, mm, kk in zip(t[fr & voiced], m[fr & voiced], ok[fr & voiced])]
-        loss = {"pitch": b / total, "unvoiced": u / total} if total else {}
+        loss = {"pitch": b * (cs + cv), "unvoiced": u * cs} if total else {}
         dom = "pitch" if b / nf >= DOMINANT and b >= u else "unvoiced" if u / nf >= DOMINANT else ""
         entries.append({"c": [_r(n.start), _r(n.end), n.pitch, n.text.strip()], "o": None, "k": k, "pts": pts,
                         "share": [round(a / nf, 3), round(b / nf, 3), round(u / nf, 3)], "dom": dom, "loss": loss,
                         "tip": f'chart "{n.text.strip()}" {n.start:.2f}–{n.end:.2f} s, {nf} frames: right {a / nf:.0%}, '
                                f"off pitch {b / nf:.0%}, not voiced {u / nf:.0%}"
-                               + (f"\nloss {(b + u) / total * 100:.2f} points" if total else "")})
-    free, seg = [], []                         # the voiced curve outside the chart's notes, faint
+                               + (f"\nloss {(b * (cs + cv) + u * cs) * 100:.2f} points" if total else "")})
+    free, seg = [], []                         # the voiced curve outside the chart's notes: it costs (extra)
+    extra = [0] * len(idx)
     for tt, mm, s in zip(t, m, sung):
         if s or np.isnan(mm):
             if len(seg) > 1:
@@ -435,13 +444,18 @@ def pitch_data(gt: usdx.Song, pv: dict) -> dict:
             seg = []
             continue
         k = _line_of_time(starts, tt)
+        if 0 <= k < len(idx):
+            extra[k] += 1
         seg.append([round(float(tt), 3), round(_octave(mm - ULTRASTAR_C4_MIDI, centre[k]), 2)])
     if len(seg) > 1:
         free.append(seg)
-    score = float(ok.sum() / total) if total else None
+    score = float(ok.sum()) * (cs + cv) if total else None    # the mean of ok / sung and ok / voiced
     out = _finish(gt, idx, entries, [], KINDS["pitch"]["terms"], score,
-                  {"counts": [["sung frames", total, None], ["off pitch", int(off.sum()), "pitch"],
-                              ["not voiced", int(unv.sum()), "unvoiced"]], "free": free})
+                  {"counts": [["sung frames", total, None], ["voiced frames", nv, None], ["off pitch", int(off.sum()), "pitch"],
+                              ["not voiced", int(unv.sum()), "unvoiced"], ["voiced off the chart", int(sum(extra)), "extra"]],
+                   "free": free})
+    for ln, x in zip(out["lines"], extra):
+        ln["loss"]["extra"] = round(x * cv * 100, 4)
     for e in out["notes"]:
         e.pop("o", None)
     return out
@@ -453,7 +467,6 @@ def tm_data(gt: usdx.Song, kind: str, data, m, root: str = "") -> dict:
     idx, _ = _chart_lines(gt)
     centre = _centres(gt, idx)
     r = tm.run(m, gt, kind, data, root=root)
-    den = r.denom or 1.0
     p = r.pairs
     cats = sorted({c for c, cost in zip(p["category"], p["cost"]) if cost > 0})
     cols = tm_spec("", cats)["colours"]
@@ -468,17 +481,18 @@ def tm_data(gt: usdx.Song, kind: str, data, m, root: str = "") -> dict:
         ps = [gt.notes[n].pitch for i in ids for n in tok.at[i, "src"] if 0 <= n < len(gt.notes) and gt.notes[n].pitched]
         return int(round(float(np.median(ps)) if ps else centre[k]))
     extra_cols = [c for c in p.columns if c not in ("pair", "chart", "ours", "chart_text", "ours_text", "chart_t0", "ours_t0",
-                                                    "line", "category", "cost")]
+                                                    "line", "category", "cost", "weight")]
     entries, extras, text = [], [], [[] for _ in idx]
     for k, row in zip(tm.pair_lines(r), p.to_dict("records")):
         cat, cost, cids, oids = row["category"], float(row["cost"]), list(row["chart"]), list(row["ours"])
+        lost = cost * float(row["weight"])
         col = cols.get(cat, "") if cost else ""
         ctext = " ".join(tok.at[i, "text"] for i in cids)
         otext = " ".join(tok.at[i, "text"] for i in oids)
-        tip = (f"{cat}" + (f", {100 * cost / den:.2f} points" if cost else "") + (f'\nchart "{ctext}"' if cids else "")
+        tip = (f"{cat}" + (f", {100 * lost:.2f} points" if cost else "") + (f'\nchart "{ctext}"' if cids else "")
                + (f'\nours "{otext}"' if oids else "")
                + "".join(f"\n{c}: {row[c]}" for c in extra_cols if row.get(c) is not None and row.get(c) == row.get(c)))
-        loss = {cat: cost / den} if cost else {}
+        loss = {cat: lost} if cost else {}
         if not cids:
             t0, t1 = times(oids)
             if t0 is None:

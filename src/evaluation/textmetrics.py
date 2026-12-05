@@ -6,7 +6,9 @@ each stage made, and turns the judged pairs into a score. Nothing else happens i
             -> every parse step: tokens in, tokens out (any columns you add travel along)
     pairs   the pair step: tokens in, a table of pairs out: pair, chart (token ids), ours (token ids), ...
             -> every grade step: (pairs, tokens) in, pairs out; the last must have category and cost
-    score   1 - sum(cost) / chart tokens judged (Metric(per=...) changes the denominator)
+    score   1 - sum(cost x weight); weight = 1 / chart tokens judged (Metric(per="chart")), or for per="both"
+            the mean of both directions: a pair's cost counts 1/2 / chart tokens if it has chart tokens plus
+            1/2 / our tokens if it has ours (missing costs only the chart side, extra only ours)
 
     from evaluation import textmetrics as tm
     ws = tm.load()                                  # metrics/text: METRICS, HEADLINE, the check_ functions
@@ -33,8 +35,9 @@ FILES = ("parse.py", "pair.py", "grade.py", "sounds.py", "metrics.py", "checks.p
 @dataclass
 class Metric:
     """A text metric: parse steps (tokens -> tokens), one pair step (tokens -> pairs), grade steps
-    ((pairs, tokens) -> pairs), the checkpoints it scores, the score's denominator ("chart": chart tokens
-    judged, "longer": the larger side judged, or a function (pairs, tokens) -> number)."""
+    ((pairs, tokens) -> pairs), the checkpoints it scores, and how costs count (per): "chart" (over the
+    chart tokens judged), "both" (the mean of both directions: chart judged by ours, ours by the chart),
+    "longer" (over the larger side) or a function (pairs, tokens) -> number (the denominator)."""
     parse: list
     pair: object
     grade: list
@@ -241,19 +244,26 @@ def run(m: Metric, gt, kind: str, data, trace: bool = False, root: str | None = 
         stage = "score"
         if not {"category", "cost"} <= set(p.columns):
             raise TypeError("after the grade steps the pairs need category and cost columns")
-        if callable(m.per):
-            denom = float(m.per(p, t))
+        nc = len({i for ids in p["chart"] for i in ids})
+        no = len({i for ids in p["ours"] for i in ids})
+        if m.per == "both":
+            wc, wo = (0.5 / nc if nc else 0.0), (0.5 / no if no else 0.0)
+            w = [(wc if len(c) else 0.0) + (wo if len(o) else 0.0) for c, o in zip(p["chart"], p["ours"])]
+            denom = 2.0 / (1.0 / nc + 1.0 / no) if nc and no else float(nc or no)   # for display only
         else:
-            nc = len({i for ids in p["chart"] for i in ids})
-            no = len({i for ids in p["ours"] for i in ids})
-            denom = float(max(nc, no) if m.per == "longer" else nc)
+            denom = float(m.per(p, t)) if callable(m.per) else float(max(nc, no) if m.per == "longer" else nc)
+            w = [1.0 / denom if denom > 0 else 0.0] * len(p)
+        p = p.assign(weight=w)
+        if trace:
+            tr.append(("score", "pairs", p.copy()))
     except MetricsError:
         raise
     except Exception as e:  # noqa: BLE001
         f, ln = _locate(e, root) if root else (None, None)
         raise MetricsError(f"{stage}: {type(e).__name__}: {e}", f, ln) from None
     total = float(p["cost"].sum()) if len(p) else 0.0
-    score = max(0.0, 1.0 - total / denom) if denom > 0 and use_text(gt) else None
+    lost = float((p["cost"] * p["weight"]).sum()) if len(p) else 0.0
+    score = max(0.0, 1.0 - lost) if denom > 0 and use_text(gt) else None
     return Result(score, total, denom, t, p, tr)
 
 
@@ -269,11 +279,11 @@ def pair_lines(r: Result) -> list[int]:
 
 
 def line_losses(r: Result, n_lines: int) -> list[dict]:
-    """Per chart line: cost by category in points (100 x cost / denominator)."""
+    """Per chart line: cost by category in points (100 x cost x weight)."""
     out = [{} for _ in range(n_lines)]
-    for k, cat, cost in zip(pair_lines(r), r.pairs["category"], r.pairs["cost"]):
-        if cost and r.denom and 0 <= k < n_lines:
-            out[k][cat] = out[k].get(cat, 0.0) + 100.0 * float(cost) / r.denom
+    for k, cat, cost, w in zip(pair_lines(r), r.pairs["category"], r.pairs["cost"], r.pairs["weight"]):
+        if cost and 0 <= k < n_lines:
+            out[k][cat] = out[k].get(cat, 0.0) + 100.0 * float(cost) * float(w)
     return out
 
 
