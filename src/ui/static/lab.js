@@ -159,12 +159,20 @@ guard((from, to) => from !== "metrics" || to === "metrics" || !dirty() || confir
 async function preview() {
   const r = textSteps()[lab.step];
   if (!r || !lab.metric) return;
+  const body = {files: lab.files, metric: lab.metric, overrides: ui.overrides, pos: r.position, step: r.step, song: lab.song, line: lab.line};
+  const key = JSON.stringify([body, r]);              // r changes when the step is measured again
+  if (key === lab.key && lab.last) return show(lab.last);   // nothing changed: no rerun when you come back
+  if (key === lab.pending) return;                    // the same one is still running; it draws when done
+  lab.pending = key;
   const seq = ++lab.seq;
   let d;
-  try {
-    d = await post("/api/lab/preview", {files: lab.files, metric: lab.metric, overrides: ui.overrides, pos: r.position, step: r.step, song: lab.song, line: lab.line});
-  } catch (e) { return state(e.message); }
+  try { d = await post("/api/lab/preview", body); } catch (e) { lab.pending = null; return state(e.message); }
   if (seq !== lab.seq) return;                       // a newer edit is on its way
+  lab.key = key; lab.last = d; lab.pending = null;
+  show(d);
+}
+
+function show(d) {
   lab.err = d.error ? {error: d.error, file: d.file, line: d.line} : null;
   if (d.checks) lab.checks = d.checks;
   if (d.metrics) { lab.metrics = d.metrics; metricOptions(); }
