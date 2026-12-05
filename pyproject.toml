@@ -60,6 +60,7 @@ us = "src.cli:main"
 qwen = ["qwen-asr"]                  # stage transcribe.qwen3
 separator = ["audio-separator"]      # separate.separator_model, separate.lead (audio-separator models)
 pitch = ["torchcrepe", "torchfcpe"]  # pitch.crepe, pitch.fcpe
+espeak = ["phonemizer", "espeakng-loader"]  # segment.phoneme_starts backend=espeak: GPLv3, for comparing only
 
 [dependency-groups]
 dev = ["pytest", "pyflakes"]

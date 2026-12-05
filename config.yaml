@@ -299,6 +299,37 @@ stages:
       gpu_max_chunk_seconds:
         value: 45.0
         doc: longer chunks always run on CPU (GPU memory grows with length^2;
+  segment.phoneme_starts:
+    cache: true
+    resources: {device: gpu}
+    params:
+      backend:
+        value: gruut
+        doc: 'phonemes of the words: gruut (MIT) | espeak (eSpeak NG via phonemizer, GPLv3, optional extra `espeak`: for comparing)'
+        space: [gruut, espeak]
+      min_lead:
+        value: 0.25
+        doc: s; a word moves only this much earlier at least
+        space: {low: 0.1, high: 0.5}
+      max_lead:
+        value: 5.0
+        doc: s; and at most
+      min_into:
+        value: 0.1
+        doc: s; its new start lies this far after the previous word's start at least
+      min_margin:
+        value: 0.5
+        doc: mean log probability per frame by which its sounds must beat the previous word's
+        space: {low: 0.0, high: 1.5}
+      min_part:
+        value: 0.1
+        doc: s the previous word keeps of its last syllable
+      phrase_gap:
+        value: 0.8
+        doc: s; a pause this long ends a phrase (aligned at once)
+      pad:
+        value: 0.5
+        doc: s of audio around a phrase its words may be heard in
   segment.snap_voicing:
     cache: false
     resources: {device: cpu}
@@ -442,6 +473,17 @@ stages:
         value: 2.0
         doc: s; a sure neighbour further away than this does not count
         space: {low: 0.3, high: 8.0}
+  notes.pitch_context:
+    cache: false
+    resources: {device: cpu}
+    params:
+      model:
+        value: ~/.cache/ultrasinger/models/pitch_context.npz
+        doc: the trained model (us train pitch-context; derived from your songs, kept outside the repository)
+      strength:
+        value: balanced
+        doc: 'balanced: moves about one note in eighteen, keeps "within one semitone" | strong: about one in nine, most exact pitches'
+        space: [balanced, strong]
   notes.quantize_key:
     cache: false
     resources: {device: cpu}
@@ -660,6 +702,10 @@ pipeline:
     - syllables.silence_split
     - syllables.trim_overlaps
     - pitch.rmvpe
+    - use: segment.phoneme_starts
+      enabled: false
+      space:
+        enabled: [false, true]
     - use: segment.snap_voicing
       enabled: false
       space:
@@ -677,6 +723,10 @@ pipeline:
     - notes.from_pitch
     - notes.game_pitch
     - use: notes.fill_pitch
+      enabled: false
+      space:
+        enabled: [false, true]
+    - use: notes.pitch_context
       enabled: false
       space:
         enabled: [false, true]

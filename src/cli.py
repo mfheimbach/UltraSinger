@@ -20,6 +20,7 @@
   us follow                              watch the background run; returns when it has finished
   us cache --older-than-hours 48 [--delete]      clean the evaluation stage cache
   us setup rosvot                        install an engine that runs outside this environment
+  us train pitch-context                 learn note pitches from their context (train songs measured with --steps)
 
 Values live in config.yaml (presets/ hold overlays); experiments in experiments.yaml.
 --set: step.param=value | step.after=other | step.before=other | -step | +stage[#id][@after=step]
@@ -146,6 +147,12 @@ def parser() -> argparse.ArgumentParser:
     g.add_argument("--keep", nargs="*", default=["separation_"], help="folder name prefixes never touched")
     g.add_argument("--delete", action="store_true", help="actually delete (default: list only)")
     g.add_argument("--plan", default=PLAN)
+    tr = sub.add_parser("train", help="train a model from the measured train songs (stored with --steps)")
+    tr.add_argument("model", choices=["pitch-context"])
+    tr.add_argument("--out", help="model file (default: ~/.cache/ultrasinger/models/<model>.npz; outside the repository)")
+    tr.add_argument("--trees", type=int, default=300)
+    tr.add_argument("--min-songs", type=int, default=30)
+    tr.add_argument("--plan", default=PLAN)
     u = sub.add_parser("setup", help="install an engine that runs outside this environment (rosvot)")
     u.add_argument("engine")
     u.add_argument("--force", action="store_true", help="reinstall from scratch")
@@ -272,6 +279,15 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "follow":
         return jobs.follow(plan["evaluation"]["results"])
+    if a.cmd == "train":
+        from evaluation import pitch_context_train as pct
+        r = pct.train(plan, a.out or pct.DEFAULT_MODEL, trees=a.trees, min_songs=a.min_songs)
+        print(f"pitch context model: {r['model']} ({r['songs']} train songs)")
+        print(f"checked on {r['validation_songs']} of them, fitted on the rest (share of note time):")
+        for strength, v in r["validation"].items():
+            print(f"  {'unchanged' if strength == 'off' else strength:10s} exact {100 * v['exact']:5.1f} %   "
+                  f"within one semitone {100 * v['within_one']:5.1f} %   notes moved {100 * v['moved']:4.1f} %")
+        return 0
     listing = getattr(a, "list", False) or (a.cmd == "exp" and not a.name)
     long_run = a.cmd in ("exp", "tune") and not listing or (a.cmd == "check" and (a.soak or a.values))
     if getattr(a, "detach", False) and not listing:

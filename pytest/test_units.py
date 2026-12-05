@@ -452,3 +452,19 @@ def test_game_claims_gap_notes_for_the_nearest_syllable(monkeypatch):
     keep, _ = gs.notes_for_timings(*args, claim_gap=0.5)
     assert drop == [[(1.0, 2.0, 60.0)], [(3.0, 4.0, 62.0)]]
     assert keep == [[(0.5, 1.0, 50.0), (1.0, 2.0, 60.0), (2.0, 2.3, 61.0)], [(3.0, 4.0, 62.0), (4.0, 5.0, 63.0)]]
+
+
+def test_phoneme_starts_words_alignment_and_moves():
+    import numpy as np
+
+    from modules.Speech_Recognition import phoneme_starts as ps
+
+    def s(a, b, w, end=True):
+        return TranscribedData(word=w, start=a, end=b, is_word_end=end)
+    syl = [s(0.0, 0.5, "hel", False), s(0.5, 2.0, "lo "), s(2.0, 2.4, "eyes "), s(4.0, 4.3, "~ ")]
+    assert ps.words_of(syl) == [(0, 1, "hello"), (2, 3, "eyes")]
+    out = ps.move_starts(syl, {2: 1.2})
+    assert (out[1].end, out[2].start) == (1.2, 1.2) and syl[2].start == 2.0
+    # two labels over six frames: blank, a, a, blank, b, b
+    sc = np.log(np.array([[.9, .05, .05], [.1, .8, .1], [.1, .8, .1], [.8, .1, .1], [.1, .1, .8], [.1, .1, .8]]))
+    assert ps.ctc_path(sc) == [0, 1, 1, 0, 2, 2]
