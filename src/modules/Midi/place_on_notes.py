@@ -51,8 +51,10 @@ def free_notes(audio_path: str, syllables, language: str, model_dir: str, device
             wave, _regions(c0, c1, gaps), lang, boundary_threshold, radius, steps, presence_threshold)
         t = c0
         for d, p, sc in zip(durs, presence, scores):
-            if p:
-                out.append((t, t + float(d), float(sc)))
+            # GAME's frames can run a few ms past the chunk: notes stay inside it (no overlap, in order)
+            a, b = t, min(t + float(d), c1)
+            if p and b > a:
+                out.append((a, b, float(sc)))
             t += float(d)
     return out
 
@@ -158,10 +160,17 @@ def place_once(syllables, notes, max_shift: float, skip_note: float, no_note: fl
         if t is not None:
             moved.append(abs(ns[t[0]] - s.start))
             s.start, s.end = float(ns[t[0]]), float(ne[t[1]])
-    for k, (s, t) in enumerate(zip(syl, take)):          # syllables without a note: between their neighbours
+    # syllables without a note: between the syllable before (already settled) and the next one that took
+    # notes (a noteless neighbour still has its unplaced times, which can lie anywhere)
+    nxt, hi = [float("inf")] * n, float("inf")
+    for k in range(n - 1, -1, -1):
+        nxt[k] = hi
+        if take[k] is not None:
+            hi = syl[k].start
+    for k, (s, t) in enumerate(zip(syl, take)):
         if t is None:
             lo = syl[k - 1].end if k > 0 else 0.0
-            hi = syl[k + 1].start if k + 1 < n else float("inf")
+            hi = max(nxt[k], lo)
             s.start = min(max(s.start, lo), hi)
             s.end = max(min(s.end, hi), s.start)
     used = sum(t[1] - t[0] + 1 for t in take if t is not None)

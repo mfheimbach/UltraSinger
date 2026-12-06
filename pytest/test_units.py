@@ -505,3 +505,48 @@ def test_phoneme_starts_words_alignment_and_moves():
     # two labels over six frames: blank, a, a, blank, b, b
     sc = np.log(np.array([[.9, .05, .05], [.1, .8, .1], [.1, .8, .1], [.8, .1, .1], [.1, .1, .8], [.1, .1, .8]]))
     assert ps.ctc_path(sc) == [0, 1, 1, 0, 2, 2]
+
+
+def test_place_on_notes_keeps_syllables_in_order_with_noteless_runs():
+    """Syllables without a note sit between their settled neighbours, also several in a row (a noteless
+    neighbour's unplaced times are no bound)."""
+    import numpy as np
+
+    from modules.Midi.place_on_notes import place_once
+    rng = np.random.default_rng(0)
+    for _ in range(300):
+        starts = np.sort(rng.uniform(0, 10, rng.integers(2, 12)))
+        syl = [TranscribedData(word="x ", start=float(a), end=float(a + rng.uniform(0.05, 0.6))) for a in starts]
+        cuts = np.sort(rng.uniform(0, 11, 2 * rng.integers(1, 8)))
+        notes = [(float(a), float(b)) for a, b in zip(cuts[::2], cuts[1::2]) if b > a]
+        out, _ = place_once(syl, notes, max_shift=rng.uniform(0.3, 2.0), skip_note=0.3, no_note=rng.uniform(0.2, 1.5),
+                            split=0.1, max_notes=3, join_gap=0.15)
+        for a, b in zip(out, out[1:]):
+            assert b.start >= a.start - 1e-9 and a.end >= a.start - 1e-9
+
+
+def test_free_game_notes_stay_inside_their_chunk(monkeypatch):
+    import numpy as np
+
+    from modules.Midi import game_segmenter as gs
+    from modules.Midi import place_on_notes as pn
+
+    class Fake:
+        sr = 100
+
+        def __init__(self, *a):
+            pass
+
+        def language_id(self, code):
+            return 0
+
+        def run(self, wave, regions, *a):
+            n = len(wave) / self.sr                       # durations overshoot the chunk by 50 ms
+            return [n / 2, n / 2 + 0.05], [True, True], [60.0, 62.0]
+
+    monkeypatch.setattr(gs, "GameModel", Fake)
+    monkeypatch.setattr(pn.librosa, "load", lambda *a, **k: (np.zeros(2000), 100))
+    syl = [TranscribedData(word="a ", start=k * 1.0, end=k * 1.0 + 0.5) for k in range(20)]
+    notes = pn.free_notes("x.wav", syl, "en", "dir", "cpu", 0.2, 8, 5.0, 0, 2, 0.5, 35.0, 0.8)
+    assert all(b > a for a, b, _ in notes)
+    assert all(n[0] >= p[1] - 1e-9 for p, n in zip(notes, notes[1:]))   # in order, no overlap

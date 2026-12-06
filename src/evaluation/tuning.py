@@ -179,7 +179,10 @@ class Tuner:
 
     def noise_stage(self, dims: list[Dim]):
         """(stage, seed parameter) of the first random stage at or after the group's earliest step, or None."""
-        p = self.eng.pipeline(self.songs[0], self.base)
+        # steps that are off by default are left out of the pipeline: switch on what the group can switch on
+        on = [f"{d.key}=true" for d in dims if d.key.endswith(".enabled")]
+        on += [f"{d.parent[0]}={config._fmt(d.parent[1])}" for d in dims if d.parent]
+        p = self.eng.pipeline(self.songs[0], self.base + list(dict.fromkeys(on)))
         ids = [st.id for st in p.stages]
         steps = {d.key.rsplit(".", 1)[0] for d in dims}
         names = steps | {config._step(self.cfg, s)["use"] for s in steps}

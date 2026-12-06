@@ -190,3 +190,20 @@ def test_trials_caps_every_group_and_is_never_adoptable(tmp_path):
                                  "max_trials": 5, "evidence": {}}))
     with pytest.raises(SystemExit, match="not adoptable"):
         tuning.adopt(PLAN, str(c), "x")
+
+
+def test_every_group_finds_its_steps_also_when_they_are_off_by_default():
+    """The job estimate looks up the group's steps in the pipeline: a step off by default (pitch fill,
+    octave repair, golden notes) is switched on by the group's own `enabled` parameter."""
+    import pipeline.stages  # noqa: F401  (registers the stages)
+    from pipeline.core import load_preset
+
+    class Eng:
+        def pipeline(self, song, ov):
+            return load_preset(config.ROOT, ov)
+
+    for g in PLAN["tuning"]["groups"]:
+        t = tuning.Tuner.__new__(tuning.Tuner)
+        t.with_ = list(g.get("with") or [])
+        t.cfg, t.base, t.songs, t.eng, t.t, t.plan = config.with_steps(CFG, t.with_), list(t.with_), [None] * 2, Eng(), PLAN["tuning"], PLAN
+        assert t.group_jobs(g) > 0, g["name"]

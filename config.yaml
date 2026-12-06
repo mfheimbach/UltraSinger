@@ -337,7 +337,7 @@ stages:
         doc: 's; a note GAME finds in a pause between syllables joins the nearest syllable this close (0: dropped)'
         space: [0.0, 0.15, 0.3, 0.6, 1.0]
       gpu_max_chunk_seconds:
-        value: 45.0
+        value: 35.0
         doc: longer chunks always run on CPU (GPU memory grows with length^2;
   segment.phoneme_starts:
     cache: true
@@ -410,7 +410,7 @@ stages:
       seed:
         value: 0
         doc: GAME samples noise; other seeds = alternative candidates
-      gpu_max_chunk_seconds: 45.0
+      gpu_max_chunk_seconds: 35.0
       pause:
         value: 0.8
         doc: s; GAME gets a known boundary only in pauses this long between the syllables
