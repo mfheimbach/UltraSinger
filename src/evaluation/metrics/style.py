@@ -10,8 +10,9 @@ UltraSinger fork (tools/chart_benchmark.py, MIT, github.com/MrDix/UltraSinger).
   median_line_s_*       median line length (first note start to last note end)
   line_start_250 / _500 chart line starts with one of ours within 0.25 / 0.5 s; line_start_precision_500 the
                         other way
-  golden_f1             time F1 of golden notes ("*", "G") between ours and the chart (only when either has
-                        some); golden_share_ours / _chart: the share of notes that are golden
+  golden_f1             time F1 of golden notes ("*", "G") between ours and the chart (1 when neither has
+                        any: golden notes where the chart has none cost); golden_share_ours / _chart: the share
+                        of notes that are golden
 """
 
 from __future__ import annotations
@@ -184,9 +185,8 @@ def style(gt: Song, pred: Song) -> dict:
     out["line_start_500"] = _hits(rs, ps, 0.5)
     out["line_start_precision_500"] = _hits(ps, rs, 0.5)
     gg, pg = _rasterize(gt, t)[2], _rasterize(pred, t)[2]
-    if gg.any() or pg.any():
-        both = float((gg & pg).sum())
-        out["golden_f1"] = _f1(both / pg.sum(), both / gg.sum()) if both else 0.0
+    both = float((gg & pg).sum())
+    out["golden_f1"] = 1.0 if not (gg.any() or pg.any()) else _f1(both / pg.sum(), both / gg.sum()) if both else 0.0
     for name, song in (("ours", pred), ("chart", gt)):
         out[f"golden_share_{name}"] = sum(n.golden for n in song.notes) / len(song.notes) if song.notes else None
     return {k: v for k, v in out.items() if v is not None}

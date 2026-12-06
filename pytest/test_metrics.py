@@ -230,7 +230,7 @@ def test_style_metrics_see_words_lines_and_octaves():
 
 def test_golden_f1_where_both_mark_the_same_notes():
     from evaluation.metrics.style import style
-    assert "golden_f1" not in style(GT, GT) or style(GT, GT)["golden_f1"] == 1.0
+    assert style(GT, GT)["golden_f1"] == 1.0
     ours, chart = copy.deepcopy(GT), copy.deepcopy(GT)
     for k in (2, 8):
         chart.notes[k].kind = "*"
