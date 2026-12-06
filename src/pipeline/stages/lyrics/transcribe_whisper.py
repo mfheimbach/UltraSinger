@@ -23,11 +23,15 @@ class TranscribeWhisper(Stage):
         align_model: str | None
         language: str | None
         keep_numbers: bool
+        vad_method: str
+        vad_onset: float
+        vad_offset: float
 
     def run(self, ctx, audio):
         from modules.Speech_Recognition.Whisper import transcribe_with_whisper
         p = self.params
         result = transcribe_with_whisper(audio, p.model, ctx.device, p.align_model, p.batch_size,
-                                         p.compute_type, p.language, p.keep_numbers)
+                                         p.compute_type, p.language, p.keep_numbers,
+                                         vad={"method": p.vad_method, "vad_onset": p.vad_onset, "vad_offset": p.vad_offset})
         result.rounded()  # 1 ms: fresh (float32) and cached (float64) timings must be identical
         return {"words": result.transcribed_data, "language": p.language or result.detected_language}

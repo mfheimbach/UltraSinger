@@ -70,13 +70,20 @@ def _aligner(language: str, device: str, alignment_model: str | None):
 
 
 def transcribe_with_whisper(audio_path: str, model: str, device: str, alignment_model: str | None, batch_size: int,
-                            compute_type: str | None, language: str | None, keep_numbers: bool) -> TranscriptionResult:
-    """Transcribe, then align the words. compute_type None: float16 on CUDA, int8 on CPU."""
+                            compute_type: str | None, language: str | None, keep_numbers: bool,
+                            vad: dict | None = None, asr: dict | None = None) -> TranscriptionResult:
+    """Transcribe, then align the words. compute_type None: float16 on CUDA, int8 on CPU. vad: whisperX's
+    voice detection {method: pyannote | silero, vad_onset, vad_offset} (sung parts it misses are never
+    transcribed); asr: faster-whisper options (the batched pipeline ignores some, e.g. no_speech_threshold)."""
     log.info(f"Transcribing with {blue_highlighted('whisper')} {model} on {device}")
     compute_type = compute_type or ("float16" if device == "cuda" else "int8")
+    vad = dict(vad or {})
+    method = vad.pop("method", "pyannote")
+    asr_options = dict(asr or {})
     try:
-        asr = _cached("asr", (model, language, device, compute_type),
-                      lambda: whisperx.load_model(model, language=language, device=device, compute_type=compute_type))
+        asr = _cached("asr", (model, language, device, compute_type, method, tuple(sorted(vad.items())), tuple(sorted(asr_options.items()))),
+                      lambda: whisperx.load_model(model, language=language, device=device, compute_type=compute_type,
+                                                  vad_method=method, vad_options=vad or None, asr_options=asr_options or None))
         audio = whisperx.load_audio(audio_path)
         result = asr.transcribe(audio, batch_size=batch_size, language=language)
         detected = result["language"]

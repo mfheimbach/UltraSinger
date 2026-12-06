@@ -137,6 +137,18 @@ stages:
       align_model: null
       language: null
       keep_numbers: false
+      vad_method:
+        value: pyannote
+        doc: whisperX's voice detection before transcribing (sung parts it misses are never transcribed)
+        space: [pyannote, silero]
+      vad_onset:
+        value: 0.5
+        doc: voice detection threshold to start a speech region (lower finds quieter/held singing)
+        space: {low: 0.2, high: 0.7}
+      vad_offset:
+        value: 0.363
+        doc: threshold to end a region (pyannote; silero uses the onset only)
+        space: {low: 0.15, high: 0.6}
   transcribe.qwen3:
     cache: true
     cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo

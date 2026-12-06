@@ -129,6 +129,8 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     params: [notes.pitch_context.enabled, notes.pitch_context.strength]
   - name: pitch fill              # fallback: notes without a sure pitch take their neighbours'
     params: [notes.fill_pitch.enabled, notes.fill_pitch.replace, notes.fill_pitch.max_gap]
+  - name: whisper voice detection  # missed sung parts are missing words (dialect, repeated "oh"s)
+    params: [transcribe.whisper.vad_method, transcribe.whisper.vad_onset, transcribe.whisper.vad_offset]
   - name: octave repair           # octave errors of the pitch track: the note score folds octaves
     objective: {sum: {octave_agree: 1.0}}
     params: [notes.octave_repair.enabled, notes.octave_repair.window, notes.octave_repair.threshold]
