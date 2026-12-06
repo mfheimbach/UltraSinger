@@ -167,7 +167,7 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     params: [transcribe.whisper.vad_method, transcribe.whisper.vad_onset, transcribe.whisper.vad_offset]
   - name: lyrics first            # with --with lyrics.lrclib.enabled=true words.lyrics_first.enabled=true
     with: [lyrics.lrclib.enabled=true, words.lyrics_first.enabled=true]
-    params: [words.lyrics_first.min_match, words.lyrics_first.synced, words.lyrics_first.plain, words.lyrics_first.lead]
+    params: [words.lyrics_first.min_match, words.lyrics_first.synced, words.lyrics_first.plain, words.lyrics_first.lead, lyrics.lrclib.beyond_duration]
   - name: octave repair           # octave errors of the pitch track: the note score folds octaves
     objective: {sum: {octave_agree: 1.0}}
     params: [notes.octave_repair.enabled, notes.octave_repair.window, notes.octave_repair.threshold]
