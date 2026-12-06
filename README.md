@@ -58,7 +58,9 @@ the code version that made it) and `run_log.jsonl`.
   stratified by edition; songs tuned on before never go to test; the test split is protected), the
   objective (note score: notes paired one-to-one, start/end/pitch/syllable costs linear up to a cap; tests prove it cannot be gamed), declared experiments and tuning groups.
 - `data/catalog.yaml`: your song catalog (pool, exclusions, hard and burned songs). Local and
-  git-ignored: the repository ships no song data (template: `data/catalog.example.yaml`).
+  git-ignored: the repository ships no song data (template: `data/catalog.example.yaml`). Charts that
+  can't be references are excluded on their own (`us songs` lists them): made by UltraSinger, or notes
+  running past the end of the audio (a duet's second voice appended after the song).
 - `presets/`: small overlays of the configuration (`base: config`).
 - Results: every chart and every metric in a Parquet store (`results/`, readable from R via arrow);
   nothing is computed twice, changed metrics re-score stored charts, a new objective is a query.
@@ -98,7 +100,10 @@ When they change, measured steps are scored again from what they wrote (`results
 
 Tuning searches each named group on one fixed subset of the train songs, keeps a change only if it
 beats the noise (noise SD x sqrt(2 ln k) for k candidates), prefers faster settings on ties, and
-scores the final combination once on holdout songs no decision has seen. Holdout and test are for
+scores the final combination once on holdout songs no decision has seen. A group can name its own
+`objective:` for what the note score does not see (golden notes on `golden_f1`, octaves on
+`octave_agree`); it is adopted only if the plan's objective holds too. In the workbench, changes show
+with their noise (± the 95% interval over the songs both sides measured; grey inside it). Holdout and test are for
 decisions only: experiments run on train; `us adopt` burns the holdout songs it was decided on.
 
 ## Models trained on your songs
