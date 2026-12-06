@@ -295,8 +295,10 @@ class Tuner:
         pick = max(near, key=lambda c: (sum(1 for d in dims if d.prefer is not None and c[0].get(d.key) == d.prefer), c[1]))
         gain = pick[1] - base_mean
         adopted = overrides(pick[0], dims) if gain > thr else []
+        why = "" if adopted else " (gain within the threshold)"
         if adopted:
             adopted = self._guarded(adopted)
+            why = "" if adopted else " (guard)"
         if g.get("objective"):
             self.lines.append(f"objective of this group: {g['objective']}")
             if adopted:                               # its own metric up, the plan's objective must hold
@@ -306,13 +308,15 @@ class Tuner:
                 self.lines.append(f"plan objective: base {main_base:.4f}, pick {main_pick:.4f}")
                 if main_pick < main_base - thr:
                     self.lines.append("the plan objective drops beyond the threshold: not adopted")
-                    adopted = []
+                    adopted, why = [], " (plan objective)"
         self.lines += [f"noise SD {sd:.4f} ({src}); {len(cand)} candidates -> threshold {thr:.4f}",
                        f"base {base_mean:.4f}; best {best[1]:.4f} {overrides(best[0], dims)}; "
                        f"pick {pick[1]:.4f} {overrides(pick[0], dims)}",
-                       f"gain {gain:+.4f} -> " + (f"**adopted** {adopted}" if adopted else "not adopted"),
-                       stability(cand, pick, base_y, self.songs, int(self.t["seed"])), ""]
-        self.progress("\n".join(self.lines[-5:]))
+                       f"gain {gain:+.4f} -> " + (f"**adopted** {adopted}" if adopted else "not adopted" + why),
+                       stability(cand, pick, base_y, self.songs, int(self.t["seed"])),
+                       "candidates: " + "; ".join(f"{' '.join(overrides(c[0], dims)) or 'base'} {c[1]:.4f}"
+                                                  for c in sorted(cand, key=lambda c: -c[1])[:12]), ""]
+        self.progress("\n".join(self.lines[-6:]))
         self.base += adopted
         return {"name": g["name"], "adopted": adopted, "gain": gain, "threshold": thr}
 
@@ -375,6 +379,9 @@ class Tuner:
             bars.run(f"tune · {n}", total=len(names) + 1, done=k, detail="")
             results.append(self.group(groups[n]))
         self.jobs_ahead = 0
+        if not self.base:                              # nothing changed: current against itself tells nothing
+            self.lines += ["## Holdout", "", "nothing adopted and no --with configuration: holdout not run", ""]
+            return self._write(small, results, None, None, [])
         self.expect(2 * len(hold))
         bars.run("tune · holdout", done=len(names), detail="current configuration")
         saved, self.base = self.base, []
@@ -389,6 +396,9 @@ class Tuner:
         self.lines += ["## Holdout", "", f"{len(hold)} songs: current {cur_m:.4f} -> candidate {new_m:.4f}, "
                        f"gain {d.mean():+.4f} (95% CI {lo:+.4f} .. {hi:+.4f})", "",
                        f"candidate overrides: {self.base}"]
+        return self._write(small, results, float(d.mean()), [float(lo), float(hi)], [s.name for s in hold])
+
+    def _write(self, small, results: list, gain: float | None, ci: list | None, hold: list[str]) -> str:
         out = os.path.join(self.plan["evaluation"]["results"], "tuning",
                            datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + (f"-{len(self.songs)}songs" if small else ""))
         os.makedirs(out, exist_ok=True)
@@ -397,9 +407,8 @@ class Tuner:
         with open(os.path.join(out, "candidate.yaml"), "w", encoding="utf-8") as f:
             yaml.safe_dump({"name": "candidate", "base": self.plan["config_path"], "overrides": self.base,
                             "songs": len(self.songs), "plan_songs": int(self.t.get("plan_songs") or len(self.songs)),
-                            "evidence": {"groups": results, "holdout_gain": float(d.mean()),
-                                         "holdout_ci": [float(lo), float(hi)],
-                                         "holdout_songs": [s.name for s in hold]}}, f, sort_keys=False, allow_unicode=True)
+                            "evidence": {"groups": results, "holdout_gain": gain, "holdout_ci": ci,
+                                         "holdout_songs": hold}}, f, sort_keys=False, allow_unicode=True)
         self.progress("\n".join(self.lines[-4:]) + f"\nwritten: {out}/report.md, candidate.yaml")
         return out
 
