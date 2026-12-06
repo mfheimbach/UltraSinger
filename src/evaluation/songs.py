@@ -247,25 +247,34 @@ def split(cat: Catalog, fractions: dict[str, float], seed: int) -> dict[str, lis
     return {k: sorted(v, key=lambda x: x[0].name) for k, v in out.items()}
 
 
+def _spread(items: list, key, seed: int, order) -> list:
+    """items in an order that keeps every prefix proportional across key's groups: each group's items (in
+    their own order) sit at evenly spaced positions (rank + a seeded offset) / group size; sorting by that
+    position interleaves the groups. Any prefix holds each group in proportion (within one item)."""
+    groups: dict = {}
+    for it in items:
+        groups.setdefault(key(it), []).append(it)
+    placed = []
+    for g, members in groups.items():
+        u = int(_h(seed, f"offset|{g}")[:8], 16) / 16 ** 8
+        for r, it in enumerate(order(members)):
+            placed.append(((r + u) / len(members), str(g), it))
+    return [it for *_, it in sorted(placed, key=lambda x: (x[0], x[1]))]
+
+
 def subset(songs: list[tuple[Song, str]], n: int | str | None, seed: int) -> list[Song]:
-    """n songs stratified by edition (largest remainder), each edition's songs in seeded hash order, so
-    a larger subset contains a smaller one. n None / "all": every song."""
+    """n songs stratified by language, and by edition within each language: any n holds the languages and
+    editions in proportion (a 3-song run is not three songs of one language), each edition's songs in
+    seeded hash order, so a larger subset contains a smaller one. n None / "all": every song."""
     if n in (None, "all"):
         return [s for s, _ in songs]
     n = int(n)
     if not 0 < n <= len(songs):
         raise ValueError(f"subset of {n}: need 1..{len(songs)} songs")
-    by_ed: dict[str, list] = {}
-    for s, e in songs:
-        by_ed.setdefault(e, []).append(s)
-    quota = {e: n * len(v) / len(songs) for e, v in by_ed.items()}
-    take = {e: int(q) for e, q in quota.items()}
-    for e in sorted(quota, key=lambda e: (-(quota[e] - take[e]), e))[: n - sum(take.values())]:
-        take[e] += 1
-    out = []
-    for e, v in by_ed.items():
-        out += sorted(v, key=lambda s: _h(seed, s.name))[: take[e]]
-    return sorted(out, key=lambda s: s.name)
+    by_hash = lambda v: sorted(v, key=lambda x: _h(seed, x[0].name))            # noqa: E731
+    within_lang = lambda v: _spread(v, lambda x: x[1], seed, by_hash)            # noqa: E731  editions spread
+    ordered = _spread(songs, lambda x: x[0].language.lower(), seed, within_lang)
+    return sorted((s for s, _ in ordered[:n]), key=lambda s: s.name)
 
 
 def songs(plan: dict, sel: dict, allow_protected: bool = False) -> list[Song]:

@@ -99,6 +99,19 @@ def test_subset_is_stratified_and_nested():
     assert len(subset(pool, "all", 0)) == 30
 
 
+def test_subset_spreads_languages_first_then_editions():
+    pool = [(Song(f"de{i}", "t", language="German"), "DE1" if i < 12 else "DE2") for i in range(18)] \
+        + [(Song(f"en{i}", "t", language="English"), "EN1") for i in range(12)]
+    for seed in range(5):
+        three = [s.name for s in subset(pool, 3, seed)]
+        assert sum(n.startswith("en") for n in three) in (1, 2)                 # 12 of 30 English: never none
+        ten = subset(pool, 10, seed)
+        assert sum(s.language == "English" for s in ten) == 4
+        de = [s for s in ten if s.language == "German"]
+        assert sum(int(s.name[2:]) < 12 for s in de) == 4                       # 2/3 of the German from DE1
+        assert set(three) <= {s.name for s in ten}
+
+
 def test_protected_split_needs_explicit_permission():
     with pytest.raises(PermissionError):
         songs(PLAN, {"split": PLAN["songs"]["protected"][0]})
