@@ -1,0 +1,7 @@
+# us queue queues/recheck.yaml   (about 15-20 min): the steps that failed in the smoke run, after the fixes.
+# GAME on this machine (onnx), onto_notes order, LRCLIB beyond the duration, groups of steps that are off,
+# GAME chunks after a Whisper voice-detection change (35 s limit). Not adoptable (--trials, few songs).
+- exp word_placement --configs onto_notes,onto_notes_claim --songs 2
+- exp lyrics_first --configs correct,lyrics_first --songs 2
+- tune --groups "pitch fill,octave repair,golden notes" --songs 2 --trials 2
+- tune --groups "whisper voice detection" --songs 2 --trials 3
