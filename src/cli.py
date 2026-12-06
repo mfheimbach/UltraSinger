@@ -282,6 +282,8 @@ def main(argv=None) -> int:
         gone = sum(1 for r in t["songs"] if not r["present"])
         print(f"  burned {t['burned']}" + (f", {gone} labelled songs not in the pool" if gone else "")
               + (f", {len(t['missing_audio'])} song folders without audio" if t["missing_audio"] else ""))
+        for name, why in t["unfit"]:
+            print(f"  not a reference: {name} ({why})")
         return 0
     if a.cmd == "follow":
         return jobs.follow(plan["evaluation"]["results"])

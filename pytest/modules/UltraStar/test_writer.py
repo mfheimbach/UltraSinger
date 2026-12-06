@@ -58,3 +58,10 @@ def test_helpers():
 def test_pause_threshold_is_the_mean_gap_without_the_longest():
     assert abs(pause_threshold([0.1, 0.2, 0.3, 5.0, 0.4], 5) - 0.25) < 1e-9
     assert pause_threshold([0.1, 5.0], 5) == 0.0
+
+
+def test_charts_are_utf8_without_a_byte_order_mark(tmp_path):
+    # the format specification: UTF-8, no BOM (readers of references accept one)
+    _write(tmp_path, [_seg("C4", 1.0, 1.5, "Grüße ")], UltrastarTxtValue(version="1.2.0", artist="Ä", title="T", mp3="a.mp3"))
+    raw = open(os.path.join(tmp_path, "c.txt"), "rb").read()
+    assert not raw.startswith(b"\xef\xbb\xbf") and "Grüße".encode() in raw

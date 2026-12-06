@@ -48,8 +48,9 @@ def _song_folders(root: str):
 
 
 def discover(songs_dir: str, only: list[str] | None = None, exclude: list[str] | None = None,
-             missing: list | None = None) -> list[tuple[str, str, str]]:
-    """(name, chart txt, language) of every song with audio below songs_dir; songs without audio go to `missing`."""
+             missing: list | None = None, problems: dict | None = None) -> list[tuple[str, str, str]]:
+    """(name, chart txt, language) of every song with audio below songs_dir; songs without audio go to
+    `missing`; with `problems`, name -> why the chart can't be a reference (reference_problem)."""
     out = []
     songs_dir = os.path.abspath(songs_dir)
     for folder in _song_folders(songs_dir):
@@ -65,8 +66,39 @@ def discover(songs_dir: str, only: list[str] | None = None, exclude: list[str] |
             if missing is not None:
                 missing.append(name)
             continue
+        if problems is not None:
+            why = reference_problem(song)
+            if why:
+                problems[name] = why
         out.append((name, txt, song.language))
     return out
+
+
+APPENDED_S = 2.0       # notes ending this far after the audio: a second voice appended after the song
+
+
+def _audio_seconds(path: str) -> float | None:
+    try:
+        import soundfile
+        return float(soundfile.info(path).duration)
+    except Exception:                    # a format libsndfile can't read (m4a, ...): not checked
+        return None
+
+
+def reference_problem(song: usdx.Song) -> str | None:
+    """Why a chart can't serve as a reference, or None: made by UltraSinger itself (its #CREATOR or
+    #COMMENT names it; training on it would teach our own mistakes), or notes running past the end of the
+    audio (a duet's second voice appended after the song)."""
+    made_by = " ".join(song.headers.get(k, "") for k in ("CREATOR", "COMMENT", "AUTHOR")).lower()
+    if "ultrasinger" in made_by:
+        return "made by UltraSinger"
+    audio = song.audio_path()
+    if song.notes and audio:
+        length = _audio_seconds(audio)
+        end = max(n.end for n in song.notes)
+        if length and end > length + APPENDED_S:
+            return f"notes end {end - length:.0f} s after the audio (a second voice appended?)"
+    return None
 
 
 def voices(name: str) -> set[str]:
@@ -88,6 +120,7 @@ class Catalog:
     pool: str = ""          # the pool folder
     notes: tuple = ()       # (name, reason) of the catalog's exclusions and hard songs
     missing: tuple = ()     # names of song folders without audio
+    problems: tuple = ()    # (name, why) of charts found unfit as references (reference_problem): excluded
 
 
 def pool_path(path: str, pool: str) -> str:
@@ -146,21 +179,25 @@ def _scan(path: str) -> Catalog:
     pool = pool_path(path, c["pool"])
     if not os.path.isdir(pool):
         raise FileNotFoundError(f"the song pool {pool} (catalog {path}: pool) is not a folder")
-    usable, hard, excluded, missing = [], [], [], []
-    found = discover(pool, missing=missing)
+    usable, hard, excluded, missing, problems = [], [], [], [], {}
+    found = discover(pool, missing=missing, problems=problems)
     if missing and _WARNED.get(pool) != tuple(missing):           # once, not on every look at the pool
         _WARNED[pool] = tuple(missing)
         import logging
         logging.getLogger("ultrasinger.songs").warning(
             f"{len(missing)} songs in the pool have no audio (left out), e.g. {missing[0]}")
     exc, hrd = c.get("exclude") or {}, c.get("hard") or {}
+    exc = exc if isinstance(exc, dict) else dict.fromkeys(exc, "")
+    for name, why in problems.items():
+        exc.setdefault(name, why)                                   # the catalog's own reason wins
     for name, txt, lang in found:
         parts = os.path.relpath(txt, pool).split(os.sep)
         edition = parts[0] if len(parts) > 2 else NO_EDITION       # a song folder right in the pool: no collection
         song = (Song(name, txt, edition, lang), edition)
         (excluded if name in exc else hard if name in hrd else usable).append(song)
     notes = tuple((n, str(r)) for d in (exc, hrd) if isinstance(d, dict) for n, r in d.items() if r)
-    return Catalog(tuple(usable), tuple(hard), frozenset(c.get("burned") or ()), tuple(excluded), pool, notes, tuple(missing))
+    return Catalog(tuple(usable), tuple(hard), frozenset(c.get("burned") or ()), tuple(excluded), pool, notes,
+                   tuple(missing), tuple(sorted(problems.items())))
 
 
 def split(cat: Catalog, fractions: dict[str, float], seed: int) -> dict[str, list[tuple[Song, str]]]:

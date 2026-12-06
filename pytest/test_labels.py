@@ -118,3 +118,30 @@ def test_a_library_warning_is_one_line_in_the_log():
                           "UserWarning: \ntorchcodec is not installed correctly.\nTraceback ...\n  File x\n", None, None)
     assert log._library_warning(r) == "pyannote: UserWarning: torchcodec is not installed correctly."
     assert "\n" not in log.PlainFormatter().format(r)
+
+
+def test_charts_unfit_as_references_are_excluded_also_after_labelling(tmp_path, monkeypatch):
+    import numpy as np
+    import soundfile as sf
+    pool = tmp_path / "pool" / "Ed"
+    for name, extra, notes in (("A - Ours", "#CREATOR:UltraSinger-ng 0.1\n", ": 0 4 0 la\n"),
+                               ("B - Duet", "", ": 0 4 0 la\n: 400 4 0 la\n"),   # 120 s of chart, 10 s of audio
+                               ("C - Fine", "", ": 0 4 0 la\n")):
+        d = pool / name
+        d.mkdir(parents=True)
+        (d / "song.txt").write_text(f"﻿#TITLE:x\n#ARTIST:y\n{extra}#MP3:a.wav\n#BPM:50\n{notes}E\n", encoding="utf-8")
+        sf.write(str(d / "a.wav"), np.zeros(8000 * 10), 8000)
+    (tmp_path / "data").mkdir()
+    cpath = tmp_path / "data" / "catalog.yaml"
+    cpath.write_text(f"pool: {tmp_path / 'pool'}\n", encoding="utf-8")
+    cat = S.catalog(str(cpath))
+    why = dict(cat.problems)
+    assert why["A - Ours"] == "made by UltraSinger" and "after the audio" in why["B - Duet"] and "C - Fine" not in why
+    assert [s.name for s, _ in cat.songs] == ["C - Fine"] and len(cat.excluded) == 2
+    # a label given before the check knew better moves to exclude; a hand label stays
+    doc = {"songs": {"A - Ours": {"split": "train", "edition": "Ed", "by": "auto", "since": "x"},
+                     "B - Duet": {"split": "holdout", "edition": "Ed", "by": "hand", "since": "x"},
+                     "C - Fine": {"split": "train", "edition": "Ed", "by": "auto", "since": "x"}}, "burned": {}}
+    assert labels.sync(cat, FR, 3, doc) == ["A - Ours"]
+    assert doc["songs"]["A - Ours"]["split"] == "exclude" and doc["songs"]["A - Ours"]["note"] == "made by UltraSinger"
+    assert doc["songs"]["B - Duet"]["split"] == "holdout" and doc["songs"]["C - Fine"]["split"] == "train"

@@ -10,6 +10,9 @@ edition) with the catalog's hard and excluded songs; later songs join the set of
 voice with, else the set furthest below its share in their edition. Songs that left the pool keep their
 label (they get it back when they return).
 
+Charts unfit as references (made by UltraSinger, a second voice appended after the song: songs.reference_problem)
+are labelled exclude, also when found after their label was given (unless labelled by hand).
+
 Burned songs (a decision was made on them: `us adopt`) are left out of later holdout scores; when the
 objective changes, unburn them all (`us songs --unburn`, or the workbench).
 """
@@ -92,8 +95,14 @@ def sync(cat, fractions: dict, seed: int, doc: dict) -> list[str]:
     note = dict(cat.notes)
     everything = list(cat.songs) + list(cat.hard) + list(cat.excluded)
     new = [(s, e) for s, e in everything if s.name not in labels]
+    moved = []                                       # unfit references found later (songs.reference_problem): out
+    for n, why in getattr(cat, "problems", ()):
+        x = labels.get(n)
+        if x and x.get("by", "auto") == "auto" and x["split"] != "exclude":
+            x.update(split="exclude", since=today, note=why)
+            moved.append(n)
     if not new:
-        return []
+        return moved
 
     def put(s, e, k):
         labels[s.name] = {"split": k, "edition": e, "by": "auto", "since": today, **({"note": note[s.name]} if s.name in note else {})}
@@ -107,7 +116,7 @@ def sync(cat, fractions: dict, seed: int, doc: dict) -> list[str]:
             put(s, e, "exclude")
         for n in cat.burned:
             doc["burned"].setdefault(n, {"since": today, "why": "from the catalog's burned list"})
-        return [s.name for s, _ in new]
+        return [s.name for s, _ in new] + moved
     hard = {s.name for s, _ in cat.hard}
     excluded = {s.name for s, _ in cat.excluded}
     rest = []
@@ -149,7 +158,7 @@ def sync(cat, fractions: dict, seed: int, doc: dict) -> list[str]:
             put(s, e, k)
         here[k] += len(members)
         filled[k] += len(members)
-    return [s.name for s, _ in new]
+    return [s.name for s, _ in new] + moved
 
 
 def current(plan: dict):
@@ -234,7 +243,8 @@ def table(plan: dict) -> dict:
     counts = {k: sum(1 for r in rows if r["split"] == k and r["present"]) for k in SETS}
     return {"pool": cat.pool, "catalog": plan["songs"]["catalog"], "labels": path_of(plan), "songs": rows,
             "counts": counts, "fractions": fractions, "protected": plan["songs"].get("protected") or [],
-            "burned": len(doc["burned"]), "missing_audio": list(cat.missing)}
+            "burned": len(doc["burned"]), "missing_audio": list(cat.missing),
+            "unfit": [list(x) for x in getattr(cat, "problems", ())]}
 
 
 def set_pool(plan: dict, folder: str) -> str:
