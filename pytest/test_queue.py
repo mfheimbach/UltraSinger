@@ -47,8 +47,9 @@ def test_the_overnight_queue_is_valid(tmp_path):
     import os
 
     from evaluation import plan as plan_mod
-    path = os.path.join(os.path.dirname(__file__), "..", "queues", "overnight.yaml")
-    assert queue.run(path, str(tmp_path), dry=True, plan=plan_mod.load()) == 0
+    for name in ("overnight.yaml", "smoke.yaml"):
+        path = os.path.join(os.path.dirname(__file__), "..", "queues", name)
+        assert queue.run(path, str(tmp_path), dry=True, plan=plan_mod.load()) == 0, name
 
 
 def test_names_the_plan_does_not_know_are_refused_before_anything_runs(tmp_path):
@@ -58,3 +59,134 @@ def test_names_the_plan_does_not_know_are_refused_before_anything_runs(tmp_path)
                  'tune --groups "segmentation with edges (ROSVOT)" --songs 3'):     # needs its --with
         with pytest.raises(SystemExit):
             queue.check(queue.load(write(tmp_path, f"- {line}\n")), p)
+
+
+# ---- real processes: a fake `us` that behaves like a step (finishes its songs on a signal, then exits 130)
+
+FAKE_US = r'''
+import os, signal, sys, time
+cmd, name = sys.argv[1], sys.argv[2]
+out = os.environ["FAKE_OUT"]
+open(os.path.join(out, f"start-{name}"), "w").write(os.environ.get("ULTRASINGER_RUN_LOG", ""))
+if name.startswith("fail"):
+    sys.exit(3)
+if name in ("slow", "stubborn"):
+    hits = []
+    def handler(signum, frame):
+        hits.append(signum)
+        if name == "stubborn" and len(hits) == 1:
+            return                                  # ignores the first stop, keeps "computing"
+    signal.signal(signal.SIGINT, handler)
+    signal.signal(signal.SIGTERM, handler)
+    t0 = time.time()
+    while not hits and time.time() - t0 < 30:
+        time.sleep(0.05)
+    if name == "stubborn":
+        time.sleep(30)
+    time.sleep(0.3)                                 # finishing the running songs, saving
+    open(os.path.join(out, f"saved-{name}"), "w").write(str(hits))
+    sys.exit(130)
+sys.exit(0)
+'''
+
+
+def start_queue(tmp_path, items, results=None):
+    import os
+    import subprocess
+    import sys
+    fake = tmp_path / "fake_us.py"
+    fake.write_text(FAKE_US)
+    qfile = write(tmp_path, "".join(f"- {x}\n" for x in items))
+    results = results or str(tmp_path / "results")
+    src = os.path.join(os.path.dirname(__file__), "..", "src")
+    code = (f"import sys; sys.path.insert(0, {src!r}); from evaluation import queue; "
+            f"queue.us_command = lambda: [sys.executable, {str(fake)!r}]; "
+            f"sys.exit(queue.run({qfile!r}, {results!r}, poll=0.1))")
+    env = {**os.environ, "FAKE_OUT": str(tmp_path), "ULTRASINGER_RUN_LOG": "/leaked/from/the/queue.log"}
+    return subprocess.Popen([sys.executable, "-c", code], env=env, start_new_session=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True), results
+
+
+def wait_for(path, seconds=10.0):
+    import time
+    t0 = time.time()
+    while not path.exists():
+        assert time.time() - t0 < seconds, f"{path.name} never appeared"
+        time.sleep(0.05)
+
+
+def summary(results):
+    import pathlib
+    return next((pathlib.Path(results) / "queue").glob("*.md")).read_text()
+
+
+def test_real_steps_exit_codes_and_a_clean_environment(tmp_path):
+    p, results = start_queue(tmp_path, ["exp ok", "exp fail", "[exp fail2, exp never]"])
+    out, _ = p.communicate(timeout=60)
+    assert p.returncode == 1, out
+    s = summary(results)
+    assert "failed (exit 3)" in s and "skipped (an earlier step failed)" in s and "| ok |" in s
+    assert (tmp_path / "start-ok").read_text() == ""          # the queue's run log does not leak into a step
+    assert not (tmp_path / "start-never").exists()
+
+
+def test_ctrl_c_lets_the_step_save_then_ends_the_queue(tmp_path):
+    import os
+    import signal
+    p, results = start_queue(tmp_path, ["exp slow", "exp ok"])
+    wait_for(tmp_path / "start-slow")
+    os.killpg(p.pid, signal.SIGINT)                            # what Ctrl-C in the terminal does
+    out, _ = p.communicate(timeout=30)
+    assert p.returncode == 130, out
+    assert (tmp_path / "saved-slow").exists()                  # the step finished its songs and saved
+    assert not (tmp_path / "start-ok").exists() and "| stopped |" in summary(results)
+
+
+def test_sigterm_to_the_queue_is_passed_on_gently(tmp_path):
+    import os
+    import signal
+    p, results = start_queue(tmp_path, ["exp slow", "exp ok"])
+    wait_for(tmp_path / "start-slow")
+    os.kill(p.pid, signal.SIGTERM)                             # only the queue gets it
+    out, _ = p.communicate(timeout=30)
+    assert p.returncode == 130, out
+    assert (tmp_path / "saved-slow").read_text() == str([int(signal.SIGTERM)])
+    assert not (tmp_path / "start-ok").exists()
+
+
+def test_a_second_ctrl_c_kills_a_step_that_does_not_stop(tmp_path):
+    import os
+    import signal
+    import time
+    p, results = start_queue(tmp_path, ["exp stubborn", "exp ok"])
+    wait_for(tmp_path / "start-stubborn")
+    os.killpg(p.pid, signal.SIGINT)
+    time.sleep(0.5)
+    t0 = time.time()
+    os.killpg(p.pid, signal.SIGINT)
+    out, _ = p.communicate(timeout=20)
+    assert p.returncode == 130 and time.time() - t0 < 10, out
+    assert not (tmp_path / "saved-stubborn").exists() and not (tmp_path / "start-ok").exists()
+
+
+def test_waits_for_another_run_and_refuses_a_second_queue(tmp_path):
+    import json
+    import os
+    import subprocess
+    import sys
+    import time
+    results = tmp_path / "results"
+    results.mkdir()
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1.5)"])
+    (results / "run.lock").write_text(json.dumps({"pid": other.pid, "command": ["exp", "x"], "started": "now"}))
+    p, _ = start_queue(tmp_path, ["exp slow"], str(results))
+    time.sleep(0.8)
+    assert not (tmp_path / "start-slow").exists()             # still waiting for the other run
+    second, _ = start_queue(tmp_path, ["exp ok"], str(results))
+    out2, _ = second.communicate(timeout=30)
+    assert second.returncode != 0 and "another queue is running" in out2
+    other.wait()
+    wait_for(tmp_path / "start-slow")                          # the lock's owner ended: the queue goes on
+    os.killpg(p.pid, __import__("signal").SIGINT)
+    p.communicate(timeout=30)
+    assert not (results / "queue" / "queue.lock").exists()     # released after the stop

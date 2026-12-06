@@ -95,6 +95,12 @@ def _prefer(cfg: dict, key: str):
     return e.get("prefer") if isinstance(e, dict) else None
 
 
+def group_trials(t: dict, g: dict) -> int:
+    """A group's trial budget; `us tune --trials N` (t["max_trials"]) caps every group (smoke runs)."""
+    n = int(g.get("trials", t["trials"]))
+    return min(n, int(t["max_trials"])) if t.get("max_trials") else n
+
+
 def patience(t: dict, n_dims: int, g: dict | None = None) -> int:
     """TPE trials without a gain before a group stops: more dimensions, more patience. A group's own
     `patience` replaces both."""
@@ -197,7 +203,7 @@ class Tuner:
         if not dims:
             return probe
         noise = len(self.t["noise_seeds"]) * n if self.noise_stage(dims) else 0
-        pts, trials = grid(dims), int(g.get("trials", self.t["trials"]))
+        pts, trials = grid(dims), group_trials(self.t, g)
         sampler = g.get("sampler", self.t["sampler"])
         cand = len(pts) if sampler == "grid" or (sampler == "auto" and pts and len(pts) <= trials) else trials + 1
         return probe + noise + n + cand * n
@@ -280,7 +286,7 @@ class Tuner:
         base_mean, base_y, _ = self.score([], label="base")
         sampler = g.get("sampler", self.t["sampler"])
         pts = grid(dims)
-        trials = int(g.get("trials", self.t["trials"]))
+        trials = group_trials(self.t, g)
         if sampler == "grid" or (sampler == "auto" and pts and len(pts) <= trials):
             cand = []
             for i, p in enumerate(pts, 1):
@@ -364,9 +370,14 @@ class Tuner:
             need = [o for o in groups[n].get("with") or [] if o not in self.with_]
             if need:
                 raise SystemExit(f"group '{n}' is searched only with --with {' '.join(need)}")
-        small = self.t.get("plan_songs") and len(self.songs) < self.t["plan_songs"]
-        self.lines = [f"# Tuning {datetime.date.today()}" + (f" ({len(self.songs)} of {self.t['plan_songs']} songs: "
-                                                             "not adoptable)" if small else ""), "",
+        capped = int(self.t.get("max_trials") or 0)
+        small = (self.t.get("plan_songs") and len(self.songs) < self.t["plan_songs"]) or bool(capped)
+        why = []
+        if self.t.get("plan_songs") and len(self.songs) < self.t["plan_songs"]:
+            why.append(f"{len(self.songs)} of {self.t['plan_songs']} songs")
+        if capped:
+            why.append(f"at most {capped} trials per group")
+        self.lines = [f"# Tuning {datetime.date.today()}" + (f" ({', '.join(why)}: not adoptable)" if why else ""), "",
                       f"{len(self.songs)} songs ({self.t['songs']}), device {self.device}, objective {self.plan['objective']}", ""]
         if self.with_:
             self.lines += [f"configuration: current with {self.with_}", ""]
@@ -409,6 +420,7 @@ class Tuner:
         with open(os.path.join(out, "candidate.yaml"), "w", encoding="utf-8") as f:
             yaml.safe_dump({"name": "candidate", "base": self.plan["config_path"], "overrides": self.base,
                             "songs": len(self.songs), "plan_songs": int(self.t.get("plan_songs") or len(self.songs)),
+                            "max_trials": int(self.t.get("max_trials") or 0) or None,
                             "evidence": {"groups": results, "holdout_gain": gain, "holdout_ci": ci,
                                          "holdout_songs": hold}}, f, sort_keys=False, allow_unicode=True)
         self.progress("\n".join(self.lines[-4:]) + f"\nwritten: {out}/report.md, candidate.yaml")
@@ -416,11 +428,14 @@ class Tuner:
 
 
 def latest_candidate(results: str, group: str) -> list[str]:
-    """Overrides of the newest tuning result (results/tuning/*/candidate.yaml) that searched `group`."""
+    """Overrides of the newest tuning result (results/tuning/*/candidate.yaml) that searched `group`
+    (quick checks with `us tune --trials` do not count)."""
     import glob
     for path in sorted(glob.glob(os.path.join(results, "tuning", "*", "candidate.yaml")), reverse=True):
         with open(path, encoding="utf-8") as f:
             doc = yaml.safe_load(f) or {}
+        if doc.get("max_trials"):
+            continue                                  # a quick check (us tune --trials), not a tuning result
         if any(isinstance(g, dict) and g.get("name") == group for g in (doc.get("evidence") or {}).get("groups") or []):
             return list(doc.get("overrides") or [])
     raise SystemExit(f"no tuning result for group {group!r} yet: run `us tune --groups \"{group}\"` first")
@@ -484,6 +499,9 @@ def adopt(plan: dict, candidate: str, note: str) -> list[str]:
     from pipeline.core import REGISTRY, code_fingerprint
     with open(candidate, encoding="utf-8") as f:
         cand = yaml.safe_load(f)
+    if cand.get("max_trials"):
+        raise SystemExit(f"{candidate} was searched with at most {cand['max_trials']} trials per group "
+                         "(us tune --trials): a quick check, not adoptable; tune without --trials")
     if cand.get("songs") and cand.get("plan_songs") and cand["songs"] < cand["plan_songs"]:
         raise SystemExit(f"{candidate} was tuned on {cand['songs']} of {cand['plan_songs']} songs: "
                          "not adoptable (run it at the plan's size)")

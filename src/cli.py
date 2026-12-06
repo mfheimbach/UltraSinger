@@ -111,6 +111,8 @@ def parser() -> argparse.ArgumentParser:
     so.add_argument("--plan", default=PLAN)
     t = sub.add_parser("tune", help="tune named groups of experiments.yaml (nothing by default)")
     t.add_argument("--groups", default="", help="comma-separated group names")
+    t.add_argument("--trials", type=int, default=0, metavar="N",
+                   help="at most N trials per group (a quick check that a group runs; never adoptable)")
     t.add_argument("--changed", action="store_true", help="groups whose stage code changed since the last tuning")
     t.add_argument("--with", dest="with_", nargs="+", default=[], metavar="OVERRIDE",
                    help="tune in the current configuration with these overrides (e.g. an engine swapped in)")
@@ -167,6 +169,8 @@ def parser() -> argparse.ArgumentParser:
     q = sub.add_parser("queue", help="several runs one after another, unattended (a YAML list; see queues/)")
     q.add_argument("file")
     q.add_argument("--dry-run", action="store_true", help="check and list the commands, run nothing")
+    q.add_argument("--detach", action="store_true", help="in the background, safe from a closed terminal")
+    q.add_argument("--plan", default=PLAN, help="the plan whose names the queue is checked against")
     c = sub.add_parser("check", help="tests, configuration, soak run")
     c.add_argument("--soak", type=int, default=0, metavar="N", help="also compute N songs fresh and watch memory")
     c.add_argument("--values", action="store_true", help="also run every declared search value once on an excerpt")
@@ -270,6 +274,8 @@ def main(argv=None) -> int:
 
     from evaluation import jobs, plan as plan_mod
     plan = plan_mod.load(a.plan, getattr(a, "config", None))
+    if getattr(a, "trials", 0) and a.cmd == "tune":
+        plan["tuning"]["max_trials"] = a.trials
     if getattr(a, "songs", 0) and a.cmd in ("exp", "tune", "rescore"):
         plan_mod.fewer_songs(plan, a.songs, getattr(a, "name", None))
     if getattr(a, "pick", None) and a.cmd == "exp":
@@ -302,6 +308,9 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "queue":
         from evaluation import queue
+        if a.detach and not a.dry_run:
+            queue.run(a.file, plan["evaluation"]["results"], dry=True, plan=plan)     # check before leaving
+            return queue.detach(a.file, plan["evaluation"]["results"])
         return queue.run(a.file, plan["evaluation"]["results"], dry=a.dry_run, plan=plan)
     if a.cmd == "train" and a.model == "chart-confidence":
         from evaluation import confidence_train as ctr

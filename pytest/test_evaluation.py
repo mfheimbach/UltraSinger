@@ -337,6 +337,11 @@ def test_a_configuration_can_be_the_latest_tuning_result_of_a_group(tmp_path):
         d.mkdir(parents=True)
         (d / "candidate.yaml").write_text(yaml.safe_dump({"overrides": ov, "evidence": {"groups": [{"name": group}]}}))
     assert latest_candidate(str(tmp_path), "G") == ["a.x=2"]
+    quick = tmp_path / "tuning" / "20261204-100000"
+    quick.mkdir()
+    (quick / "candidate.yaml").write_text(yaml.safe_dump({"overrides": ["a.x=9"], "max_trials": 5,
+                                                          "evidence": {"groups": [{"name": "G"}]}}))
+    assert latest_candidate(str(tmp_path), "G") == ["a.x=2"]                    # a --trials check is skipped
     spec = {"configs": {"cur": [], "g": {"candidate": "G"}}}
     assert experiments.configs(plan, spec) == {"cur": [], "g": ["a.x=2"]}
     assert experiments.configs(plan, spec, resolve=False) == {"cur": [], "g": []}

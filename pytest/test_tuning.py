@@ -179,3 +179,14 @@ def test_the_guard_blocks_a_pick_that_makes_note_score_significantly_worse():
     t.score = score
     assert t._guarded(["worse"]) == [] and "significantly worse" in t.lines[-1]
     assert t._guarded(["same"]) == ["same"] and t.obj == PLAN["objective"]
+
+
+def test_trials_caps_every_group_and_is_never_adoptable(tmp_path):
+    import yaml
+    t = {"trials": 50}
+    assert tuning.group_trials(t, {"trials": 150}) == 150 and tuning.group_trials({**t, "max_trials": 5}, {"trials": 150}) == 5
+    c = tmp_path / "candidate.yaml"
+    c.write_text(yaml.safe_dump({"name": "candidate", "base": "x", "overrides": ["a=1"], "songs": 50, "plan_songs": 50,
+                                 "max_trials": 5, "evidence": {}}))
+    with pytest.raises(SystemExit, match="not adoptable"):
+        tuning.adopt(PLAN, str(c), "x")

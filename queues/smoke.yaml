@@ -1,0 +1,9 @@
+# us queue queues/smoke.yaml   (about 30-60 min): every kind of step the overnight queue runs, small.
+# Checks that each runs end to end on this machine; the results are not adoptable (--trials, few songs).
+- exp engines --configs rosvot --songs 3
+- tune --groups "segmentation with edges (GAME)" --songs 3 --trials 5
+- tune --groups "segmentation with edges (ROSVOT)" --with segment.game.use=segment.rosvot --songs 3 --trials 5
+- exp word_placement --steps --songs 2
+- exp lyrics_first --steps --songs 2
+- tune --groups "whisper voice detection" --songs 2 --trials 3
+- tune --groups "pitch fill,octave repair,golden notes" --songs 2 --trials 3

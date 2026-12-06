@@ -9,11 +9,18 @@ only if the earlier ones succeeded, so a 15-song run follows its 3-song run only
 
 Items are independent: a failed chain does not stop the next item. Only long runs and their companions
 are allowed (exp, tune, rescore, train, review). Every run writes its own log (results/runs/); the queue
-writes a summary to results/queue/<time>.md. Ctrl-C stops the running command and the queue.
+writes a summary to results/queue/<time>.md (also after a stop or a failure).
+
+Ctrl-C (or SIGTERM to the queue, or "stop" in the workbench) stops the running step the gentle way (it
+finishes its songs and saves; rerunning resumes from the store) and ends the queue; a second Ctrl-C
+kills the step. A run that holds the lock (workbench, terminal) is waited for. The machine is kept awake
+with systemd-inhibit where available. --detach: in the background, safe from a closed terminal; its
+output goes to results/queue/<time>.out (us follow shows the step that is running).
 """
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import os
 import shlex
@@ -58,9 +65,91 @@ def load(path: str) -> list[list[list[str]]]:
 
 
 def us_command() -> list[str]:
-    """The `us` of this environment (the queue's own interpreter)."""
-    exe = os.path.join(os.path.dirname(sys.executable), "us")
-    return [exe] if os.path.exists(exe) else [sys.executable, "-c", "from cli import main; raise SystemExit(main())"]
+    """`us` in this environment, as the background runs start it (python -m cli with src on the path)."""
+    return [sys.executable, "-m", "cli"]
+
+
+def child_env() -> dict:
+    """The queue's environment without what belongs to one run (its log): each step makes its own."""
+    from evaluation import jobs
+    scoped = (jobs.RUN_LOG_ENV, "ULTRASINGER_SEEN_WARNINGS")
+    src = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return {**{k: v for k, v in os.environ.items() if k not in scoped},
+            "PYTHONPATH": src + os.pathsep + os.environ.get("PYTHONPATH", "")}
+
+
+def call(argv: list[str], inhibit: bool = False) -> int:
+    """Run `us <argv>` and wait for it. Ctrl-C reaches the step too (same terminal): it finishes the songs
+    it is computing, saves and exits, and the queue waits for that; a second Ctrl-C kills it. SIGTERM to the
+    queue (e.g. `kill`) is passed on to the step the same way."""
+    import signal
+    cmd = us_command() + argv
+    if inhibit:
+        cmd = ["systemd-inhibit", "--what=sleep:idle", f"--why=us queue: us {shlex.join(argv)}", *cmd]
+    proc = subprocess.Popen(cmd, env=child_env())
+
+    def forward(*_):
+        with contextlib.suppress(OSError):
+            proc.send_signal(signal.SIGTERM)
+    old = signal.signal(signal.SIGTERM, forward)
+    try:
+        try:
+            rc = proc.wait()
+        except KeyboardInterrupt:
+            print("\nqueue: stopping; the running step finishes its songs and saves (Ctrl-C again: kill it)", flush=True)
+            try:
+                proc.wait()
+            except KeyboardInterrupt:
+                proc.kill()
+                proc.wait()
+            return 130
+        return 130 if rc in (130, -signal.SIGINT, -signal.SIGTERM) else rc
+    finally:
+        signal.signal(signal.SIGTERM, old)
+
+
+def wait_for_lock(results: str, poll: float = 30.0) -> None:
+    """Another run holds the lock (the workbench, a terminal): wait for it instead of failing every item."""
+    from evaluation import jobs
+    said = False
+    while (held := jobs.active(results)):
+        if not said:
+            print(f"queue: waiting for the active run to end (pid {held['pid']}: us {' '.join(held['command'])})", flush=True)
+            said = True
+        time.sleep(poll)
+
+
+@contextlib.contextmanager
+def queue_lock(results: str):
+    """One queue at a time (results/queue/queue.lock)."""
+    from evaluation import jobs
+    path = os.path.join(results, "queue", "queue.lock")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with contextlib.suppress(OSError, ValueError):
+        with open(path, encoding="utf-8") as f:
+            pid = int(f.read().strip() or 0)
+        if pid and pid != os.getpid() and jobs._alive(pid):
+            raise SystemExit(f"another queue is running (pid {pid}); stop it first (Ctrl-C there, or kill {pid})")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(str(os.getpid()))
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(path)
+
+
+def detach(path: str, results: str) -> int:
+    """`us queue FILE` in the background (own session: a closed terminal does not stop it)."""
+    out_dir = os.path.join(results, "queue")
+    os.makedirs(out_dir, exist_ok=True)
+    out = os.path.join(out_dir, f"{datetime.datetime.now():%Y%m%d-%H%M%S}.out")
+    with open(out, "w", encoding="utf-8") as f:
+        proc = subprocess.Popen(us_command() + ["queue", path], stdin=subprocess.DEVNULL, stdout=f,
+                                stderr=subprocess.STDOUT, start_new_session=True, env=child_env())
+    print(f"queue started in the background (pid {proc.pid})\noutput: {out}\n"
+          f"watch the running step: us follow    stop the queue: kill {proc.pid}  (the step finishes its songs)")
+    return 0
 
 
 def check(chains: list, plan: dict) -> None:
@@ -73,6 +162,12 @@ def check(chains: list, plan: dict) -> None:
             line = "us " + shlex.join(argv)
             if a.cmd in ("exp", "rescore") and a.name and a.name not in plan["experiments"]:
                 raise SystemExit(f"{line}: no experiment {a.name!r}")
+            if a.cmd == "exp" and a.name and getattr(a, "configs", None):
+                from evaluation.experiments import configs
+                known = configs(plan, plan["experiments"][a.name], resolve=False)
+                wrong = [c for c in a.configs.split(",") if c.strip() and c.strip() not in known]
+                if wrong:
+                    raise SystemExit(f"{line}: experiment {a.name!r} has no configuration {wrong} (has {sorted(known)})")
             if a.cmd == "tune":
                 names = [n.strip() for n in (a.groups or "").split(",") if n.strip()]
                 for n in names:
@@ -83,12 +178,24 @@ def check(chains: list, plan: dict) -> None:
                         raise SystemExit(f"{line}: group {n!r} needs --with {' '.join(need)}")
 
 
-def run(path: str, results: str, dry: bool = False, runner=None, plan: dict | None = None) -> int:
+def run(path: str, results: str, dry: bool = False, runner=None, plan: dict | None = None, poll: float = 30.0) -> int:
     """Runs the chains; returns 0 if every step ran and succeeded, else 1 (130 when stopped)."""
     chains = load(path)
     if plan is not None:
         check(chains, plan)
-    runner = runner or (lambda argv: subprocess.call(us_command() + argv))
+    if dry:
+        return _run(path, results, chains, True, runner, poll)
+    with queue_lock(results):
+        return _run(path, results, chains, False, runner, poll)
+
+
+def _run(path, results, chains, dry, runner, poll) -> int:
+    if runner is None:
+        from evaluation import jobs
+        inhibit = jobs._can_inhibit()
+        if not inhibit and not dry:
+            print("queue: systemd-inhibit is not available: keep the machine from sleeping yourself", flush=True)
+        runner = lambda argv: call(argv, inhibit)       # noqa: E731
     rows, stopped = [], False
     t0 = datetime.datetime.now()
     for k, chain in enumerate(chains, 1):
@@ -99,11 +206,20 @@ def run(path: str, results: str, dry: bool = False, runner=None, plan: dict | No
                 continue
             print(f"\n=== queue {k}/{len(chains)}" + (f", step {j + 1}/{len(chain)}" if len(chain) > 1 else "")
                   + f": {line}", flush=True)
+            try:
+                wait_for_lock(results, poll)
+            except KeyboardInterrupt:
+                rows.append((k, line, "stopped", 0.0))
+                stopped = True
+                break
             s = time.time()
             try:
                 rc = runner(argv)
             except KeyboardInterrupt:
                 rc = 130
+            except Exception as e:  # noqa: BLE001  (the step could not even start: say so, go on)
+                print(f"queue: could not run {line}: {e}", flush=True)
+                rc = -1
             rows.append((k, line, "ok" if rc == 0 else "stopped" if rc == 130 else f"failed (exit {rc})", time.time() - s))
             if rc == 130:
                 stopped = True
