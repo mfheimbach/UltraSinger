@@ -149,16 +149,23 @@ def snap_note_edges(midi_segments: list[MidiSegment], pitched_data: PitchedData,
             seg.end = t
 
 
+MIN_NOTE_S = 0.001           # the shortest note a timing step may leave (the contract wants length > 0)
+
+
 def apply_timing_calibration(midi_segments: list[MidiSegment], offset: float, end_extension: float,
                              min_len: float) -> None:
     """Shift all notes by offset and lengthen them by end_extension, without overlaps (the next onset wins
-    over the minimum length)."""
+    over the minimum length). Every note keeps a positive length: where the shift would squash it (notes
+    pressed against 0 s by a negative offset, a shortening end_extension with min_len 0), it keeps
+    MIN_NOTE_S and the next note starts after it."""
+    prev_end = 0.0
     for i, seg in enumerate(midi_segments):
-        seg.start = max(0.0, seg.start + offset)
-        end = max(seg.end + offset + end_extension, seg.start + min_len)
+        start = max(prev_end, seg.start + offset)
+        end = max(seg.end + offset + end_extension, start + min_len)
         if i + 1 < len(midi_segments):
-            end = min(end, max(0.0, midi_segments[i + 1].start + offset))
-        seg.end = end
+            end = min(end, midi_segments[i + 1].start + offset)
+        seg.start, seg.end = start, max(end, start + MIN_NOTE_S)
+        prev_end = seg.end
 
 
 def merge_syllable_segments(midi_segments: list[MidiSegment],

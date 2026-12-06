@@ -51,6 +51,17 @@ def test_calibration_min_len():
     assert notes[0].end == pytest.approx(1.05)
 
 
+def test_calibration_never_leaves_a_note_without_length():
+    # the search space allows a negative offset at the song's start and shortening ends with min_len 0
+    import itertools
+    starts = [0.05, 0.12, 0.2, 0.8, 0.81, 1.5]
+    for offset, ext, ml in itertools.product([-0.35, -0.1, 0.0, 0.06], [-0.35, 0.0, 0.15], [0.0, 0.05]):
+        notes = [seg("C4", a, a + 0.05, "x ") for a in starts]
+        note_ops.apply_timing_calibration(notes, offset=offset, end_extension=ext, min_len=ml)
+        assert contracts.check_timed(notes, "notes", allow_overlap=False) == [], (offset, ext, ml)
+        assert all(n.end > n.start for n in notes) and notes[0].start >= 0.0
+
+
 def test_merge_same_pitch_pieces_of_a_syllable():
     notes = [seg("C4", 0.0, 0.2, "la"), seg("C4", 0.2, 0.4, "~ "), seg("E4", 0.5, 0.7, "lo ")]
     syls = [syl("la", 0.0, 0.2), syl("~ ", 0.2, 0.4), syl("lo ", 0.5, 0.7)]
