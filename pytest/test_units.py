@@ -403,6 +403,31 @@ def test_fill_pitch_takes_the_sure_neighbours_pitch():
     assert fill_pitch(notes, ("voiced",), max_gap=2.0) == 1 and notes[3].pitch == 63.0
 
 
+def test_octave_repair_moves_a_lone_octave_jump_back():
+    from modules.Midi.MidiSegment import MidiSegment
+    from modules.Midi.note_ops import repair_octaves
+    pitches = [60, 62, 64, 76, 62, 60, 59, 71, 72, 71]          # 76: an octave error; 71-72-71: a real phrase up
+    notes = [MidiSegment("C4", i, i + 0.5, "x", pitch=float(p)) for i, p in enumerate(pitches)]
+    notes[5].kind = "F"
+    assert repair_octaves(notes, window=2, threshold=7.0) == 1
+    assert notes[3].pitch == 64.0 and notes[3].note == "E4" and [n.pitch for n in notes[7:]] == [71, 72, 71]
+
+
+def test_golden_notes_are_held_steady_spread_and_capped():
+    import numpy as np
+
+    from modules.Midi.MidiSegment import MidiSegment
+    from modules.Midi.note_ops import mark_golden
+    t = np.arange(0, 20, 0.01)
+    f0 = np.full(t.size, 261.6)
+    f0[(t >= 6) & (t < 7.5)] *= 2 ** (np.sin(np.arange(((t >= 6) & (t < 7.5)).sum()) / 3) / 6)   # a wobbly held note
+    notes = [MidiSegment("C4", a, b, "x") for a, b in [(0, 1.5), (1.6, 2.6), (3, 3.2), (6, 7.5), (10, 11.2), (12.5, 13.5)]
+             + [(14 + 0.2 * k, 14.15 + 0.2 * k) for k in range(14)]]
+    assert mark_golden(notes, t, f0, share=0.15, min_seconds=0.4, max_wobble=0.6, min_spacing=1.0) == 3
+    assert [n.kind for n in notes[:6]] == ["*", ":", ":", ":", "*", "*"]   # 1.6-2.6 too close to the longest; 6-7.5 wobbles
+    assert mark_golden(notes, t, f0, share=0.05, min_seconds=0.4, max_wobble=0.6, min_spacing=1.0) == 0   # golden already
+
+
 def test_place_on_notes_moves_late_words_onto_the_notes_in_order():
     from modules.Midi.place_on_notes import place
 

@@ -291,3 +291,62 @@ def merge_syllable_segments(midi_segments: list[MidiSegment],
 
     return new_midi_notes, new_data
 
+
+
+def repair_octaves(notes, window: int, threshold: float) -> int:
+    """A note more than `threshold` semitones from the median of its `window` neighbours on each side (on
+    both sides, same direction: a lone jump, not the start of a higher phrase) moves by whole octaves towards
+    them (an octave error of the pitch track: the games draw octaves, the score folds them). Notes are
+    repaired in order, later ones compared to repaired ones. Freestyle/rap notes neither move nor count.
+    Returns how many notes moved."""
+    idx = [i for i, n in enumerate(notes) if n.pitch is not None and getattr(n, "kind", ":") in (":", "*")]
+    p = np.array([float(notes[i].pitch) for i in idx])
+    moved = 0
+    for j, i in enumerate(idx):
+        sides = [x for x in (p[max(0, j - window):j], p[j + 1:j + 1 + window]) if x.size]
+        if not sides or sum(x.size for x in sides) < 2:
+            continue
+        ds = [p[j] - float(np.median(x)) for x in sides]
+        if not all(abs(d) > threshold for d in ds) or len({d > 0 for d in ds}) > 1:
+            continue
+        d = float(np.mean(ds))
+        k = int(np.round(d / 12))
+        if k == 0 or abs(d - 12 * k) >= abs(d):
+            continue
+        p[j] -= 12 * k
+        n = notes[i]
+        n.pitch = float(n.pitch) - 12 * k
+        n.note = librosa.midi_to_note(int(round(n.pitch)), unicode=False)
+        moved += 1
+    return moved
+
+
+def mark_golden(notes, times, f0, share: float, min_seconds: float, max_wobble: float, min_spacing: float) -> int:
+    """Golden notes ("*") by rule: held notes (>= min_seconds) on a steady pitch (the voiced frames' spread
+    within max_wobble semitones), longest first, at most `share` of the notes, none within min_spacing seconds
+    of another golden note. Returns how many notes became golden."""
+    t, f = np.asarray(times, float), np.asarray(f0, float)
+    cand = []
+    for i, n in enumerate(notes):
+        if getattr(n, "kind", ":") != ":" or n.end - n.start < min_seconds:
+            continue
+        a, b = np.searchsorted(t, [n.start, n.end])
+        v = f[a:b][f[a:b] > 0]
+        if v.size < 3:
+            continue
+        semis = 12 * np.log2(v / np.median(v))
+        if float(np.percentile(semis, 90) - np.percentile(semis, 10)) <= max_wobble:
+            cand.append((n.end - n.start, i))
+    budget = int(share * len(notes))
+    have = [i for i, n in enumerate(notes) if getattr(n, "kind", ":") == "*"]      # already golden: count and space
+    chosen: list = list(have)
+    for _, i in sorted(cand, reverse=True):
+        if len(chosen) >= budget:
+            break
+        n = notes[i]
+        if all(n.start - notes[c].end >= min_spacing or notes[c].start - n.end >= min_spacing for c in chosen):
+            chosen.append(i)
+    new = chosen[len(have):]
+    for i in new:
+        notes[i].kind = "*"
+    return len(new)

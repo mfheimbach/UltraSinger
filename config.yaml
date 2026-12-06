@@ -573,6 +573,38 @@ stages:
         value: F
         doc: 'what such a note becomes: F freestyle (not scored) | R rap (scored by rhythm in the games)'
         space: [F, R]
+  notes.octave_repair:
+    cache: false
+    resources: {device: cpu}
+    params:
+      window:
+        value: 4
+        doc: notes on each side whose median pitch a note is compared to
+        space: {low: 2, high: 10}
+      threshold:
+        value: 7.0
+        doc: semitones from that median beyond which a note moves by octaves towards it
+        space: {low: 5.0, high: 11.0}
+  notes.golden:
+    cache: false
+    resources: {device: cpu}
+    params:
+      share:
+        value: 0.08
+        doc: at most this share of the notes become golden (charts ~0-15 %)
+        space: {low: 0.02, high: 0.15}
+      min_seconds:
+        value: 0.4
+        doc: s; shorter notes never become golden
+        space: {low: 0.2, high: 1.2}
+      max_wobble:
+        value: 0.6
+        doc: semitones; the voiced frames' 10-90 % pitch spread must stay within this (a steady note)
+        space: {low: 0.2, high: 1.5}
+      min_spacing:
+        value: 2.0
+        doc: s; no two golden notes closer than this
+        space: {low: 0.0, high: 8.0}
   notes.snap_onsets:
     cache: true
     resources: {device: cpu}
@@ -761,6 +793,10 @@ pipeline:
       enabled: false
       space:
         enabled: [false, true]
+    - use: notes.octave_repair
+      enabled: false
+      space:
+        enabled: [false, true]
     - use: notes.quantize_key
       enabled: true
       space:
@@ -768,6 +804,10 @@ pipeline:
     - notes.merge
     - use: notes.freestyle
       enabled: false
+    - use: notes.golden
+      enabled: false
+      space:
+        enabled: [false, true]
     - use: notes.snap_edges
       space:
         enabled: [true, false]

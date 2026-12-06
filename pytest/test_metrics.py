@@ -228,6 +228,18 @@ def test_style_metrics_see_words_lines_and_octaves():
     assert s_up["octave_agree"] < 0.75 and s_up["lyrics_agreement"] == 1.0
 
 
+def test_golden_f1_where_both_mark_the_same_notes():
+    from evaluation.metrics.style import style
+    assert "golden_f1" not in style(GT, GT) or style(GT, GT)["golden_f1"] == 1.0
+    ours, chart = copy.deepcopy(GT), copy.deepcopy(GT)
+    for k in (2, 8):
+        chart.notes[k].kind = "*"
+    ours.notes[2].kind = "*"
+    s = style(chart, ours)
+    assert 0.5 < s["golden_f1"] < 1.0 and s["golden_share_chart"] == 2 / len(GT.notes)
+    assert style(chart, GT)["golden_f1"] == 0.0
+
+
 def test_reference_fit_finds_the_offset_and_flags_a_wrong_chart():
     import numpy as np
 

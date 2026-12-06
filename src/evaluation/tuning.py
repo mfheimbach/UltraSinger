@@ -25,6 +25,9 @@ Method (experiments.yaml tuning):
   - effect probe on a few songs first: a dimension that changes no chart is dropped
   - TPE groups: the optimum of a quadratic response surface over the trials is evaluated too and
     taken when it is within noise of the best trial (less winner's curse than the best single trial)
+  - a group's own `objective:` (same form as the plan's): searched and judged on it, e.g. a metric the note
+    score does not see (golden notes, octaves); adopted only if the plan's objective does not drop by more
+    than the threshold too; the holdout still compares on the plan's objective
 """
 
 from __future__ import annotations
@@ -152,6 +155,7 @@ class Tuner:
         self.songs = select(plan, self.t["songs"])
         self.base: list[str] = list(self.with_)   # the run's configuration + overrides adopted so far
         self.lines: list[str] = []
+        self.obj = plan["objective"]               # the group's objective while it is searched (score)
         self.jobs_done = 0                         # jobs evaluated so far (the run's estimate, bars.expect)
         self.jobs_ahead = 0                        # expected jobs of the groups not started yet + the holdout
 
@@ -164,7 +168,7 @@ class Tuner:
         if failed:
             raise RuntimeError(f"{len(failed)} jobs failed, e.g. {failed[0].job.song.name}:\n{failed[0].error}")
         w = pd.DataFrame([r.values for r in res])
-        y = report.objective(w, self.plan["objective"]).to_numpy()
+        y = report.objective(w, self.obj).to_numpy()
         return float(y.mean()), y, res
 
     def noise_stage(self, dims: list[Dim]):
@@ -236,6 +240,13 @@ class Tuner:
 
     # --- one group
     def group(self, g: dict) -> dict:
+        self.obj = g.get("objective") or self.plan["objective"]
+        try:
+            return self._group(g)
+        finally:
+            self.obj = self.plan["objective"]
+
+    def _group(self, g: dict) -> dict:
         dims = dims_of(self.cfg, g["params"], g.get("spaces"))
         self.progress(f"\n=== {g['name']}: {[d.key for d in dims]}")
         self.lines += [f"## {g['name']}", ""]
@@ -265,6 +276,16 @@ class Tuner:
         pick = max(near, key=lambda c: (sum(1 for d in dims if d.prefer is not None and c[0].get(d.key) == d.prefer), c[1]))
         gain = pick[1] - base_mean
         adopted = overrides(pick[0], dims) if gain > thr else []
+        if g.get("objective"):
+            self.lines.append(f"objective of this group: {g['objective']}")
+            if adopted:                               # its own metric up, the plan's objective must hold
+                own, self.obj = self.obj, self.plan["objective"]
+                main_base, main_pick = self.score([], label="base")[0], self.score(adopted)[0]
+                self.obj = own
+                self.lines.append(f"plan objective: base {main_base:.4f}, pick {main_pick:.4f}")
+                if main_pick < main_base - thr:
+                    self.lines.append("the plan objective drops beyond the threshold: not adopted")
+                    adopted = []
         self.lines += [f"noise SD {sd:.4f} ({src}); {len(cand)} candidates -> threshold {thr:.4f}",
                        f"base {base_mean:.4f}; best {best[1]:.4f} {overrides(best[0], dims)}; "
                        f"pick {pick[1]:.4f} {overrides(pick[0], dims)}",
