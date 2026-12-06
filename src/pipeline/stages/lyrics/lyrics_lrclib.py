@@ -9,7 +9,8 @@ from pipeline.core import Stage, stage
 
 @stage
 class LyricsLookupLRCLIB(Stage):
-    """media + audio duration -> candidate lyrics from lrclib.net."""
+    """media + audio duration -> candidate lyrics from lrclib.net (plain and synced). Cached: only the first
+    run needs the network; a failed lookup fails the step (it must not be kept as "no lyrics")."""
     name = "lyrics.lrclib"
     inputs = {"media": "media", "audio": "audio.processed"}
     outputs = {"lyrics": "lyrics"}
@@ -24,4 +25,4 @@ class LyricsLookupLRCLIB(Stage):
         from modules.Speech_Recognition import lyrics_lookup as ll
         p = self.params
         return {"lyrics": ll.fetch_lyrics(media.artist or "", media.title or "", librosa.get_duration(path=audio),
-                                          p.max_duration_diff, p.max_candidates)}
+                                          p.max_duration_diff, p.max_candidates, on_error="raise")}

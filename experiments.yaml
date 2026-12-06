@@ -73,6 +73,16 @@ experiments:              # us exp <name>
       phoneme_onto_claim: [segment.phoneme_starts.enabled=true, segment.onto_notes.enabled=true, segment.game.claim_gap=0.3]
     reference: current
     report: [paired]
+  lyrics_first:           # published lyrics (LRCLIB) instead of / over the transcription; first run needs the network
+    songs: {split: train, n: 20}
+    configs:
+      current: []
+      correct: [lyrics.lrclib.enabled=true, words.lyrics_first.enabled=true, words.lyrics_first.synced=false, words.lyrics_first.plain=correct]
+      align_plain: [lyrics.lrclib.enabled=true, words.lyrics_first.enabled=true, words.lyrics_first.synced=false, words.lyrics_first.plain=align]
+      align_synced: [lyrics.lrclib.enabled=true, words.lyrics_first.enabled=true, words.lyrics_first.plain=keep]
+      lyrics_first: [lyrics.lrclib.enabled=true, words.lyrics_first.enabled=true]
+    reference: current
+    report: [paired]
 tuning:                   # us tune --groups "a,b" | --changed   (nothing by default)
   songs: {split: train, n: 50}   # one fixed, stratified subset: every group is searched on it
   holdout: {split: holdout, burned: exclude}   # scores the final combination once; adopt burns these songs
@@ -131,6 +141,9 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     params: [notes.fill_pitch.enabled, notes.fill_pitch.replace, notes.fill_pitch.max_gap]
   - name: whisper voice detection  # missed sung parts are missing words (dialect, repeated "oh"s)
     params: [transcribe.whisper.vad_method, transcribe.whisper.vad_onset, transcribe.whisper.vad_offset]
+  - name: lyrics first            # with --with lyrics.lrclib.enabled=true words.lyrics_first.enabled=true
+    with: [lyrics.lrclib.enabled=true, words.lyrics_first.enabled=true]
+    params: [words.lyrics_first.min_match, words.lyrics_first.synced, words.lyrics_first.plain, words.lyrics_first.lead]
   - name: octave repair           # octave errors of the pitch track: the note score folds octaves
     objective: {sum: {octave_agree: 1.0}}
     params: [notes.octave_repair.enabled, notes.octave_repair.window, notes.octave_repair.threshold]

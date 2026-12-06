@@ -124,3 +124,15 @@ def align_lyrics_with_whisperx(audio_path: str, lyrics: str, language: str, devi
                  "end": len(audio) / whisperx.audio.SAMPLE_RATE}]
     aligned = whisperx.align(segments, model_a, metadata, audio, device, return_char_alignments=False)
     return TranscriptionResult(convert_to_transcribed_data(aligned), language)
+
+
+def align_segments(audio_path: str, segments: list[dict], language: str, device: str,
+                   alignment_model: str | None) -> TranscriptionResult:
+    """Known lyrics in time windows ({text, start, end}, e.g. lines of synced lyrics) aligned to the audio,
+    each line only inside its window."""
+    log.info(f"Aligning {len(segments)} lyric lines with {blue_highlighted('wav2vec2')} ({language})")
+    audio = whisperx.load_audio(audio_path)
+    model_a, metadata = _aligner(language, device, alignment_model)
+    segs = [{**s, "text": number_to_words(" ".join(s["text"].split()), language)} for s in segments]
+    aligned = whisperx.align(segs, model_a, metadata, audio, device, return_char_alignments=False)
+    return TranscriptionResult(convert_to_transcribed_data(aligned), language)

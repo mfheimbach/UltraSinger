@@ -38,14 +38,18 @@ def _clean(text: str) -> str:
 
 
 def fetch_lyrics(artist: str, title: str, duration: float, max_duration_diff: float,
-                 max_candidates: int) -> list[dict]:
-    """Candidate lyrics (closest duration first) as {"plain": text, "synced": LRC text or None}."""
+                 max_candidates: int, on_error: str = "empty") -> list[dict]:
+    """Candidate lyrics (closest duration first) as {"plain": text, "synced": LRC text or None}.
+    on_error: network problems behave like "not found" (empty) or raise (raise: a failed lookup must not be
+    cached as "no lyrics")."""
     for a, t in ((artist, title), (_clean(artist), _clean(title))):
         if not t:
             continue
         try:
             results = _query({"track_name": t, "artist_name": a})
-        except Exception as e:  # network problems: behave like "not found"
+        except Exception as e:
+            if on_error == "raise":
+                raise RuntimeError(f"LRCLIB lookup failed ({e}): run once online, or turn lyrics.lrclib off") from e
             log.warning(f"{red_highlighted('LRCLIB lookup failed')}: {e}")
             return []
         results = [r for r in results if (r.get("plainLyrics") or r.get("syncedLyrics"))
@@ -105,3 +109,73 @@ def correct_words(transcribed, lyrics_text: str, min_match: float, max_length_ra
             out.extend(copy.deepcopy(hyp[i1:i2]))  # sung but not in the lyrics (ad-libs): keep
         # "insert": in the lyrics but not heard (e.g. a repeat this version skips): drop
     return out, share
+
+
+LRC_LINE = re.compile(r"^((?:\[\d+:\d+(?:[.:]\d+)?\])+)(.*)$")
+LRC_TIME = re.compile(r"\[(\d+):(\d+(?:[.:]\d+)?)\]")
+
+
+def parse_lrc(lrc: str) -> list[tuple[float, str]]:
+    """Synced lyrics -> (seconds, line text) sorted by time; a line with several time tags (a repeat)
+    appears once per tag; tags without time ([ar:...]) are skipped; empty lines stay (they end a line)."""
+    out = []
+    for raw in (lrc or "").splitlines():
+        m = LRC_LINE.match(raw.strip())
+        if not m:
+            continue
+        text = m.group(2).strip()
+        for mm, ss in LRC_TIME.findall(m.group(1)):
+            out.append((int(mm) * 60 + float(ss.replace(":", ".")), text))
+    return sorted(out, key=lambda x: x[0])
+
+
+def match_share(words, text: str) -> float:
+    """Share of the transcribed words found, in order, in the lyrics text (normalized words)."""
+    a = [_norm(str(t.word)) for t in words if _norm(str(t.word))]
+    b = [_norm(w) for w in re.split(r"\s+", text or "") if _norm(w)]
+    if not a or not b:
+        return 0.0
+    sm = difflib.SequenceMatcher(a=a, b=b, autojunk=False)
+    return sum(blk.size for blk in sm.get_matching_blocks()) / len(a)
+
+
+def lrc_offset(words, lines: list[tuple[float, str]], max_offset: float) -> tuple[float, int]:
+    """Seconds to add to the LRC times so they fit this audio: the median gap between a line's time and
+    the transcribed word matched to the line's first word; (offset, lines that voted). 0 below 3 votes;
+    clipped to +-max_offset."""
+    hyp = [t for t in words if _norm(str(t.word)) and t.start is not None]
+    ref, first = [], {}
+    for i, (_, text) in enumerate(lines):
+        ws = [_norm(w) for w in text.split() if _norm(w)]
+        if ws:
+            first[len(ref)] = i
+        ref += ws
+    if not hyp or not ref:
+        return 0.0, 0
+    sm = difflib.SequenceMatcher(a=[_norm(str(t.word)) for t in hyp], b=ref, autojunk=False)
+    votes = []
+    for blk in sm.get_matching_blocks():
+        for k in range(blk.size):
+            j = blk.b + k
+            if j in first:
+                votes.append(hyp[blk.a + k].start - lines[first[j]][0])
+    if len(votes) < 3:
+        return 0.0, len(votes)
+    import statistics
+    return max(-max_offset, min(max_offset, statistics.median(votes))), len(votes)
+
+
+def line_windows(lines: list[tuple[float, str]], offset: float, lead: float, last_line: float,
+                 duration: float) -> list[dict]:
+    """Segments for the aligner: each line with text from its time (+ offset - lead) to the next line's;
+    windows tile without overlapping; the last line gets at most last_line seconds."""
+    out = []
+    for i, (t, text) in enumerate(lines):
+        if not text:
+            continue
+        start = max(0.0, t + offset - lead)
+        end = lines[i + 1][0] + offset - lead if i + 1 < len(lines) else start + last_line
+        end = min(end, duration)
+        if end - start > 0.2:
+            out.append({"text": text, "start": start, "end": end})
+    return out

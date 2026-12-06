@@ -197,6 +197,33 @@ stages:
       max_length_ratio:
         value: 2.0
         doc: replacements longer/shorter than ratio x + 1 words keep the transcript
+  words.lyrics_first:
+    cache: true
+    resources: {device: gpu}
+    params:
+      min_match:
+        value: 0.5
+        doc: lyrics are used only if this share of the transcribed words is found in them, in order
+        space: {low: 0.3, high: 0.8}
+      synced:
+        value: true
+        doc: synced lyrics (LRC) aligned line by line, each line inside its own time window
+        space: [true, false]
+      plain:
+        value: align
+        doc: 'plain lyrics only: align (over the whole song) | correct (misheard words replaced, timing kept) | keep (the transcription)'
+        space: [align, correct, keep]
+      lead:
+        value: 0.3
+        doc: s; a line may start this much before its LRC time (windows move together, never overlap)
+        space: {low: 0.0, high: 1.0}
+      max_offset:
+        value: 20.0
+        doc: s; the LRC times move by at most this to fit this recording
+      last_line:
+        value: 8.0
+        doc: s; the window of the last line
+      align_model: null
   words.strip_punctuation:
     cache: false
     resources: {device: cpu}
@@ -770,6 +797,12 @@ pipeline:
     - tempo
     - key
     - transcribe.whisper
+    - use: lyrics.lrclib
+      enabled: false
+    - use: words.lyrics_first
+      enabled: false
+      space:
+        enabled: [false, true]
     - words.place_untimed
     - words.strip_punctuation
     - syllables.hyphenate

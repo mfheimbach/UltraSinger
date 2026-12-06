@@ -1,0 +1,3 @@
+Optional alternative to transcription alone (off; experiment `lyrics_first`, tuning group "lyrics first"). Needs lyrics.lrclib before it; the first run needs the network, then the lookup is cached.
+Synced lyrics: each line aligned inside its own window (LRC time + offset − lead, up to the next line); the offset is the median gap between line times and the transcribed first words of lines (≥ 3 lines must agree).
+Smoke test on a 30 s excerpt (2026-12-06, synthetic LRC from the chart, 1.5 s late, a quarter of the words unheard): offset found exactly; median start error 0.10 s, the same as plain whole-song alignment. The gain is expected on full songs, where a whole-song alignment can put a repeated chorus in the wrong place; the experiment decides.

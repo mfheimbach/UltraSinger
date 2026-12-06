@@ -77,6 +77,7 @@ us adopt results/tuning/<time>/candidate.yaml --note "why"   # into config.yaml,
 us exp engines --songs 3         # any run on fewer songs first: small, then medium, then the full size
 us exp engines --configs current --steps --songs 3   # also every step's result against the chart (checkpoints),
                                  # and what it wrote (results/steps/views): the lines of every step in the workbench
+us exp lyrics_first --steps --songs 3   # published lyrics (LRCLIB; first run online) against transcription alone
 us review                        # where the note score is lost, line by line (HTML, train songs)
 us songs [--unburn] [--pool DIR] # song labels (train/holdout/test/hard/exclude; data/labels.yaml): kept, new songs get labels
 us rescore engines               # stored charts under other metric parameters (metric_variants)

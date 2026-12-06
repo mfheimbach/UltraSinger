@@ -109,8 +109,9 @@ def test_pipeline_view(ui):
     modules = {m["use"]: m for m in out["modules"]}                              # optional modules, insertable
     assert "write.midi" in modules and "pitch.crepe" not in modules              # engines are swapped, not added
     assert any(g["status"] == "ok" for g in modules["write.midi"]["gaps"])
-    assert {g["status"] for g in modules["lyrics.lrclib"]["gaps"]} >= {"unused"}     # nothing reads lyrics yet
-    code, out = _post(base + "/api/pipeline", {"overrides": ["+lyrics.lrclib@after=prepare", "transcribe.whisper.use=words.align_text"]})
+    assert "lyrics.lrclib" not in modules and steps["lyrics.lrclib"]["enabled"] is False   # a step, off (lyrics first)
+    code, out = _post(base + "/api/pipeline", {"overrides": ["lyrics.lrclib.enabled=true", "lyrics.lrclib.after=prepare",
+                                                             "transcribe.whisper.use=words.align_text"]})
     assert code == 200 and not out["problems"]                                   # known lyrics in place of transcription
     assert steps["separate.lead"]["enabled"] is False and steps["separate.lead"]["gaps"] is None
     assert steps["pitch.rmvpe"]["alternatives"] == ["pitch.rmvpe", "pitch.crepe", "pitch.fcpe"]
@@ -220,7 +221,7 @@ def test_checkpoints_say_where_a_step_is_compared_to_the_chart(ui):
     markers = {(m["after"], m["artifact"]): m["measured"] for m in out["checkpoints"]["markers"]}
     assert markers[("write.conventions", "file.txt")] is True and markers[("pitch.rmvpe", "pitch")] is True   # us exp --steps
     assert "separate.lead" not in ck                                                       # switched off: not analysed
-    code, out = _post(base + "/api/pipeline", {"overrides": ["+lyrics.lrclib@after=prepare"]})
+    code, out = _post(base + "/api/pipeline", {"overrides": ["lyrics.lrclib.enabled=true"]})
     assert out["checkpoints"]["steps"]["lyrics.lrclib"]["mode"] == "alone"                 # lyrics vs the chart's text
 
 
