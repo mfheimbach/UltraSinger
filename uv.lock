@@ -13,7 +13,10 @@ resolution-markers = [
 ]
 
 [manifest]
-overrides = [{ name = "onnxruntime", marker = "sys_platform == 'darwin'" }]
+overrides = [
+    { name = "onnx-weekly", marker = "sys_platform == 'never'" },
+    { name = "onnxruntime", marker = "sys_platform == 'darwin'" },
+]
 
 [[package]]
 name = "absl-py"
@@ -242,7 +245,6 @@ dependencies = [
     { name = "librosa" },
     { name = "ml-collections" },
     { name = "numpy" },
-    { name = "onnx-weekly" },
     { name = "onnx2torch-py313" },
     { name = "pydub" },
     { name = "pyyaml" },
@@ -283,7 +285,7 @@ dependencies = [
     { name = "librosa" },
     { name = "ml-collections" },
     { name = "numpy" },
-    { name = "onnx-weekly" },
+    { name = "onnx-weekly", marker = "sys_platform == 'never'" },
     { name = "onnx2torch-py313" },
     { name = "packaging" },
     { name = "pydub" },
@@ -2417,13 +2419,7 @@ dependencies = [
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/4d/ff/a7b5203dc3091b95529412db901068ef094fc75a6a8037e4be3e9a595ee0/onnx_weekly-1.24.0.dev20261130.tar.gz", hash = "sha256:f222f1b35e68d7368a02b5b76ac6b51cd683feb038c7ffcba1424f5073b50667", size = 1469813, upload-time = "2026-11-30T00:42:32.456Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7a/dc/49abf523d1726a06f65d77bc7fdd170f185f37a42f9b975af35b6cd93809/onnx_weekly-1.24.0.dev20261130-cp312-abi3-macosx_13_0_universal2.whl", hash = "sha256:41580987d01f1ecdf0a768f601eb07d4c3fd700cb157fed8983c0e8a88b02bc8", size = 4994274, upload-time = "2026-11-30T00:41:59.478Z" },
-    { url = "https://files.pythonhosted.org/packages/a6/d9/d230bc1598ac7387d96e689d9f5f336984b810aaf61907c62e36972de151/onnx_weekly-1.24.0.dev20261130-cp312-abi3-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:17ccbe868750a493441b6c9dd589c57f68201bd9ace375538fb7b408cb9fd889", size = 3872943, upload-time = "2026-11-30T00:42:01.471Z" },
-    { url = "https://files.pythonhosted.org/packages/d2/14/77f4bac0e5488ae962a87f2bb0ba07078c61d611c40c2aa281674ba7fc66/onnx_weekly-1.24.0.dev20261130-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e063a8e117e00ebfe774eb2f63b3ca39b82ec13c39d4da687f387f6a405fe3d1", size = 4112223, upload-time = "2026-11-30T00:42:03.261Z" },
     { url = "https://files.pythonhosted.org/packages/7f/6a/2c88cdb37bfc1fd10b79d6a618522e4cfdc297e0d4e5246e9babe10181a0/onnx_weekly-1.24.0.dev20261130-cp312-abi3-pyemscripten_2026_0_wasm32.whl", hash = "sha256:caba315d257bbe7c4898f5f6259b30ccc09411ee20025666657a99847b4d03d0", size = 2577229, upload-time = "2026-11-30T00:42:06.575Z" },
-    { url = "https://files.pythonhosted.org/packages/f7/fc/a04b4137e6014835a5e5a480b8a35cce1563a6238b5e0be1fabd6f5fb842/onnx_weekly-1.24.0.dev20261130-cp312-abi3-win32.whl", hash = "sha256:9964f120b17043860df61f18854f0ed73bf6ea6c5654f10b2c639f2a187b9a66", size = 2948763, upload-time = "2026-11-30T00:42:08.618Z" },
-    { url = "https://files.pythonhosted.org/packages/35/ca/bf85cd7a0448843c13ae99eae42e3fa89b1b6eb607d474dd04e9d650480f/onnx_weekly-1.24.0.dev20261130-cp312-abi3-win_amd64.whl", hash = "sha256:d00258dc824e03a78a7e40045d155778fffb1c224cb4123fff58384afc052972", size = 3089647, upload-time = "2026-11-30T00:42:10.256Z" },
-    { url = "https://files.pythonhosted.org/packages/c9/24/2a7658af40d54890a0e2ae289a1485de1b1fcbe80bf393148c462abcc1ef/onnx_weekly-1.24.0.dev20261130-cp312-abi3-win_arm64.whl", hash = "sha256:70815899f2723de88a943e6b765a17e5e6b0e04bac484d9cb7932e5f0256f8d2", size = 3241929, upload-time = "2026-11-30T00:42:11.97Z" },
 ]
 
 [[package]]
@@ -2432,7 +2428,7 @@ version = "1.6.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
-    { name = "onnx-weekly" },
+    { name = "onnx-weekly", marker = "sys_platform == 'never'" },
     { name = "torch" },
     { name = "torchvision" },
 ]

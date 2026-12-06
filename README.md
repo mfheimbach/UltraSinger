@@ -21,7 +21,9 @@ source .venv/bin/activate    # then `us ...` works in this shell (or prefix ever
 FFmpeg must be on the PATH. On Linux/Windows the GPU path uses PyTorch's CUDA 12 wheels and
 onnxruntime-gpu 1.26 (CUDA 12); `us check` verifies that ONNX models really run on the GPU.
 Optional extras: `uv sync --extra qwen` (Qwen3-ASR stage), `--extra separator` (audio-separator models,
-lead-vocal separation), `--extra pitch` (CREPE and FCPE pitch trackers). ROSVOT (`segment.rosvot`) runs
+lead-vocal separation), `--extra pitch` (CREPE and FCPE pitch trackers), `--extra espeak` (GPLv3, for
+comparing only). `uv sync` installs exactly what it is given and removes the rest: name every extra you
+use in one command (`uv sync --extra separator --extra pitch`). ROSVOT (`segment.rosvot`) runs
 in its own environment: `us setup rosvot` installs code, checkpoints and environment once.
 
 Candidate engines are in the configuration but off; `us exp engines` compares each with the current

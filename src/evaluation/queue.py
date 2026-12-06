@@ -86,26 +86,37 @@ def call(argv: list[str], inhibit: bool = False) -> int:
     cmd = us_command() + argv
     if inhibit:
         cmd = ["systemd-inhibit", "--what=sleep:idle", f"--why=us queue: us {shlex.join(argv)}", *cmd]
-    proc = subprocess.Popen(cmd, env=child_env())
+    proc = None
+    stops = 0
 
     def forward(*_):
-        with contextlib.suppress(OSError):
-            proc.send_signal(signal.SIGTERM)
-    old = signal.signal(signal.SIGTERM, forward)
-    try:
-        try:
-            rc = proc.wait()
-        except KeyboardInterrupt:
+        nonlocal stops
+        stops = max(stops, 1)
+        if proc is not None:
+            with contextlib.suppress(OSError):
+                proc.send_signal(signal.SIGTERM)
+
+    def interrupt(*_):
+        # counted in the handler (no exception): a second Ctrl-C right after the first cannot slip out
+        # between two waits and leave the step running without its queue
+        nonlocal stops
+        stops += 1
+        if stops == 1:
             print("\nqueue: stopping; the running step finishes its songs and saves (Ctrl-C again: kill it)", flush=True)
-            try:
-                proc.wait()
-            except KeyboardInterrupt:
+        elif proc is not None:
+            with contextlib.suppress(OSError):
                 proc.kill()
-                proc.wait()
+    old = signal.signal(signal.SIGTERM, forward)       # before the step starts: no window without them
+    old_int = signal.signal(signal.SIGINT, interrupt)
+    try:
+        if stops:                   # stopped before the step started: it does not start
             return 130
-        return 130 if rc in (130, -signal.SIGINT, -signal.SIGTERM) else rc
+        proc = subprocess.Popen(cmd, env=child_env())
+        rc = proc.wait()            # a signal handler that returns does not end the wait (PEP 475)
+        return 130 if stops or rc in (130, -signal.SIGINT, -signal.SIGTERM) else rc
     finally:
         signal.signal(signal.SIGTERM, old)
+        signal.signal(signal.SIGINT, old_int)
 
 
 def wait_for_lock(results: str, poll: float = 30.0) -> None:

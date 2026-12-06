@@ -190,3 +190,22 @@ def test_waits_for_another_run_and_refuses_a_second_queue(tmp_path):
     os.killpg(p.pid, __import__("signal").SIGINT)
     p.communicate(timeout=30)
     assert not (results / "queue" / "queue.lock").exists()     # released after the stop
+
+
+def test_two_quick_ctrl_cs_kill_the_step_and_end_the_queue(tmp_path):
+    """The second Ctrl-C right after the first (while the queue prints its stop message) must not slip past
+    the queue: that left the step running on its own."""
+    import os
+    import signal
+    import time
+    for _ in range(3):
+        d = tmp_path / str(time.monotonic_ns())
+        d.mkdir()
+        p, _ = start_queue(d, ["exp stubborn", "exp ok"])
+        wait_for(d / "start-stubborn")
+        os.killpg(p.pid, signal.SIGINT)
+        time.sleep(0.05)                # a fast double Ctrl-C (signals within microseconds merge into one)
+        os.killpg(p.pid, signal.SIGINT)
+        out, _ = p.communicate(timeout=20)
+        assert p.returncode == 130, out
+        assert not (d / "start-ok").exists()

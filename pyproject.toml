@@ -76,8 +76,10 @@ pythonpath = [
 
 [tool.uv]
 # faster-whisper (via whisperx) asks for onnxruntime; off macOS onnxruntime-gpu provides the same module
-# (both installed overwrite each other's files)
-override-dependencies = ["onnxruntime; sys_platform == 'darwin'"]
+# (both installed overwrite each other's files). audio-separator asks for onnx-weekly, which installs into
+# the same onnx/ package as onnx: removing one (uv sync without that extra) deleted the other's files and
+# left `import onnx` without onnx.load (GAME failed). onnx provides the same module: onnx-weekly is never installed.
+override-dependencies = ["onnxruntime; sys_platform == 'darwin'", "onnx-weekly; sys_platform == 'never'"]
 
 [tool.ruff]
 line-length = 130
