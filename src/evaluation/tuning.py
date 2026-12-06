@@ -381,6 +381,8 @@ class Tuner:
         self.jobs_ahead = 0
         if not self.base:                              # nothing changed: current against itself tells nothing
             self.lines += ["## Holdout", "", "nothing adopted and no --with configuration: holdout not run", ""]
+            self.expect(0)                             # the bar counted the holdout's jobs: done now
+            bars.run("tune · done", total=len(names) + 1, done=len(names) + 1, detail="holdout not needed")
             return self._write(small, results, None, None, [])
         self.expect(2 * len(hold))
         bars.run("tune · holdout", done=len(names), detail="current configuration")
