@@ -22,10 +22,24 @@ from evaluation.engine import Engine, Job, error_summary
 from evaluation.songs import songs as select
 
 
-def configs(plan: dict, spec: dict) -> dict[str, list[str]]:
-    """label -> overrides from configs, sweeps and replicates."""
+def configs(plan: dict, spec: dict, resolve: bool = True) -> dict[str, list[str]]:
+    """label -> overrides from configs, sweeps and replicates. A configuration {candidate: GROUP} is the
+    latest tuning result that searched GROUP (its candidate.yaml overrides: tuned against tuned); with
+    resolve=False (checking the plan) only the group's name is checked."""
     from pipeline import config
-    out = dict(spec.get("configs") or {})
+    out = {}
+    for label, ov in (spec.get("configs") or {}).items():
+        if isinstance(ov, dict):
+            group = ov.get("candidate")
+            names = [g.get("name") for g in (plan.get("tuning") or {}).get("groups") or []]
+            if set(ov) != {"candidate"} or group not in names:
+                raise ValueError(f"configuration {label}: {{candidate: GROUP}} with a tuning group's name, got {ov!r}")
+            if resolve:
+                from evaluation.tuning import latest_candidate
+                ov = latest_candidate(plan["evaluation"]["results"], group)
+            else:
+                ov = []
+        out[label] = ov
     for key, values in (spec.get("sweeps") or {}).items():
         for v in values:
             out[f"{key}={config._fmt(v)}"] = [f"{key}={config._fmt(v)}"]

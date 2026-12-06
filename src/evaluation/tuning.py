@@ -415,6 +415,17 @@ class Tuner:
         return out
 
 
+def latest_candidate(results: str, group: str) -> list[str]:
+    """Overrides of the newest tuning result (results/tuning/*/candidate.yaml) that searched `group`."""
+    import glob
+    for path in sorted(glob.glob(os.path.join(results, "tuning", "*", "candidate.yaml")), reverse=True):
+        with open(path, encoding="utf-8") as f:
+            doc = yaml.safe_load(f) or {}
+        if any(isinstance(g, dict) and g.get("name") == group for g in (doc.get("evidence") or {}).get("groups") or []):
+            return list(doc.get("overrides") or [])
+    raise SystemExit(f"no tuning result for group {group!r} yet: run `us tune --groups \"{group}\"` first")
+
+
 def _surface_optimum(cand: list, dims: list[Dim]) -> dict | None:
     """Optimum of a quadratic fit over the continuous dimensions (choices fixed at the best trial's),
     inside the ranges; None when there is nothing continuous or too few trials."""

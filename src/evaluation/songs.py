@@ -262,23 +262,24 @@ def _spread(items: list, key, seed: int, order) -> list:
     return [it for *_, it in sorted(placed, key=lambda x: (x[0], x[1]))]
 
 
-def subset(songs: list[tuple[Song, str]], n: int | str | None, seed: int) -> list[Song]:
+def subset(songs: list[tuple[Song, str]], n: int | str | None, seed: int, skip: int = 0) -> list[Song]:
     """n songs stratified by language, and by edition within each language: any n holds the languages and
     editions in proportion (a 3-song run is not three songs of one language), each edition's songs in
-    seeded hash order, so a larger subset contains a smaller one. n None / "all": every song."""
+    seeded hash order, so a larger subset contains a smaller one. n None / "all": every song. skip: leave
+    out the first `skip` songs of that order (e.g. the songs a 15-song tuning run used: skip 15)."""
     if n in (None, "all"):
         return [s for s, _ in songs]
-    n = int(n)
-    if not 0 < n <= len(songs):
-        raise ValueError(f"subset of {n}: need 1..{len(songs)} songs")
+    n, skip = int(n), int(skip or 0)
+    if not 0 < n <= len(songs) - skip:
+        raise ValueError(f"subset of {n} after {skip}: need 1..{len(songs) - skip} songs")
     by_hash = lambda v: sorted(v, key=lambda x: _h(seed, x[0].name))            # noqa: E731
     within_lang = lambda v: _spread(v, lambda x: x[1], seed, by_hash)            # noqa: E731  editions spread
     ordered = _spread(songs, lambda x: x[0].language.lower(), seed, within_lang)
-    return sorted((s for s, _ in ordered[:n]), key=lambda s: s.name)
+    return sorted((s for s, _ in ordered[skip:skip + n]), key=lambda s: s.name)
 
 
 def songs(plan: dict, sel: dict, allow_protected: bool = False) -> list[Song]:
-    """Songs of a selection {split, n? | names?, burned?}: the songs labelled with that split
+    """Songs of a selection {split, n? (skip?) | names?, burned?}: the songs labelled with that split
     (evaluation.labels; new songs in the pool get labels first). names: exactly these songs (each must
     carry the split's label). burned: exclude -> only songs no decision was made on."""
     from evaluation import labels
@@ -300,7 +301,7 @@ def songs(plan: dict, sel: dict, allow_protected: bool = False) -> list[Song]:
         if wrong:
             raise ValueError(f"not {sel['split']} songs (or not in the pool): {wrong}")
         return sorted((here[n] for n in dict.fromkeys(sel["names"])), key=lambda s: s.name)
-    return subset(pool, sel.get("n"), int(cfg["seed"]))
+    return subset(pool, sel.get("n"), int(cfg["seed"]), int(sel.get("skip") or 0))
 
 
 def language_code(name: str) -> str:

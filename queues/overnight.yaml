@@ -1,0 +1,21 @@
+# us queue queues/overnight.yaml   (about 10-15 h on an RTX 2070; check with --dry-run first)
+# Each item is one command, or a chain of commands (a nested list): a later step runs only if the
+# earlier ones worked. Items are independent: a failed item does not stop the next one.
+# Summary: results/queue/<time>.md; every run also writes its own log (results/runs/).
+
+# segmentation with its edge steps, per module (tuned against tuned), then the paired comparison
+- tune --groups "segmentation with edges (GAME)" --songs 15
+- tune --groups "segmentation with edges (ROSVOT)" --with segment.game.use=segment.rosvot --songs 15
+- exp segmentation_tuned
+
+# moving words to where they are sung; published lyrics (first run online)
+- - exp word_placement --steps --songs 3
+  - exp word_placement --steps --songs 15
+- - exp lyrics_first --steps --songs 3
+  - exp lyrics_first --steps --songs 15
+
+# new steps and settings, small first
+- - tune --groups "whisper voice detection" --songs 3
+  - tune --groups "whisper voice detection" --songs 15
+- - tune --groups "pitch fill,octave repair,golden notes" --songs 3
+  - tune --groups "pitch fill,octave repair,golden notes" --songs 15

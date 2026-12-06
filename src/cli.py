@@ -9,6 +9,7 @@
   us tune --list | --groups "a,b" | --changed     tuning (nothing by default)
   us tune --with step.use=stage --groups "a,b"    tuning in a configuration with an engine swapped in
   us adopt results/tuning/<time>/candidate.yaml   write a tuning result into config.yaml
+  us queue queues/overnight.yaml          several runs one after another, unattended (--dry-run: list them)
   us check [--values] [--soak 12]        tests, configuration, every search value once, a soak run
   us review [--songs "A - B,C - D"]      where the note score is lost, line by line (HTML; train songs)
   us songs [--unburn] [--pool DIR]       the song labels (train/holdout/test/hard/exclude): new songs get labels
@@ -163,6 +164,9 @@ def parser() -> argparse.ArgumentParser:
     u = sub.add_parser("setup", help="install an engine that runs outside this environment (rosvot)")
     u.add_argument("engine")
     u.add_argument("--force", action="store_true", help="reinstall from scratch")
+    q = sub.add_parser("queue", help="several runs one after another, unattended (a YAML list; see queues/)")
+    q.add_argument("file")
+    q.add_argument("--dry-run", action="store_true", help="check and list the commands, run nothing")
     c = sub.add_parser("check", help="tests, configuration, soak run")
     c.add_argument("--soak", type=int, default=0, metavar="N", help="also compute N songs fresh and watch memory")
     c.add_argument("--values", action="store_true", help="also run every declared search value once on an excerpt")
@@ -296,6 +300,9 @@ def main(argv=None) -> int:
         print(f"segmentation model: {r['model']} ({r['train_songs']} train songs, {r['val_songs']} kept aside)")
         print(f"validation F1 of the decoded notes against the charts: {r['val_f1']:.3f} (decoding {r['decode']})")
         return 0
+    if a.cmd == "queue":
+        from evaluation import queue
+        return queue.run(a.file, plan["evaluation"]["results"], dry=a.dry_run, plan=plan)
     if a.cmd == "train" and a.model == "chart-confidence":
         from evaluation import confidence_train as ctr
         r = ctr.train(plan, a.out or ctr.DEFAULT_MODEL, min_songs=a.min_songs)

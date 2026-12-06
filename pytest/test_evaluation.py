@@ -323,3 +323,33 @@ def test_review_page_is_one_zoomable_timeline_per_song():
     assert d["notes"][1]["dom"] == "pitch" and d["notes"][2]["o"] is None and len(d["extras"]) == 1
     assert abs(sum(sum(ln["loss"].values()) for ln in d["lines"]) - (100 - 100 * review.terms(gt, pred)["score"])) < 1e-3
     assert 'id="zoom"' in html and "drawTimeline" in html and ".chart {" in html   # assets inlined: one file, offline
+
+
+def test_a_configuration_can_be_the_latest_tuning_result_of_a_group(tmp_path):
+    import yaml
+
+    from evaluation import experiments
+    from evaluation.tuning import latest_candidate
+    plan = {"evaluation": {"results": str(tmp_path)}, "tuning": {"groups": [{"name": "G"}, {"name": "H"}]}}
+    for stamp, group, ov in (("20261201-100000", "G", ["a.x=1"]), ("20261202-100000", "G", ["a.x=2"]),
+                             ("20261203-100000", "H", ["b.y=1"])):
+        d = tmp_path / "tuning" / stamp
+        d.mkdir(parents=True)
+        (d / "candidate.yaml").write_text(yaml.safe_dump({"overrides": ov, "evidence": {"groups": [{"name": group}]}}))
+    assert latest_candidate(str(tmp_path), "G") == ["a.x=2"]
+    spec = {"configs": {"cur": [], "g": {"candidate": "G"}}}
+    assert experiments.configs(plan, spec) == {"cur": [], "g": ["a.x=2"]}
+    assert experiments.configs(plan, spec, resolve=False) == {"cur": [], "g": []}
+    with pytest.raises(ValueError):
+        experiments.configs(plan, {"configs": {"x": {"candidate": "nope"}}}, resolve=False)
+    with pytest.raises(SystemExit):
+        latest_candidate(str(tmp_path), "unrun")
+
+
+def test_skip_leaves_out_the_songs_a_smaller_run_used():
+    pool = [(Song(f"s{i:02d}", "t", language="English" if i % 3 else "German"), "E1" if i % 2 else "E2") for i in range(40)]
+    first = {s.name for s in subset(pool, 15, 0)}
+    rest = {s.name for s in subset(pool, 15, 0, skip=15)}
+    assert len(rest) == 15 and not first & rest
+    with pytest.raises(ValueError):
+        subset(pool, 30, 0, skip=15)

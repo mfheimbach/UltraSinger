@@ -127,8 +127,17 @@ class Workbench:
 
     def plan_info(self) -> dict:
         p = self.plan
+        from evaluation.tuning import latest_candidate
+
+        def overrides(v):             # {candidate: GROUP}: the latest tuning result's overrides (none yet: [])
+            if isinstance(v, dict):
+                try:
+                    return latest_candidate(p["evaluation"]["results"], v.get("candidate"))
+                except SystemExit:
+                    return []
+            return list(v or [])
         exps = {n: {"songs": s.get("songs"), "configs": list((s.get("configs") or {}).keys()),
-                    "overrides": {k: list(v or []) for k, v in (s.get("configs") or {}).items()},
+                    "overrides": {k: overrides(v) for k, v in (s.get("configs") or {}).items()},
                     "reference": s.get("reference"), "report": s.get("report")} for n, s in p["experiments"].items()}
         from pipeline import config
         groups = []

@@ -102,7 +102,7 @@ def verify(plan: dict) -> None:
     check("configuration", [])
     for name, spec in plan["experiments"].items():
         try:
-            labelled = configs(plan, spec)
+            labelled = configs(plan, spec, resolve=False)
         except (KeyError, ValueError) as e:
             raise ValueError(f"experiment {name}: {e}") from None
         for label, overrides in labelled.items():
