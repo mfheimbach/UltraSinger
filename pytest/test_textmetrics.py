@@ -218,3 +218,17 @@ def test_runs_merge_by_repetition_alone(gt, ws):
     assert set(r.pairs["category"]) <= {"right", "repeats", "spelling", "missing"} and r.score > 0.95, r.score
     off = tm.run(plain(ws.metrics["words_text"]), gt, "words", lines.view("words", w2), root=ws.root)
     assert off.score < 0.9
+
+
+def test_memo_on_disk_survives_a_new_process(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    monkeypatch.setenv("ULTRASINGER_MEMO_DIR", str(tmp_path))
+    mod = tmp_path / "slowmod.py"
+    mod.write_text("from evaluation.textmetrics import memo\nCALLS = []\n\n@memo(disk=True, depends=('numpy',))\n"
+                   "def f(a, b):\n    CALLS.append(1)\n    return [a, b * 2]\n", encoding="utf-8")
+    code = ("import sys; sys.path[:0] = [sys.argv[1], 'src']; import slowmod; "
+            "assert slowmod.f('x', 2) == ['x', 4] and slowmod.f('x', 2) == ['x', 4]; print(len(slowmod.CALLS))")
+    runs = [subprocess.run([sys.executable, "-c", code, str(tmp_path)], capture_output=True, text=True, check=True).stdout.strip()
+            for _ in range(2)]
+    assert runs == ["1", "0"] and len(list(tmp_path.glob("*.sqlite"))) == 1

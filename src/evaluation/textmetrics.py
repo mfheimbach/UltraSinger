@@ -88,10 +88,17 @@ _CACHE: dict = {}
 _MEMO: dict = {}        # memo's stores: they outlive the workspace's reloads
 
 
-def memo(fn):
+def memo(fn=None, *, disk: bool = False, depends: tuple = ()):
     """Remembers fn's results (by its arguments, which must be hashable) across reloads of the workspace,
     for as long as the file fn is written in stays as it is: any edit of that file starts afresh. For slow
-    helpers that give the same answer for the same arguments (sounds.ipa, sounds.similarity)."""
+    helpers that give the same answer for the same arguments (sounds.ipa, sounds.similarity).
+
+        @memo                                     # in memory, this process
+        @memo(disk=True, depends=("gruut",))      # also on disk (~/.cache/ultrasinger/textmetrics), across
+                                                  # runs; a new version of a `depends` package starts afresh
+    On disk, results must be JSON (str, numbers, lists)."""
+    if fn is None:
+        return lambda f: memo(f, disk=disk, depends=depends)
     import functools
     import inspect
     try:
@@ -104,6 +111,7 @@ def memo(fn):
     if key not in _MEMO and len(_MEMO) >= 64:
         _MEMO.pop(next(iter(_MEMO)))
     store = _MEMO.setdefault(key, {})
+    db = _Disk(key, depends) if disk else None
 
     @functools.wraps(fn)
     def remembered(*args):
@@ -111,11 +119,73 @@ def memo(fn):
             return store[args]
         except KeyError:
             pass
-        v = fn(*args)
+        v = db.get(args) if db else _MISS
+        if v is _MISS:
+            v = fn(*args)
+            if db:
+                db.put(args, v)
         if len(store) < 1_000_000:
             store[args] = v
         return v
     return remembered
+
+
+_MISS = object()
+
+
+class _Disk:
+    """A memo's results in SQLite: one file per (source file, function, its source hash, package versions);
+    writes are committed in batches and at exit. Any failure turns the disk off (memory still works)."""
+
+    def __init__(self, key: tuple, depends: tuple):
+        from importlib import metadata
+        vers = []
+        for d in depends:
+            try:
+                vers.append(f"{d}={metadata.version(d)}")
+            except metadata.PackageNotFoundError:
+                vers.append(f"{d}=?")
+        tag = hashlib.sha1(repr((key, vers)).encode()).hexdigest()[:12]
+        root = os.environ.get("ULTRASINGER_MEMO_DIR") or os.path.join(os.path.expanduser("~"), ".cache", "ultrasinger", "textmetrics")
+        self.path = os.path.join(root, f"{key[0].removesuffix('.py')}.{key[1]}.{tag}.sqlite")
+        self.con, self.pending = None, 0
+
+    def _open(self):
+        if self.con is None:
+            import atexit
+            import sqlite3
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            self.con = sqlite3.connect(self.path, timeout=30, check_same_thread=False)
+            self.con.execute("CREATE TABLE IF NOT EXISTS m (k TEXT PRIMARY KEY, v TEXT)")
+            atexit.register(self.flush)
+        return self.con
+
+    def get(self, args):
+        import json
+        try:
+            row = self._open().execute("SELECT v FROM m WHERE k = ?", (json.dumps(args),)).fetchone()
+            return json.loads(row[0]) if row else _MISS
+        except Exception:
+            self.get = self.put = lambda *a: _MISS
+            return _MISS
+
+    def put(self, args, v):
+        import json
+        try:
+            self._open().execute("INSERT OR IGNORE INTO m VALUES (?, ?)", (json.dumps(args), json.dumps(v)))
+            self.pending += 1
+            if self.pending >= 500:
+                self.flush()
+        except Exception:
+            self.get = self.put = lambda *a: _MISS
+
+    def flush(self):
+        try:
+            if self.con is not None and self.pending:
+                self.con.commit()
+                self.pending = 0
+        except Exception:
+            pass
 
 
 def sources(root: str = WORKSPACE) -> dict:

@@ -39,7 +39,7 @@ def gruut_language(language):
     return GRUUT.get(code)
 
 
-@memo
+@memo(disk=True, depends=("gruut",))      # slow on a first rescore: kept on disk across runs
 def ipa(word, lang):
     """The IPA of one word ('' if gruut has none), e.g. ipa('colour', 'en-us') -> 'kʌləɹ'."""
     _need()
