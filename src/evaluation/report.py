@@ -18,7 +18,11 @@ def wide(df: pd.DataFrame) -> pd.DataFrame:
 
 def objective(w: pd.DataFrame, spec: dict) -> pd.Series:
     """Per row: weighted sum of the `sum` terms times floor + (1 - floor) x each `multiply` metric.
-    A metric a song doesn't have (NaN) is left out of the sum / counts as 1 in the product."""
+    A metric a song doesn't have (NaN) is left out of the sum / counts as 1 in the product; a metric no song
+    has is an error (a typo, or text metrics that failed to load must not score 0 quietly)."""
+    absent = [k for k in list(spec["sum"]) + list(spec.get("multiply") or {}) if len(w) and k not in w]
+    if absent:
+        raise KeyError(f"objective names {absent}, which no result has (a typo? metrics/text failed to load?)")
     total = sum(float(wt) * w[k].fillna(0.0) if k in w else 0.0 for k, wt in spec["sum"].items())
     for k, floor in (spec.get("multiply") or {}).items():
         if k in w:

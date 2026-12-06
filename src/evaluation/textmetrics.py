@@ -287,6 +287,12 @@ def inputs(gt, kind: str, data) -> pd.DataFrame:
     elif kind == "lyrics":
         rows += [{"side": "ours", "text": w, "t0": None, "t1": None, "line": -1, "src": [j], "syl": False, "newline": False}
                  for j, w in enumerate(((data or {}).get("plain") or "").split())]
+    elif kind == "chart":                       # a whole chart (ours, final): note texts and lines as written
+        pidx = _lines(data.notes)
+        pline = {i: k for k, ix in enumerate(pidx) for i in ix}
+        pfirst = {ix[0] for ix in pidx if ix}
+        rows += [{"side": "ours", "text": n.text, "t0": n.start, "t1": n.end, "line": pline.get(j, 0), "src": [j],
+                  "syl": True, "newline": j in pfirst} for j, n in enumerate(data.notes) if n.text != ""]
     elif kind == "syllables":
         rows += [{"side": "ours", "text": str(w) + (" " if end else ""), "t0": s, "t1": e, "line": -1, "src": [j],
                   "syl": True, "newline": False} for j, (s, e, w, end) in enumerate(data or [])]
@@ -388,6 +394,21 @@ def line_losses(r: Result, n_lines: int) -> list[dict]:
     for k, cat, cost, w in zip(pair_lines(r), r.pairs["category"], r.pairs["cost"], r.pairs["weight"]):
         if cost and 0 <= k < n_lines:
             out[k][cat] = out[k].get(cat, 0.0) + 100.0 * float(cost) * float(w)
+    return out
+
+
+def chart_values(text: dict | None, gt, pred) -> dict:
+    """The workspace's metrics that score syllables, on a whole chart of ours (the final result): what the
+    objective can name (e.g. words_sound). Failures raise: an objective term must never quietly go missing."""
+    if not text or not text.get("dir"):
+        return {}
+    ws = load(text["dir"])
+    out = {}
+    for name, m in ws.metrics.items():
+        if "syllables" in m.checkpoints:
+            r = run(m, gt, "chart", pred, root=ws.root)
+            if r.score is not None:
+                out[name] = r.score
     return out
 
 

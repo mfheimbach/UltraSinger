@@ -33,7 +33,11 @@ metric_variants:          # us rescore <experiment>: the stored charts under oth
   narrow_pairing: {note_score: {pair_window: 0.5}}         # notes pair only with starts within 0.5 s
   pitch_heavy: {note_score: {weights: {pitch: 2.0}}}       # pitch counts as much as start and end together
 objective:                # per song: weighted sum (x floor + (1 - floor) x each `multiply` metric)
-  sum: {note_score: 1.0}  # notes paired one-to-one, start/end/pitch/text costs linear up to a cap (evaluation.metrics)
+  sum:                    # (2026-12-06, Mo) mirrored game score and words, a third each
+    usdx_medium: 0.3333333333333333             # the chart sung by ours: chart note time hit within 1 semitone (golden x2)
+    usdx_medium_precision: 0.3333333333333333   # ours sung by the chart: our note time on a chart note within 1 semitone
+    words_sound: 0.3333333333333333             # metrics/text on the final chart: words in both directions, sound-alikes
+guard: [note_score]       # tuning adopts nothing that makes these significantly worse (paired 95% interval below 0)
 checks:
   soak: {songs: 3, max_gpu_growth_mb: 300, max_ram_growth_mb: 1000}   # songs computed fresh in a row; growth after song 1
 experiments:              # us exp <name>

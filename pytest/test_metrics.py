@@ -13,7 +13,7 @@ from evaluation.engine import chart_metrics  # noqa: E402
 
 CHART = os.path.join(os.path.dirname(__file__), "fixtures", "golden_tail.txt")
 GT = usdx.read(CHART)
-OBJECTIVE = plan_mod.load()["objective"]
+OBJECTIVE = {"sum": {"note_score": 1.0}}   # these tests prove note_score's properties (the guard; the objective until 2026-12-06)
 
 
 def score(edit) -> float:
@@ -257,3 +257,61 @@ def test_reference_fit_finds_the_offset_and_flags_a_wrong_chart():
         n.pitch += 5
     assert reference_fit(wrong, t, midi, voiced)[0] < 0.5
     assert oracle_pitch(GT, t - 0.3, midi, voiced) == 1.0             # with the timing undone
+
+
+def test_objective_terms_are_one_for_the_chart_itself():
+    import glob
+
+    from evaluation import metrics
+    p = plan_mod.load()
+    for path in glob.glob(os.path.join(os.path.dirname(__file__), "fixtures", "*.txt")):
+        g = usdx.read(path)
+        if not g.notes:
+            continue
+        v = metrics.evaluate(g, g, p["metrics"])
+        for k in p["objective"]["sum"]:
+            assert v[k] == pytest.approx(1.0), (os.path.basename(path), k, v[k])
+
+
+def test_mirrored_usdx_counts_our_golden_notes_double():
+    from evaluation.metrics.frames import frame_metrics
+    gt, ours = copy.deepcopy(GT), copy.deepcopy(GT)
+    for n in ours.notes[:3]:
+        n.pitch += 4                                   # three notes off by more than a semitone
+    plain = frame_metrics(gt, ours)["usdx_medium_precision"]
+    for n in ours.notes[:3]:
+        n.kind = "*"
+    assert frame_metrics(gt, ours)["usdx_medium_precision"] < plain    # the wrong notes now weigh double
+
+
+def test_objective_naming_a_missing_metric_is_an_error():
+    import pandas as pd
+    with pytest.raises(KeyError):
+        report.objective(pd.DataFrame({"usdx_medium": [0.5]}), {"sum": {"usdx_medium": 0.5, "words_sound": 0.5}})
+
+
+def test_the_objective_drops_for_wrong_pitch_wrong_words_and_shifted_time():
+    import pandas as pd
+    p = plan_mod.load()
+
+    def obj(edit):
+        pred = edit(copy.deepcopy(GT))
+        m = chart_metrics(GT, CHART, lambda s: s.notes.__setitem__(slice(None), pred.notes), params=p["metrics"])
+        return float(report.objective(pd.DataFrame([m]), p["objective"]).iloc[0])
+
+    def pitch(s):
+        for n in s.notes[::2]:
+            n.pitch += 3
+        return s
+
+    def words(s):
+        for n in s.notes[::3]:
+            n.text = "xyz" + n.text
+        return s
+
+    def late(s):
+        for n in s.notes:
+            n.start, n.end = n.start + 0.3, n.end + 0.3
+        return s
+    assert obj(lambda s: s) == pytest.approx(1.0)
+    assert all(obj(f) < 0.99 for f in (pitch, words, late))

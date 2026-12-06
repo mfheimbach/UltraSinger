@@ -14,6 +14,7 @@ recomputed from the stored charts, never from a pipeline run.
   time_pitch_iou  time both sing the same pitch class over time either sings            frames.py
   style           octave agreement, words under the right notes, repeated lines, notes per word, line
                   lengths and starts (adapted from MrDix's chart benchmark)                style.py
+  text            metrics/text (your workspace) on the whole chart: words_sound, ...  evaluation/textmetrics.py
 """
 
 from __future__ import annotations
@@ -37,6 +38,9 @@ def evaluate(gt: Song, pred: Song, params: dict | None = None) -> dict:
     out: dict = {}
     for fam in sorted(FAMILIES.values(), key=lambda f: f.order):
         out.update(fam.fn(gt, pred, **p[fam.name]))
+    if p.get("text"):                                 # metrics/text on the whole chart (words_sound, ...)
+        from evaluation import textmetrics
+        out.update(textmetrics.chart_values(p["text"], gt, pred))
     return out
 
 

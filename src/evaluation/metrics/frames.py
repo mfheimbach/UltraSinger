@@ -13,7 +13,7 @@ from evaluation.usdx import Song
 def frame_metrics(gt: Song, pred: Song) -> dict:
     t = _grid([gt, pred])
     gv, gp, gg, gpitch = _rasterize(gt, t)
-    pv, _pp, _pg, ppitch = _rasterize(pred, t)
+    pv, _pp, pg, ppitch = _rasterize(pred, t)
 
     both = gv & pv
     rec = _safe(both.sum(), gv.sum())
@@ -35,6 +35,8 @@ def frame_metrics(gt: Song, pred: Song) -> dict:
     on = ~np.isnan(ppitch) & ~np.isnan(gpitch)
     pdist[on] = _chroma_dist(gpitch[on], ppitch[on])
     pred_pitched = ~np.isnan(ppitch)
+    pweight = np.where(pg, 2.0, 1.0)                 # mirrored: our golden notes count double, as the chart's do
+    usdx_prec = _safe(((pred_pitched & (pdist <= 1)) * pweight).sum(), (pred_pitched * pweight).sum())
 
     return {
         # informational only: in full mode a shift can come from UltraSinger itself
@@ -50,10 +52,10 @@ def frame_metrics(gt: Song, pred: Song) -> dict:
         # same, but only where something was predicted: isolates pitch from voicing errors
         "chroma_acc_cond": _safe((have & (dist == 0)).sum(), have.sum()),
         "usdx_medium": _safe(usdx_hits.sum(), usdx_total.sum()),
-        "usdx_medium_precision": _safe((pred_pitched & (pdist <= 1)).sum(), pred_pitched.sum()),
+        # mirrored: our chart as the song, the chart as the singer (golden notes x2 on our side)
+        "usdx_medium_precision": usdx_prec,
         # symmetric: chart time hit and our time on the right pitch (harmonic mean)
-        "usdx_medium_f1": _f1(_safe(usdx_hits.sum(), usdx_total.sum()),
-                              _safe((pred_pitched & (pdist <= 1)).sum(), pred_pitched.sum())),
+        "usdx_medium_f1": _f1(_safe(usdx_hits.sum(), usdx_total.sum()), usdx_prec),
         # continuous: mean octave-folded distance in semitones (0..6) where both have a note
         "pitch_mae": float(dist[have].mean()) if have.any() else float("nan"),
         # USDX hard: exact pitch class required

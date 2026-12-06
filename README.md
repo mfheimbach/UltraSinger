@@ -57,7 +57,10 @@ the code version that made it) and `run_log.jsonl`.
 - `docs/modules/<stage>.md`: what we learned about each module (edited in the workbench, a step's Notes).
 - `experiments.yaml`: how we measure. Songs are chosen automatically (seeded split by artist group,
   stratified by edition; songs tuned on before never go to test; the test split is protected), the
-  objective (note score: notes paired one-to-one, start/end/pitch/syllable costs linear up to a cap; tests prove it cannot be gamed), declared experiments and tuning groups.
+  objective (a third each: the game's Medium score both ways, our chart sung by the reference and the
+  reference sung by ours, golden notes x2; and `words_sound` from metrics/text on the final chart), the
+  guard (`note_score`: notes paired one-to-one, start/end/pitch/syllable costs linear up to a cap; tuning
+  adopts nothing that makes it significantly worse), declared experiments and tuning groups.
 - `data/catalog.yaml`: your song catalog (pool, exclusions, hard and burned songs). Local and
   git-ignored: the repository ships no song data (template: `data/catalog.example.yaml`). Charts that
   can't be references are excluded on their own (`us songs` lists them): made by UltraSinger, or notes

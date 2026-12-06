@@ -161,3 +161,20 @@ def test_a_groups_job_estimate_counts_probe_noise_base_and_candidates():
     probe = (3 + 2) * min(int(PLAN["tuning"]["probe_songs"]), 10)
     assert t.group_jobs(g) == probe + 10 + 6 * 10                # deterministic downstream: no noise replicates
     assert t.group_jobs(g, probed=True) == 10 + 6 * 10
+
+
+def test_the_guard_blocks_a_pick_that_makes_note_score_significantly_worse():
+    import numpy as np
+    t = tuning.Tuner.__new__(tuning.Tuner)
+    t.plan, t.lines = {**PLAN, "guard": ["note_score"]}, []
+    t.obj = PLAN["objective"]
+    vals = {"base": np.array([0.60, 0.62, 0.58, 0.61]), "worse": np.array([0.55, 0.57, 0.54, 0.56]),
+            "same": np.array([0.61, 0.61, 0.59, 0.60])}
+
+    def score(ov, label="trial", songs=None):
+        assert t.obj == {"sum": {"note_score": 1.0}}
+        y = vals["base"] if label == "base" else vals[ov[0]]
+        return float(y.mean()), y, []
+    t.score = score
+    assert t._guarded(["worse"]) == [] and "significantly worse" in t.lines[-1]
+    assert t._guarded(["same"]) == ["same"] and t.obj == PLAN["objective"]

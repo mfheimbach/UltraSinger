@@ -1,4 +1,4 @@
-"""The objective: `note_score`, a soft note F1.
+"""note_score, a soft note F1: the guard of tuning (and the objective until 2026-12-06).
 
 Notes are paired one-to-one (starts within pair_window, the pairing maximises total similarity); a pair's
 similarity is 1 - weighted mean of its aspect costs: start and end errors linear up to their caps,

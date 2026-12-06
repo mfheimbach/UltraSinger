@@ -246,6 +246,25 @@ class Tuner:
         finally:
             self.obj = self.plan["objective"]
 
+    def _guarded(self, adopted: list[str]) -> list[str]:
+        """The plan's guard metrics (e.g. note_score) must not get significantly worse: paired over the songs,
+        the 95% interval of pick - base below 0 -> not adopted."""
+        from evaluation.steps_report import half
+        own = self.obj
+        try:
+            for m in self.plan.get("guard") or []:
+                self.obj = {"sum": {m: 1.0}}
+                b, p = self.score([], label="base")[1], self.score(adopted)[1]
+                d = p - b
+                h = half(list(d)) or 0.0
+                self.lines.append(f"guard {m}: {float(d.mean()):+.4f} ±{h:.4f}")
+                if d.mean() + h < 0:
+                    self.lines.append(f"guard {m} significantly worse: not adopted")
+                    return []
+        finally:
+            self.obj = own
+        return adopted
+
     def _group(self, g: dict) -> dict:
         dims = dims_of(self.cfg, g["params"], g.get("spaces"))
         self.progress(f"\n=== {g['name']}: {[d.key for d in dims]}")
@@ -276,6 +295,8 @@ class Tuner:
         pick = max(near, key=lambda c: (sum(1 for d in dims if d.prefer is not None and c[0].get(d.key) == d.prefer), c[1]))
         gain = pick[1] - base_mean
         adopted = overrides(pick[0], dims) if gain > thr else []
+        if adopted:
+            adopted = self._guarded(adopted)
         if g.get("objective"):
             self.lines.append(f"objective of this group: {g['objective']}")
             if adopted:                               # its own metric up, the plan's objective must hold
