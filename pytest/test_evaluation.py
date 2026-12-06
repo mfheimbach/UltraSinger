@@ -358,3 +358,40 @@ def test_skip_leaves_out_the_songs_a_smaller_run_used():
     assert len(rest) == 15 and not first & rest
     with pytest.raises(ValueError):
         subset(pool, 30, 0, skip=15)
+
+
+def test_an_experiment_fails_when_nothing_can_be_compared(tmp_path, monkeypatch):
+    """A configuration failing on every song is reported (an extra not installed); the reference failing
+    everywhere, or every job failing, is an error (the queue must not count it as done)."""
+    from types import SimpleNamespace as NS
+
+    from evaluation import experiments as ex
+    from evaluation import plan as plan_mod
+    plan = plan_mod.load()
+    plan["evaluation"] = {**plan["evaluation"], "results": str(tmp_path)}
+    songs = [NS(name="a", edition="x"), NS(name="b", edition="x")]
+    monkeypatch.setattr(ex, "select", lambda *a, **k: songs)
+    dead = set()
+
+    class Eng:
+        def __init__(self, *a, **k):
+            pass
+
+        def evaluate(self, jobs):
+            return [NS(job=j, key="k", seconds=1.0, status="failed" if j.label in dead else "computed",
+                       error="ImportError: backend espeak" if j.label in dead else None,
+                       values=None if j.label in dead else {"note_score": 0.5, "usdx_medium": 0.5,
+                                                            "usdx_medium_precision": 0.5, "words_sound": 0.5})
+                    for j in jobs]
+
+        def gt(self, s):
+            return NS(language="en")
+    monkeypatch.setattr(ex, "Engine", Eng)
+    dead.add("rosvot")
+    ex.run(plan, "engines", "cpu", only=["rosvot"])                         # reported, no error
+    dead.add("current")
+    with pytest.raises(RuntimeError, match="every job failed"):
+        ex.run(plan, "engines", "cpu", only=["rosvot"])
+    dead.discard("rosvot")
+    with pytest.raises(RuntimeError, match="reference 'current' failed on every song"):
+        ex.run(plan, "engines", "cpu", only=["rosvot"])

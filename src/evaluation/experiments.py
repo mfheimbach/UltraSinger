@@ -13,6 +13,7 @@ from __future__ import annotations
 import csv
 import datetime
 import os
+import logging
 import time
 
 import pandas as pd
@@ -20,6 +21,8 @@ import pandas as pd
 from evaluation import report
 from evaluation.engine import Engine, Job, error_summary
 from evaluation.songs import songs as select
+
+log = logging.getLogger("ultrasinger.experiments")
 
 
 def configs(plan: dict, spec: dict, resolve: bool = True) -> dict[str, list[str]]:
@@ -128,4 +131,12 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
     with open(os.path.join(out, "summary.md"), "w", encoding="utf-8") as f:
         f.write(text + "\n")
     progress("\n" + text + f"\nwritten: {out}/summary.md, jobs.csv; store: {plan['evaluation']['results']}/")
+    # a configuration failing everywhere is a finding (an extra not installed); nothing to compare is an error
+    dead = sorted({r.job.label for r in results} - {r.job.label for r in results if r.status != "failed"})
+    ref = spec.get("reference")
+    if results and (len(failed) == len(results) or ref in dead):
+        raise RuntimeError(f"experiment {name}: " + ("every job failed" if len(failed) == len(results) else
+                           f"the reference {ref!r} failed on every song") + f" (e.g. {error_summary(failed[0].error)})")
+    if dead:
+        log.warning(f"experiment {name}: failed on every song: {', '.join(dead)}")
     return out
