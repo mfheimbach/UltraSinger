@@ -127,6 +127,7 @@ def parser() -> argparse.ArgumentParser:
     rs = sub.add_parser("rescore", help="an experiment's stored charts under other metric parameters")
     rs.add_argument("name")
     rs.add_argument("--variants", default="", help="comma-separated metric_variants (default: all)")
+    rs.add_argument("--songs", type=int, default=0, metavar="N", help="the experiment's run on N songs (as us exp --songs N)")
     rs.add_argument("--plan", default=PLAN)
     rs.add_argument("--config", help="another configuration than the plan's (e.g. a candidate)")
     rs.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"],
@@ -265,7 +266,7 @@ def main(argv=None) -> int:
 
     from evaluation import jobs, plan as plan_mod
     plan = plan_mod.load(a.plan, getattr(a, "config", None))
-    if getattr(a, "songs", 0) and a.cmd in ("exp", "tune"):
+    if getattr(a, "songs", 0) and a.cmd in ("exp", "tune", "rescore"):
         plan_mod.fewer_songs(plan, a.songs, getattr(a, "name", None))
     if getattr(a, "pick", None) and a.cmd == "exp":
         plan_mod.pick_songs(plan, a.pick, a.name)
