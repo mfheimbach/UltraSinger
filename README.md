@@ -15,6 +15,7 @@ defaults change as results come in. Expect rough edges outside the bench.
 
 ```bash
 uv sync                      # Python 3.12/3.13; installs the `us` command into .venv
+source .venv/bin/activate    # then `us ...` works in this shell (or prefix every call: `uv run us ...`)
 ```
 
 FFmpeg must be on the PATH. On Linux/Windows the GPU path uses PyTorch's CUDA 12 wheels and
