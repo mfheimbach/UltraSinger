@@ -187,6 +187,10 @@ stages:
       max_candidates:
         value: 3
         doc: lyrics versions kept for the correction step
+      beyond_duration:
+        value: plain
+        doc: 'no entry within max_duration_diff (another cut, e.g. a video with an intro): plain (closest entries, plain lyrics only; min_match decides) | skip'
+        space: [plain, skip]
   words.correct_lyrics:
     cache: true
     resources: {device: cpu}

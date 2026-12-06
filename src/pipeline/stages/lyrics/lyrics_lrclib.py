@@ -19,10 +19,12 @@ class LyricsLookupLRCLIB(Stage):
     class Params:
         max_duration_diff: float
         max_candidates: int
+        beyond_duration: str
 
     def run(self, ctx, media, audio):
         import librosa
         from modules.Speech_Recognition import lyrics_lookup as ll
         p = self.params
         return {"lyrics": ll.fetch_lyrics(media.artist or "", media.title or "", librosa.get_duration(path=audio),
-                                          p.max_duration_diff, p.max_candidates, on_error="raise")}
+                                          p.max_duration_diff, p.max_candidates, on_error="raise",
+                                          beyond_duration=p.beyond_duration)}

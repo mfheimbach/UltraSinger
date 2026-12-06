@@ -38,13 +38,17 @@ def _clean(text: str) -> str:
 
 
 def fetch_lyrics(artist: str, title: str, duration: float, max_duration_diff: float,
-                 max_candidates: int, on_error: str = "empty") -> list[dict]:
+                 max_candidates: int, on_error: str = "empty", beyond_duration: str = "skip") -> list[dict]:
     """Candidate lyrics (closest duration first) as {"plain": text, "synced": LRC text or None}.
     on_error: network problems behave like "not found" (empty) or raise (raise: a failed lookup must not be
-    cached as "no lyrics")."""
+    cached as "no lyrics"). beyond_duration: when no entry is within max_duration_diff (the audio is another
+    cut, e.g. a video with an intro): skip, or plain (the closest entries, plain lyrics only: their
+    timestamps belong to another cut; whether the words fit is left to the steps' min_match)."""
+    seen, asked = [], set()
     for a, t in ((artist, title), (_clean(artist), _clean(title))):
-        if not t:
+        if not t or (a, t) in asked:
             continue
+        asked.add((a, t))
         try:
             results = _query({"track_name": t, "artist_name": a})
         except Exception as e:
@@ -52,13 +56,22 @@ def fetch_lyrics(artist: str, title: str, duration: float, max_duration_diff: fl
                 raise RuntimeError(f"LRCLIB lookup failed ({e}): run once online, or turn lyrics.lrclib off") from e
             log.warning(f"{red_highlighted('LRCLIB lookup failed')}: {e}")
             return []
-        results = [r for r in results if (r.get("plainLyrics") or r.get("syncedLyrics"))
-                   and abs((r.get("duration") or 0) - duration) <= max_duration_diff]
-        if results:
-            results.sort(key=lambda r: abs((r.get("duration") or 0) - duration))
-            return [{"plain": r.get("plainLyrics") or TIMESTAMP_RE.sub("", r.get("syncedLyrics") or ""),
-                     "synced": r.get("syncedLyrics")} for r in results[:max_candidates]]
+        results = [r for r in results if r.get("plainLyrics") or r.get("syncedLyrics")]
+        results.sort(key=lambda r: abs((r.get("duration") or 0) - duration))
+        seen += [r for r in results if (r.get("id"), _plain(r)) not in {(x.get("id"), _plain(x)) for x in seen}]
+        near = [r for r in results if abs((r.get("duration") or 0) - duration) <= max_duration_diff]
+        if near:
+            return [{"plain": _plain(r), "synced": r.get("syncedLyrics")} for r in near[:max_candidates]]
+    if beyond_duration == "plain" and seen:
+        seen.sort(key=lambda r: abs((r.get("duration") or 0) - duration))
+        log.warning(f"FALLBACK LRCLIB: no entry within {max_duration_diff:g} s of the audio ({duration:.0f} s; "
+                    f"closest {seen[0].get('duration')} s): plain lyrics only")
+        return [{"plain": _plain(r), "synced": None} for r in seen[:max_candidates]]
     return []
+
+
+def _plain(r: dict) -> str:
+    return r.get("plainLyrics") or TIMESTAMP_RE.sub("", r.get("syncedLyrics") or "")
 
 
 def _norm(word: str) -> str:

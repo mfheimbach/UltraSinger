@@ -91,3 +91,15 @@ def test_synced_first_then_plain_then_the_transcription(stage):
     assert [w.word for w in out][12] == "again " and out[12].start == heard[12].start
     assert make()([other], heard) is heard                                      # nothing fits: the transcription
     assert make(plain="keep")([{"plain": plain, "synced": None}], heard) is heard
+
+
+def test_lrclib_beyond_the_duration_tolerance_gives_plain_lyrics_only(monkeypatch):
+    """Audio of another cut (a video with a long intro): the closest entries, without their timestamps."""
+    entries = [{"id": 1, "duration": 269.0, "plainLyrics": "move yourself", "syncedLyrics": "[00:01.00] move yourself"},
+               {"id": 2, "duration": 266.0, "plainLyrics": None, "syncedLyrics": "[00:02.00]move yourself now"}]
+    monkeypatch.setattr(ll, "_query", lambda q: list(entries))
+    assert ll.fetch_lyrics("Yes", "Owner", 401.0, 15.0, 3) == []                      # skip (the default)
+    got = ll.fetch_lyrics("Yes", "Owner", 401.0, 15.0, 3, beyond_duration="plain")
+    assert got == [{"plain": "move yourself", "synced": None}, {"plain": "move yourself now", "synced": None}]
+    near = ll.fetch_lyrics("Yes", "Owner", 270.0, 15.0, 3, beyond_duration="plain")   # within: synced kept
+    assert near[0]["synced"] == "[00:01.00] move yourself"
