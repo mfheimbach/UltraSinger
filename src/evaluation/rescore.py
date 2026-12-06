@@ -3,6 +3,8 @@
     us rescore engines                       every variant of experiments.yaml (metric_variants)
     us rescore engines --variants a,b        some of them
 
+A variant changes metric parameters (`metrics:`), the objective (`objective:`), or both.
+
 Reads only stored charts (nothing is computed by the pipeline; charts that were never made are listed)
 and adds the metric values of each variant to the results store (keyed by the metric version, so a
 second rescore is a lookup). Runs alongside a tuning run: it needs no GPU and takes no run lock.
@@ -49,8 +51,14 @@ def variants(plan: dict, names: list[str] | None = None) -> dict[str, dict]:
     out = {PLAN_VARIANT: plan["metrics"]}
     for n, over in declared.items():
         if names is None or n in names:
-            out[n] = metrics.resolve(merge(plan["metrics"], over))
+            out[n] = metrics.resolve(merge(plan["metrics"], {k: v for k, v in (over or {}).items() if k != "objective"}))
     return out
+
+
+def objectives(plan: dict) -> dict[str, dict]:
+    """{variant: objective}: a variant may carry its own `objective:` (e.g. the previous one); else the plan's."""
+    declared = plan.get("metric_variants") or {}
+    return {n: (over or {}).get("objective") or plan["objective"] for n, over in declared.items()}
 
 
 def _score(gt_txt: str, chart: str, params: dict) -> dict:
@@ -60,9 +68,13 @@ def _score(gt_txt: str, chart: str, params: dict) -> dict:
     return chart_metrics(read(gt_txt), chart, params=params)
 
 
-def compare(long: pd.DataFrame, objective: dict, reference: str | None, boot: int, seed: int) -> str:
-    """long: variant, song, label, metric, value -> the report's tables (markdown)."""
-    tabs = {v: report.with_objective(d.drop(columns="variant"), objective) for v, d in long.groupby("variant", sort=False)}
+def compare(long: pd.DataFrame, objective: dict, reference: str | None, boot: int, seed: int,
+            per_variant: dict | None = None) -> str:
+    """long: variant, song, label, metric, value -> the report's tables (markdown). per_variant: a variant's
+    own objective (else `objective`)."""
+    per_variant = per_variant or {}
+    tabs = {v: report.with_objective(d.drop(columns="variant"), per_variant.get(v, objective))
+            for v, d in long.groupby("variant", sort=False)}
     names = list(tabs)
     labels = list(tabs[names[0]]["label"].unique())
     means = pd.DataFrame({v: t.groupby("label")["objective"].mean() for v, t in tabs.items()}).reindex(labels)
@@ -134,6 +146,8 @@ def run(plan: dict, name: str, device: str, names: list[str] | None = None, work
             key = eng.key(eng.pipeline(s, ov))
             chart = eng.store.chart(s.name, sha, key)
             (found if chart else missing).append((s, sha, lb, ov, key, chart))
+    made = {f[2] for f in found}
+    labels = {lb: ov for lb, ov in labels.items() if lb in made} or labels    # configurations never run: left out
     console(f"rescore {name}: {len(found)} stored charts ({len(missing)} never made) x "
             f"{len(variants(plan, names))} metric variants")
     rows = []
@@ -157,10 +171,11 @@ def run(plan: dict, name: str, device: str, names: list[str] | None = None, work
     declared = {k: v for k, v in (plan.get("metric_variants") or {}).items() if names is None or k in names}
     text = "\n".join([f"# Rescore {name}", "", f"{len({f[0].name for f in found})} songs, {len(labels)} configurations, "
                       f"{len(found)} stored charts ({len(missing)} never made: run `us exp {name}`).",
-                      f"objective: {plan['objective']}", "", "variants (over the plan's `metrics:`):", ""]
+                      f"objective: {plan['objective']}", "",
+                      "variants (over the plan's `metrics:`; `objective`: the variant's own objective):", ""]
                      + [f"- {k}: {json.dumps(v)}" for k, v in declared.items()] + [""]
                      + ([compare(long, plan["objective"], spec.get("reference"), int(ev["bootstrap"]),
-                                 int(ev["report_seed"]))] if not long.empty else ["no stored charts"]))
+                                 int(ev["report_seed"]), objectives(plan))] if not long.empty else ["no stored charts"]))
     out_dir = os.path.join(ev["results"], "rescore")
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{name}.md")

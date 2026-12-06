@@ -26,12 +26,12 @@ metrics:                  # parameters of the metric families (src/evaluation/me
   con: {onset_tol: 0.05, pitch_tol_cents: 50.0, offset_ratio: 0.2, offset_min: 0.05}   # COn/COnP/COnPOff
   timing: {tau: 0.1}      # s: start/end score, truncated quadratic
   lines: {tol: 0.5}       # s: line starts matched within
-metric_variants:          # us rescore <experiment>: the stored charts under other parameters (over `metrics:`)
-  no_text: {note_score: {weights: {text: 0.0}}}            # notes only: what text decides
-  by_duration: {note_score: {weighting: duration}}         # a note counts its length (closer to the game's per-beat score)
-  tight_timing: {note_score: {start_cap: 0.5, end_cap: 0.5}}   # timing fully lost at 0.5 s instead of 1 s
-  narrow_pairing: {note_score: {pair_window: 0.5}}         # notes pair only with starts within 0.5 s
-  pitch_heavy: {note_score: {weights: {pitch: 2.0}}}       # pitch counts as much as start and end together
+metric_variants:          # us rescore <experiment>: the stored charts under other parameters (over `metrics:`) or objectives
+  note_score: {objective: {sum: {note_score: 1.0}}}        # the guard; the objective until 2026-12-06
+  game_only: {objective: {sum: {usdx_medium: 0.5, usdx_medium_precision: 0.5}}}   # words left out
+  words_half: {objective: {sum: {usdx_medium: 0.25, usdx_medium_precision: 0.25, words_sound: 0.5}}}   # words weigh as both game directions
+  letters: {objective: {sum: {usdx_medium: 0.3333333333333333, usdx_medium_precision: 0.3333333333333333, words_text: 0.3333333333333333}}}   # spelling only, no sound-alikes
+  forward_only: {objective: {sum: {usdx_medium: 0.5, words_sound: 0.5}}}   # without the mirrored direction
 objective:                # per song: weighted sum (x floor + (1 - floor) x each `multiply` metric)
   sum:                    # (2026-12-06, Mo) mirrored game score and words, a third each
     usdx_medium: 0.3333333333333333             # the chart sung by ours: chart note time hit within 1 semitone (golden x2)

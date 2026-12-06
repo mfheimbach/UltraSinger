@@ -84,11 +84,11 @@ def test_runs_are_started_only_as_validated_commands(ui, monkeypatch):
     assert _post(base + "/api/start", {"cmd": "review", "review_songs": ["Not - Train"]})[0] == 400
     assert _post(base + "/api/start", {"cmd": "exp", "name": "engines", "songs": 3})[0] == 200
     assert _post(base + "/api/start", {"cmd": "tune", "groups": ["ROSVOT settings", "note merging"], "songs": "15"})[0] == 200
-    assert _post(base + "/api/start", {"cmd": "rescore", "name": "engines", "variants": ["no_text"]})[0] == 200
+    assert _post(base + "/api/start", {"cmd": "rescore", "name": "engines", "variants": ["note_score"]})[0] == 200
     assert started[0] == (["exp", "engines", "--songs", "3"], True)
     assert started[1] == (["tune", "--groups", "ROSVOT settings,note merging", "--with", "segment.game.use=segment.rosvot",
                            "--songs", "15"], True)
-    assert started[2] == (["rescore", "engines", "--variants", "no_text"], False)
+    assert started[2] == (["rescore", "engines", "--variants", "note_score"], False)
     assert _post(base + "/api/stop", {})[0] == 400                        # nothing active
 
 

@@ -284,7 +284,8 @@ def test_rescore_reads_stored_charts_under_each_metric_variant(tmp_path, monkeyp
     plan["evaluation"] = {**plan["evaluation"], "results": str(tmp_path)}
     plan["experiments"] = {"t": {"songs": {"split": "train", "n": 1}, "configs": {"a": [], "b": ["notes.merge.slides=true"]},
                                  "reference": "a", "report": ["paired"]}}
-    plan["metric_variants"] = {"no_text": {"note_score": {"weights": {"text": 0.0}}}}
+    plan["metric_variants"] = {"no_text": {"note_score": {"weights": {"text": 0.0}}},
+                               "old": {"objective": {"sum": {"note_score": 1.0}}}}         # a variant's own objective
     song = Song("Test - Song", chart)
     monkeypatch.setattr("evaluation.songs.songs", lambda *a, **k: [song])
     e = eng_mod.Engine(plan, "cpu")
@@ -295,7 +296,9 @@ def test_rescore_reads_stored_charts_under_each_metric_variant(tmp_path, monkeyp
     e.store.flush()
     path = rescore.run(plan, "t", "cpu", workers=1)
     out = open(path, encoding="utf-8").read()
-    assert "| a | 1.0000 (1) | 1.0000 (1) |" in out and "no_text" in out and "never made" in out
+    assert "| a | 1.0000 (1) | 1.0000 (1) | 1.0000 (1) |" in out and "no_text" in out and "never made" in out
+    assert rescore.objectives(plan)["old"] == {"sum": {"note_score": 1.0}}
+    assert metrics.version(rescore.variants(plan)["old"]) == metrics.version(plan["metrics"])   # same values, read once
     again = rescore.run(plan, "t", "cpu", workers=1)           # second time: from the store
     assert os.path.exists(again)
     assert metrics.version(plan["metrics"]) != metrics.version(rescore.variants(plan)["no_text"])
