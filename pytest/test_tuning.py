@@ -207,3 +207,20 @@ def test_every_group_finds_its_steps_also_when_they_are_off_by_default():
         t.with_ = list(g.get("with") or [])
         t.cfg, t.base, t.songs, t.eng, t.t, t.plan = config.with_steps(CFG, t.with_), list(t.with_), [None] * 2, Eng(), PLAN["tuning"], PLAN
         assert t.group_jobs(g) > 0, g["name"]
+
+
+def test_the_effect_probe_stops_on_failed_jobs():
+    """Failed jobs have no chart: the probe must not read them as 'no effect' and finish quietly."""
+    from types import SimpleNamespace as NS
+
+    class Eng:
+        def evaluate(self, jobs):
+            return [NS(status="failed", job=j, error="AttributeError: module 'onnx' has no attribute 'load'", key=None)
+                    for j in jobs]
+
+    t = tuning.Tuner.__new__(tuning.Tuner)
+    t.with_, t.base, t.eng, t.t, t.lines, t.jobs_done = [], [], Eng(), PLAN["tuning"], [], 0
+    t.songs = [NS(name="a"), NS(name="b")]
+    dims = tuning.dims_of(CFG, ["notes.merge.slides"], None)
+    with pytest.raises(RuntimeError, match="(?s)effect probe: 2 jobs failed.*onnx"):
+        t.probe(dims)

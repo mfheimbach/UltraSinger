@@ -240,6 +240,10 @@ class Tuner:
                 bars.run(detail=f"effect probe: {d.key}={config._fmt(v)}")
                 res = self.eng.evaluate([Job(s, "probe", self.base + pre + [f"{d.key}={config._fmt(v)}"]) for s in songs])
                 self.jobs_done += len(res)
+                failed = [r for r in res if r.status == "failed"]
+                if failed:   # failed jobs have no chart: they would all look alike ("no effect")
+                    raise RuntimeError(f"effect probe: {len(failed)} jobs failed, e.g. {failed[0].job.song.name}:\n"
+                                       f"{failed[0].error}")
                 keys.add(tuple(self.eng.store.chart(r.job.song.name, r.job.song.gt_sha(), r.key) for r in res))
             if len(keys) > 1:
                 keep.append(d)
