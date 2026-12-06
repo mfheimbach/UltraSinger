@@ -95,6 +95,6 @@ def test_every_experiment_configuration_builds_a_valid_pipeline():
     from evaluation.experiments import configs
     plan = plan_mod.load()
     for name, spec in plan["experiments"].items():
-        for label, ov in configs(plan, spec).items():
+        for label, ov in configs(plan, spec, resolve=False).items():      # candidates: checked by name
             problems = load_preset(plan["config"], list(plan["evaluation"]["overrides"]) + ov).validate(INITIAL)
             assert not problems, (name, label, problems)

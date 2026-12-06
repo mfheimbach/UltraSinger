@@ -120,10 +120,10 @@ def test_protected_split_needs_explicit_permission():
 def test_every_experiment_is_well_formed():
     for name, spec in PLAN["experiments"].items():
         assert spec["songs"]["split"] in list(PLAN["songs"]["split"]) + ["hard"], name
-        assert configs(PLAN, spec), name
+        assert configs(PLAN, spec, resolve=False), name
         assert set(spec["report"]) <= {"summary", "paired", "noise"}, name
         if "paired" in spec["report"]:
-            assert spec["reference"] in configs(PLAN, spec), name
+            assert spec["reference"] in configs(PLAN, spec, resolve=False), name
 
 
 def test_small_editions_still_fill_every_split():
