@@ -4,7 +4,7 @@
 
 Reads results/charts (which key a configuration produced per song) and results/steps (the values), for
 the plan's current metric version. A step's effect is its headline value minus the previous step's that
-wrote the same artifact (the workbench shows both).
+wrote the same artifact, over the same songs, with the half-width of its 95% interval (the workbench shows both).
 """
 from __future__ import annotations
 
@@ -54,6 +54,15 @@ def latest_runs(plan: dict, overrides: list[str]) -> list[tuple[str, str, str]]:
     return sorted(zip(latest.song, latest.gt_sha, latest.key))
 
 
+def half(d: list[float]) -> float | None:
+    """Half-width of the 95% t interval of the mean of paired differences (None below 2 songs): a change
+    smaller than this is within the songs' noise."""
+    if len(d) < 2:
+        return None
+    from scipy import stats
+    return float(stats.t.ppf(0.975, len(d) - 1) * np.std(d, ddof=1) / np.sqrt(len(d)))
+
+
 def summary(plan: dict, overrides: list[str]) -> dict:
     root = plan["evaluation"]["results"]
     version = metrics.version(plan.get("metrics"))
@@ -84,7 +93,7 @@ def summary(plan: dict, overrides: list[str]) -> dict:
         if h and before and head in before["metrics"]:
             b = before["metrics"][head]["songs"]
             d = [h["songs"][s] - b[s] for s in h["songs"] if s in b and np.isfinite(h["songs"][s]) and np.isfinite(b[s])]
-            row["effect"] = {"metric": head, "mean": float(np.mean(d)) if d else None, "songs": len(d),
+            row["effect"] = {"metric": head, "mean": float(np.mean(d)) if d else None, "songs": len(d), "half": half(d),
                              "better": sum(x > 1e-9 for x in d), "worse": sum(x < -1e-9 for x in d),
                              "before_step": before["step"]}
         prev[row["artifact"]] = row

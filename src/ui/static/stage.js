@@ -1,7 +1,7 @@
 // A step or a group. A step's tabs: Measured (its checkpoint against the chart, evaluation/steps_report.py), Settings
 // (config.yaml's stage table: engine, values, place), Tune (its tuning groups: ranges, stops; evaluation/tuning.py) and
 // Notes (what we learned about the module: docs/modules/<stage>.md).
-import {$, $$, SHARE, better, esc, fmtd, fmtv, post, toast, when} from "./api.js";
+import {$, $$, SHARE, better, esc, fmtci, fmtd, fmtv, noiseNote, post, toast, tone, when} from "./api.js";
 import {bindResults, bindSeg, renderInspector, resultRows, running, seg, sizes, start} from "./configuration.js";
 import {reloadPlan} from "./main.js";
 import {overrideFor, setOverride, setOverrides, slotOf} from "./overrides.js";
@@ -63,7 +63,7 @@ function measuredHere(s, c) {                       // the step's checkpoint: be
         <span class="hint">line by line against the chart</span></div>
       <div class="mhead"><b>${esc(r.artifact)}</b> vs the chart, ${st.songs.length} song${st.songs.length > 1 ? "s" : ""}:
         ${mb ? `${fmtv(main, mb.mean)} after ${esc(r.effect.before_step)} → ` : ""}<b>${fmtv(main, mh && mh.mean)}</b> ${esc(main)}
-        ${r.effect ? `<span class="delta ${r.effect.mean > 5e-4 ? "up" : r.effect.mean < -5e-4 ? "down" : ""}">${fmtd(main, r.effect.mean)}</span>
+        ${r.effect ? `<span class="delta ${tone(r.effect)}" title="${esc(noiseNote(r.effect).trim())}">${fmtci(main, r.effect)}</span>
           <span class="muted">(${r.effect.better} better, ${r.effect.worse} worse)</span>` : `<span class="muted">(the first ${esc(r.artifact)})</span>`}</div>
       <p class="hint mt">Per song: ${b ? "after the step before (ring) → after this one (dot)" : "after this step"}, <b>${esc(head)}</b>. Click a metric below to plot it.</p>
       ${dots}

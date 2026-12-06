@@ -508,3 +508,5 @@ body.split:not([data-place="bench"]) .chain-wrap { --rail-x: 13px; }
 .lab-songs td:first-child { min-width: 150px; }
 .switches { display: inline-flex; gap: 10px; flex-wrap: wrap; }
 .lab-songs tr.waiting td { color: var(--muted); }
+/* a change inside the songs' noise (its 95% interval includes 0): no colour */
+.delta.noise, td.noise, .tile .vs.noise, .ckpill.noise .d { color: var(--muted); }

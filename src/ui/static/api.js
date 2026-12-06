@@ -23,6 +23,30 @@ export function fmtd(metric, d) {
   const x = SHARE.test(metric) ? d * 100 : d;
   return (x > 0 ? "+" : x < 0 ? "−" : "±") + Math.abs(x).toFixed(SHARE.test(metric) ? 1 : 2);
 }
+// a paired change over the songs both sides have: mean, half-width of the 95% t interval, songs
+const T975 = [NaN, 12.71, 4.30, 3.18, 2.78, 2.57, 2.45, 2.36, 2.31, 2.26, 2.23, 2.20, 2.18, 2.16, 2.14, 2.13, 2.12, 2.11, 2.10, 2.09, 2.09,
+  2.08, 2.07, 2.07, 2.06, 2.06, 2.06, 2.05, 2.05, 2.05, 2.04];
+const tq = df => df < T975.length ? T975[df] : df < 60 ? 2.01 : df < 120 ? 1.99 : 1.96;
+export function pairedDiff(after, before) {
+  const d = Object.keys(after || {}).filter(s => before && s in before && isFinite(after[s]) && isFinite(before[s])).map(s => after[s] - before[s]);
+  if (!d.length) return null;
+  const mean = d.reduce((a, b) => a + b, 0) / d.length;
+  const sd = d.length > 1 ? Math.sqrt(d.reduce((a, b) => a + (b - mean) ** 2, 0) / (d.length - 1)) : NaN;
+  return {mean, half: d.length > 1 ? tq(d.length - 1) * sd / Math.sqrt(d.length) : null, n: d.length};
+}
+// "up"/"down" only when the change is larger than its noise (the interval leaves 0 out); "" inside the noise
+export const tone = (e, lowerBetter = false) => {
+  if (!e || e.mean === null || e.mean === undefined || Math.abs(e.mean) < 5e-4) return "";
+  if (e.half !== null && e.half !== undefined && Math.abs(e.mean) <= e.half) return "noise";
+  return (e.mean > 0) !== lowerBetter ? "up" : "down";
+};
+export function fmtci(metric, e) {
+  if (!e || e.mean === null || e.mean === undefined) return "";
+  const h = e.half === null || e.half === undefined ? "" : ` ±${(SHARE.test(metric) ? e.half * 100 : e.half).toFixed(SHARE.test(metric) ? 1 : 2)}`;
+  return fmtd(metric, e.mean) + h;
+}
+export const noiseNote = e => !e ? "" : e.half === null || e.half === undefined ? " (one song: no noise estimate)"
+  : Math.abs(e.mean) <= e.half ? ` (within the songs' noise: the 95% interval includes 0)` : ` (beyond the songs' noise, 95% interval)`;
 export const LOWER_BETTER = /^(wer|cer|syllable_wer|note_missing|note_extra|voicing_false_alarm|pitch_err_semitones)$/;
 // a bias is better closer to 0: its change judged on the size
 export const better = (metric, before, after) => {

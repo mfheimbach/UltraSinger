@@ -102,3 +102,10 @@ def test_run_measures_what_each_step_wrote_and_survives_a_bad_artifact(tmp_path,
     assert [(v["step"], v["artifact"], v["data"]) for v in views] == [("transcribe.whisper", "words", [[0.0, 0.1, "x"]]),
                                                                       ("write.ultrastar", "file.txt", None)]
     assert any(m == "note_score" and abs(v - 1.0) < 1e-9 for _p, s, _a, m, v in rows if s == "write.ultrastar")
+
+
+def test_a_step_effect_carries_its_noise():
+    from evaluation.steps_report import half
+    assert half([0.1]) is None
+    h = half([0.10, 0.12, 0.08, 0.11])                       # t(0.975, 3) * sd / 2
+    assert abs(h - 3.182 * 0.017078 / 2) < 1e-3

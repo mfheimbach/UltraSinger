@@ -1,7 +1,7 @@
 // Measuring a configuration (us exp <experiment> --configs <name> --steps): the one main action of the bench.
 // The header carries it (the button, the size, what is measured already); the scoreboard above the pipeline
 // shows the target metrics of every checkpoint kind and opens the step-by-step report.
-import {$, $$, SHARE, esc, fmtd, fmtv, get, post, toast} from "./api.js";
+import {$, $$, SHARE, esc, fmtci, fmtd, fmtv, get, noiseNote, pairedDiff, post, toast, tone} from "./api.js";
 import {start} from "./configuration.js";
 import {reloadPlan} from "./main.js";
 import {baseOverrides, sameSet, savedAs} from "./overrides.js";
@@ -125,8 +125,9 @@ export function renderScoreboard() {
     const spark = series.length > 1 ? `<svg class="spark" width="${W}" height="${H}" aria-hidden="true"><polyline points="${series.map((x, i) =>
       `${(i / (series.length - 1) * (W - 4) + 2).toFixed(1)},${(H - 3 - (hi - lo > 1e-9 ? (x - lo) / (hi - lo) : 0.5) * (H - 6)).toFixed(1)}`).join(" ")}"/></svg>` : "";
     const rrow = ref ? [...ref.steps].reverse().find(r => r.artifact === art) : null;
-    const rv = rrow && rrow.metrics[head] ? rrow.metrics[head].mean : null;
-    const vs = rv !== null && v !== null ? `<span class="vs ${v - rv > 5e-4 ? "up" : v - rv < -5e-4 ? "down" : ""}">${fmtd(head, v - rv)} vs reference</span>` : "";
+    const pd = rrow && rrow.metrics[head] && last && last.metrics[head] ? pairedDiff(last.metrics[head].songs, rrow.metrics[head].songs) : null;
+    const vs = pd ? `<span class="vs ${tone(pd)}" title="Paired over the ${pd.n} songs both measured${esc(noiseNote(pd))}">${fmtci(head, pd)} vs reference (${pd.n})</span>`
+      : rrow && v !== null ? `<span class="vs" title="The reference was measured on other songs: measure both on the same songs to compare">no shared songs</span>` : "";
     return `<button class="tile" data-art="${esc(art)}" title="${esc(head)} after ${esc(last ? last.step : "")}; ${rows.length} step${rows.length > 1 ? "s" : ""} write ${esc(art)}. Click: its lines against the chart">
       <span class="k">${esc(KIND[art] || art)}</span><span class="v">${fmtv(head, v)}</span><span class="m">${esc(LABEL[head] || head)}</span>${spark}${vs}<span class="lk">See the lines</span></button>`;
   };

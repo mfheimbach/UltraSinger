@@ -1,6 +1,6 @@
 // The places other than the bench (nav.js): Results (graphs, lines, history, reports, logs) and the plan
 // editor (evaluation/plan.py); songs.js and lab.js draw Songs and Metrics into the same area.
-import {$, $$, LOWER_BETTER, SHARE, esc, fmtd, fmtv, get, post, toast} from "./api.js";
+import {$, $$, LOWER_BETTER, SHARE, esc, fmtci, fmtd, fmtv, get, post, toast, tone} from "./api.js";
 import {bindResults, resultRows, start} from "./configuration.js";
 import {reloadPlan} from "./main.js";
 import {render} from "./pipeline.js";
@@ -196,10 +196,10 @@ export function openStepReport() {
         <span class="muted">Lines of:</span>${rows.map(r => `<button class="quiet small" data-line="${st.steps.indexOf(r)}">${esc(r.step)}</button>`).join("")}</div>
       <div class="srplot">${svg}</div></section>`;
   };
-  const table = `<table class="srtab"><tr><th>step</th><th>checkpoint</th><th>value</th><th>effect</th><th>songs better / worse</th></tr>${st.steps.map((r, i) => {
+  const table = `<table class="srtab"><tr><th>step</th><th>checkpoint</th><th>value</th><th title="Against the previous step that wrote the same thing, same songs; ± the 95% interval (grey: within the songs' noise)">effect</th><th>songs better / worse</th></tr>${st.steps.map((r, i) => {
     const head = st.headline[r.artifact], m = r.metrics[head], e = r.effect;
     return `<tr class="pick" data-line="${i}" title="See its lines"><td>${esc(r.step)}</td><td>${esc(r.artifact)}</td><td class="num">${m ? fmtv(head, m.mean) : "–"} <span class="muted">${esc(head)}</span></td>
-      <td class="num ${e && e.mean > 5e-4 ? "up" : e && e.mean < -5e-4 ? "down" : ""}">${e ? fmtd(head, e.mean) : ""}</td><td class="num">${e ? `${e.better} / ${e.worse}` : ""}</td></tr>`; }).join("")}</table>`;
+      <td class="num ${tone(e)}">${e ? fmtci(head, e) : ""}</td><td class="num">${e ? `${e.better} / ${e.worse}` : ""}</td></tr>`; }).join("")}</table>`;
   openSheet(`Step by step: ${ui.base ? ui.base.replace("/", " / ") : "config.yaml"}`,
     `<p class="muted">Every checkpoint after its step against the chart, on ${st.songs.length} songs (${esc(st.songs.join(", "))}).
       Thin lines are songs, the thick line their mean. Pick any metric of a checkpoint; a step's button (or row) opens its lines.</p>${kinds.map(panel).join("")}<h3>Every step</h3>${table}`,

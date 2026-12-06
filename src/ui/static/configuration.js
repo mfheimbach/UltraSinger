@@ -1,6 +1,6 @@
 // The configuration (nothing selected): its changes (overrides), its lines (evaluation/review.py), recent results;
 // the modules to add (registered stages not in the pipeline, under the chain). Measuring lives in measure.js.
-import {$, $$, esc, fmtd, fmtv, post, toast, when} from "./api.js";
+import {$, $$, esc, fmtci, fmtd, fmtv, post, toast, tone, when} from "./api.js";
 import {refresh} from "./main.js";
 import {baseOverrides, loadLayout, sameSet} from "./overrides.js";
 import {fits, pointerDown} from "./pipeline.js";
@@ -60,7 +60,7 @@ function linesBlock() {                              // every measured checkpoin
   return `<p class="hint">Every line of the ${st.songs.length} measured songs against the original chart, coloured by the error, and what each step changed.</p>
     <ul class="list lines-list">${st.steps.map((r, i) => { const head = st.headline[r.artifact], m = r.metrics[head], e = r.effect;
       return `<li data-line="${i}"><span class="tag">${esc(ART[r.artifact] || r.artifact)}</span><span class="what">after ${esc(r.step)}</span>
-        <span class="val">${fmtv(head, m && m.mean)}${e && e.mean !== null ? ` <span class="delta ${e.mean > 5e-4 ? "up" : e.mean < -5e-4 ? "down" : ""}">${fmtd(head, e.mean)}</span>` : ""}</span></li>`; }).join("")}</ul>
+        <span class="val">${fmtv(head, m && m.mean)}${e && e.mean !== null ? ` <span class="delta ${tone(e)}">${fmtci(head, e)}</span>` : ""}</span></li>`; }).join("")}</ul>
     <div class="actions"><button class="quiet" id="lines-graphs">Graphs: every step</button></div>`;
 }
 
