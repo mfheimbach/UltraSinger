@@ -114,6 +114,17 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   - name: ROSVOT settings          # ROSVOT in place of GAME; with the steps after it: tuned against tuned
     with: [segment.game.use=segment.rosvot]
     params: [segment.game.threshold, segment.game.word_bounds]
+  # Segmentation and the note-edge steps after it, searched together (Mo, 2026-12-06): edge snapping and timing
+  # calibration were fitted on GAME; a module comparison is fair only with them re-fitted (or off) for each module.
+  - name: segmentation with edges (GAME)
+    trials: 150
+    patience: 40
+    params: [segment.game.boundary_threshold, segment.game.presence_threshold, notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len, notes.calibrate.offset, notes.calibrate.end_extension, notes.calibrate.min_len]
+  - name: segmentation with edges (ROSVOT)
+    with: [segment.game.use=segment.rosvot]
+    trials: 150
+    patience: 40
+    params: [segment.game.threshold, segment.game.word_bounds, notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len, notes.calibrate.offset, notes.calibrate.end_extension, notes.calibrate.min_len]
   - name: lead vocal
     params: [separate.lead.enabled, separate.lead.model]
   - name: onset snapping
