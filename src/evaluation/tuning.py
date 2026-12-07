@@ -330,8 +330,12 @@ class Tuner:
                        "candidates: " + "; ".join(f"{' '.join(overrides(c[0], dims)) or 'base'} {c[1]:.4f}"
                                                   for c in sorted(cand, key=lambda c: -c[1])[:12]), ""]
         self.progress("\n".join(self.lines[-6:]))
+        prior = list(self.base)
         self.base += adopted
-        return {"name": g["name"], "adopted": adopted, "gain": gain, "threshold": thr}
+        # the pick also when not adopted (guard, threshold): a module comparison (tuned against tuned) needs
+        # each module's best settings, and the decision is the comparison's, on songs the tuning did not see
+        return {"name": g["name"], "adopted": adopted, "gain": gain, "threshold": thr,
+                "pick": prior + (overrides(pick[0], dims) if gain > 0 else [])}
 
     def tpe(self, dims: list[Dim], trials: int, base_mean: float, g: dict | None = None) -> list:
         import optuna
@@ -434,18 +438,45 @@ class Tuner:
         return out
 
 
-def latest_candidate(results: str, group: str) -> list[str]:
+def latest_candidate(results: str, group: str, pick: bool = False) -> list[str]:
     """Overrides of the newest tuning result (results/tuning/*/candidate.yaml) that searched `group`
-    (quick checks with `us tune --trials` do not count)."""
+    (quick checks with `us tune --trials` do not count). pick: the group's best settings even when they
+    were not adopted (guard, threshold), on top of what came before it in that run."""
     import glob
     for path in sorted(glob.glob(os.path.join(results, "tuning", "*", "candidate.yaml")), reverse=True):
         with open(path, encoding="utf-8") as f:
             doc = yaml.safe_load(f) or {}
         if doc.get("max_trials"):
             continue                                  # a quick check (us tune --trials), not a tuning result
-        if any(isinstance(g, dict) and g.get("name") == group for g in (doc.get("evidence") or {}).get("groups") or []):
-            return list(doc.get("overrides") or [])
+        hit = [g for g in (doc.get("evidence") or {}).get("groups") or [] if isinstance(g, dict) and g.get("name") == group]
+        if hit:
+            if not pick:
+                return list(doc.get("overrides") or [])
+            if "pick" in hit[0]:
+                return list(hit[0]["pick"])
+            return _pick_from_report(os.path.dirname(path), group, list(doc.get("overrides") or []))
     raise SystemExit(f"no tuning result for group {group!r} yet: run `us tune --groups \"{group}\"` first")
+
+
+def _pick_from_report(folder: str, group: str, adopted: list[str]) -> list[str]:
+    """Results written before candidate.yaml recorded picks (2026-12-07): the group's pick and gain from
+    its section of report.md, on top of the run's --with configuration (a pick below the base: none)."""
+    import ast
+    import re
+    with open(os.path.join(folder, "report.md"), encoding="utf-8") as f:
+        text = f.read()
+    sec = text.split(f"## {group}\n", 1)
+    if len(sec) < 2:
+        raise SystemExit(f"{folder}: no section for {group!r} in report.md: tune it again")
+    body = sec[1].split("\n## ", 1)[0]
+    m, g = re.search(r"; pick [-\d.]+ (\[.*?\])\n", body), re.search(r"^gain ([-+\d.]+)", body, re.M)
+    w = re.search(r"^configuration: current with (\[.*?\])$", text, re.M)
+    if not (m and g):
+        raise SystemExit(f"{folder}: no pick for {group!r} in report.md: tune it again")
+    prior = ast.literal_eval(w.group(1)) if w else []
+    if set(adopted) - set(prior):
+        raise SystemExit(f"{folder}: several groups adopted settings; the pick of {group!r} is ambiguous: tune it again")
+    return prior + (ast.literal_eval(m.group(1)) if float(g.group(1)) > 0 else [])
 
 
 def _surface_optimum(cand: list, dims: list[Dim]) -> dict | None:

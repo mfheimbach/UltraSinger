@@ -89,3 +89,24 @@ class _Fail(Stage):
 
     def run(self, ctx, text):
         raise ValueError("boom in the stage")
+
+
+@stage
+class _OomOnce(Stage):
+    """A GPU stage whose first call runs out of GPU memory (the marker file remembers it across workers)."""
+    name = "test.w.oom_once"
+    cache = False
+    gpu_model = True
+    inputs = {"text": "text"}
+    outputs = {"pid": "pid"}
+
+    @dataclasses.dataclass
+    class Params:
+        marker: str = ""
+        always: bool = False
+
+    def run(self, ctx, text):
+        if self.params.always or not os.path.exists(self.params.marker):
+            open(self.params.marker, "w").close()
+            raise RuntimeError("CUDA failed with error out of memory")
+        return {"pid": os.getpid()}

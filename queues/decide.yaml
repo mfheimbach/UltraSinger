@@ -1,0 +1,7 @@
+# us queue queues/decide.yaml   (about 45 min): after the overnight run of 2026-12-06.
+# 1. Segmentation tuned against tuned: each module's best pick (ROSVOT's was guarded out, GAME's was
+#    the current configuration), on train songs 16-30 the tunings did not see.
+# 2. Whisper voice detection on 15 songs again (it ran out of GPU memory: fixed, models are freed
+#    between trials and a stage out of GPU memory retries once with the card to itself).
+- exp segmentation_tuned
+- tune --groups "whisper voice detection" --songs 15

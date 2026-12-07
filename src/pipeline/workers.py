@@ -315,6 +315,16 @@ class Runner:
             if out is _RETRY:
                 continue
             status, payload = out[0], out[2]
+            if status == "err" and gpu and attempt == 1 and _out_of_memory(payload):
+                # idle GPU workers are budgeted by what they hold after a call, not by a stage's peak:
+                # retry once with the card to itself (same device, so the same result)
+                with self.gpu_lock:
+                    for k in list(self.gpu):
+                        self.gpu.pop(k).stop()
+                from pipeline.log import get
+                get("runner").warning(f"FALLBACK: {st.id} ran out of GPU memory; retrying once with the "
+                                      f"other GPU workers stopped")
+                continue
             if status == "err":
                 raise RuntimeError(f"{st.id} failed in its worker:\n{payload}")
             return payload
@@ -354,6 +364,14 @@ class Runner:
 
 
 _RETRY = object()
+
+_OOM = ("out of memory", "failed to allocate memory", "does not fit in gpu memory")
+
+
+def _out_of_memory(error: str) -> bool:
+    """A GPU allocation failure (torch, ctranslate2, onnxruntime, GAME's own message)."""
+    e = str(error).lower()
+    return any(m in e for m in _OOM)
 
 
 _RUNNER: Runner | None = None

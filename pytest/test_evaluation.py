@@ -395,3 +395,33 @@ def test_an_experiment_fails_when_nothing_can_be_compared(tmp_path, monkeypatch)
     dead.discard("rosvot")
     with pytest.raises(RuntimeError, match="reference 'current' failed on every song"):
         ex.run(plan, "engines", "cpu", only=["rosvot"])
+
+
+def test_a_configuration_can_take_a_groups_pick_even_when_it_was_not_adopted(tmp_path):
+    """Tuned against tuned: a module's best settings count even when the guard stopped their adoption
+    (the comparison on unseen songs decides). Older results without a recorded pick: from report.md."""
+    import yaml
+
+    from evaluation import experiments
+    from evaluation.tuning import latest_candidate
+    plan = {"evaluation": {"results": str(tmp_path)}, "tuning": {"groups": [{"name": "R (x)"}, {"name": "G"}]}}
+    new = tmp_path / "tuning" / "20261208-100000"
+    new.mkdir(parents=True)
+    (new / "candidate.yaml").write_text(yaml.safe_dump({"overrides": ["m=r"], "evidence": {"groups": [
+        {"name": "R (x)", "adopted": [], "pick": ["m=r", "t=0.5"]}]}}))
+    assert latest_candidate(str(tmp_path), "R (x)") == ["m=r"]                     # adopted: nothing
+    assert latest_candidate(str(tmp_path), "R (x)", pick=True) == ["m=r", "t=0.5"]
+    spec = {"configs": {"r": {"candidate": "R (x)", "pick": True}}}
+    assert experiments.configs(plan, spec) == {"r": ["m=r", "t=0.5"]}
+    with pytest.raises(ValueError):
+        experiments.configs(plan, {"configs": {"r": {"candidate": "R (x)", "pick": "yes"}}}, resolve=False)
+    old = tmp_path / "tuning" / "20261207-100000"
+    old.mkdir()
+    (old / "candidate.yaml").write_text(yaml.safe_dump({"overrides": [], "evidence": {"groups": [{"name": "G"}]}}))
+    (old / "report.md").write_text("# Tuning\n\n## G\n\nguard note_score significantly worse: not adopted\n"
+                                   "base 0.6; best 0.7 ['t=0.5']; pick 0.7 ['t=0.5', 'e=true']\n"
+                                   "gain +0.1000 -> not adopted (guard)\n\n## Holdout\n")
+    assert latest_candidate(str(tmp_path), "G", pick=True) == ["t=0.5", "e=true"]
+    (old / "report.md").write_text("# Tuning\n\n## G\n\nbase 0.6; best 0.5 ['t=0.9']; pick 0.5 ['t=0.9']\n"
+                                   "gain -0.1000 -> not adopted (gain within the threshold)\n")
+    assert latest_candidate(str(tmp_path), "G", pick=True) == []                  # worse than the base: none

@@ -140,3 +140,21 @@ def test_shutdown_stops_every_worker_at_once():
         t = time.time()
         workers.shutdown()
         assert time.time() - t < 5 and not any(p.is_alive() for p in procs) and pids
+
+
+def _run_cuda(use, tmp, **params):
+    p = Pipeline([StepSpec(use=use, params=params)], runner=S)
+    return p.run(Context(cache_dir=tmp, output_dir=tmp, verbose=False, device="cuda"), {"text": "x"})["pid"]
+
+
+def test_out_of_gpu_memory_is_retried_once_with_the_card_to_itself():
+    """Idle GPU workers are budgeted by what they hold after a call, not by a stage's peak: an
+    out-of-memory error gets one retry with every other GPU worker stopped (same device, same result)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        other = workers._runner(S)._gpu_worker(type("St", (), {"name": "test.w.other"}), Context(
+            cache_dir=tmp, output_dir=tmp, verbose=False, device="cuda"))
+        pid = _run_cuda("test.w.oom_once", tmp, marker=os.path.join(tmp, "m"))
+        assert pid != os.getpid() and not other.proc.is_alive()
+        assert "test.w.other@cuda" not in workers._runner(S).gpu
+        with pytest.raises(RuntimeError, match="out of memory"):            # only once
+            _run_cuda("test.w.oom_once", tmp, marker=os.path.join(tmp, "m2"), always=True)

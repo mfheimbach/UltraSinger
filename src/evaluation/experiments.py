@@ -27,19 +27,21 @@ log = logging.getLogger("ultrasinger.experiments")
 
 def configs(plan: dict, spec: dict, resolve: bool = True) -> dict[str, list[str]]:
     """label -> overrides from configs, sweeps and replicates. A configuration {candidate: GROUP} is the
-    latest tuning result that searched GROUP (its candidate.yaml overrides: tuned against tuned); with
-    resolve=False (checking the plan) only the group's name is checked."""
+    latest tuning result that searched GROUP (its candidate.yaml overrides: tuned against tuned);
+    {candidate: GROUP, pick: true} takes the group's best settings even when the tuning did not adopt them
+    (the comparison decides). With resolve=False (checking the plan) only the group's name is checked."""
     from pipeline import config
     out = {}
     for label, ov in (spec.get("configs") or {}).items():
         if isinstance(ov, dict):
             group = ov.get("candidate")
             names = [g.get("name") for g in (plan.get("tuning") or {}).get("groups") or []]
-            if set(ov) != {"candidate"} or group not in names:
-                raise ValueError(f"configuration {label}: {{candidate: GROUP}} with a tuning group's name, got {ov!r}")
+            if not set(ov) <= {"candidate", "pick"} or group not in names or not isinstance(ov.get("pick", False), bool):
+                raise ValueError(f"configuration {label}: {{candidate: GROUP}} (optionally pick: true) with a "
+                                 f"tuning group's name, got {ov!r}")
             if resolve:
                 from evaluation.tuning import latest_candidate
-                ov = latest_candidate(plan["evaluation"]["results"], group)
+                ov = latest_candidate(plan["evaluation"]["results"], group, pick=ov.get("pick", False))
             else:
                 ov = []
         out[label] = ov

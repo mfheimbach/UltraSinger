@@ -35,7 +35,10 @@ def _cached(kind: str, key: tuple, load):
     hit = _MODELS.get(kind)
     if hit is not None and hit[0] == key:
         return hit[1]
-    _MODELS.pop(kind, None)
+    if _MODELS.pop(kind, None) is not None:
+        import gc
+        gc.collect()        # whisperX pipelines sit in reference cycles: without this the old model keeps
+        #                     its GPU memory and each new setting (a tuning trial) piles another one on top
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
     with _pickled_checkpoints():

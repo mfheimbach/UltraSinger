@@ -63,13 +63,13 @@ experiments:              # us exp <name>
       snap_onsets: [notes.snap_onsets.enabled=true]
     reference: current
     report: [paired]
-  segmentation_tuned:     # tuned against tuned, after both "segmentation with edges" tuning runs
+  segmentation_tuned:     # tuned against tuned (each module's best pick, adopted or not), after both "segmentation with edges" runs
     songs: {split: train, n: 15, skip: 15}       # train songs a 15-song tuning run did not see
     configs:
       current: []
-      game_tuned: {candidate: segmentation with edges (GAME)}
+      game_tuned: {candidate: segmentation with edges (GAME), pick: true}
       rosvot: [segment.game.use=segment.rosvot]
-      rosvot_tuned: {candidate: segmentation with edges (ROSVOT)}
+      rosvot_tuned: {candidate: segmentation with edges (ROSVOT), pick: true}
     reference: current
     report: [paired]
   word_placement:         # moving words to where they are sung: strategies against the current configuration

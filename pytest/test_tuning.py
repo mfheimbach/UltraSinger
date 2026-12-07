@@ -224,3 +224,33 @@ def test_the_effect_probe_stops_on_failed_jobs():
     dims = tuning.dims_of(CFG, ["notes.merge.slides"], None)
     with pytest.raises(RuntimeError, match="(?s)effect probe: 2 jobs failed.*onnx"):
         t.probe(dims)
+
+
+def test_a_group_records_its_pick_also_when_the_guard_stops_it():
+    """candidate.yaml keeps each group's best settings (the comparison of modules uses them): also when the
+    guard blocks the adoption; a pick no better than the base records none."""
+    from types import SimpleNamespace as NS
+
+    import numpy as np
+    t = tuning.Tuner.__new__(tuning.Tuner)
+    t.cfg, t.with_, t.base, t.lines, t.obj = CFG, ["w=1"], ["w=1"], [], PLAN["objective"]
+    t.t = {**PLAN["tuning"], "effect_probe": False, "sampler": "grid", "min_gain": 0.001}
+    t.plan = {**PLAN, "guard": ["note_score"]}
+    t.songs = [NS(name=f"s{i}", edition=f"e{i % 2}") for i in range(6)]
+    t.progress = t.expect = lambda *a, **k: None
+    t.group_jobs = lambda *a, **k: 0
+    t.noise_sd = lambda dims: (0.0, "deterministic")
+    good = "notes.fill_pitch.replace=unsure"
+
+    def score(ov, label=None):
+        guard = t.obj == {"sum": {"note_score": 1.0}}
+        y = np.full(6, 0.5) + (0.1 if good in ov else 0.0) * (-1 if guard else 1) + np.arange(6) * 1e-3
+        return float(y.mean()), y, None
+    t.score = score
+    g = {"name": "pitch fill", "params": ["notes.fill_pitch.enabled", "notes.fill_pitch.replace"]}
+    r = t._group(g)
+    assert r["adopted"] == [] and "significantly worse" in "\n".join(t.lines)
+    assert r["pick"][0] == "w=1" and good in r["pick"]
+    t.score = lambda ov, label=None: (0.5 - (0.1 if ov else 0.0), np.full(6, 0.5 - (0.1 if ov else 0.0)), None)
+    t.lines = []
+    assert t._group(g)["pick"] == ["w=1"]                  # nothing better than the base
