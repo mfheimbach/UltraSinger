@@ -290,6 +290,7 @@ stages:
       threshold:
         value: 0.3
         doc: frames with periodicity below this are unvoiced
+        space: {low: 0.05, high: 0.8}
       fmin: 50.0
       fmax: 1100.0
       batch_size: 512
@@ -300,6 +301,7 @@ stages:
       threshold:
         value: 0.006
         doc: FCPE's voiced/unvoiced threshold (extra `pitch`)
+        space: {low: 0.001, high: 0.05, log: true}
       fmin: 50.0
       fmax: 1100.0
   pitch.rmvpe:
@@ -310,7 +312,7 @@ stages:
       decode_threshold:
         value: 0.03
         doc: frames with peak salience at or below this are unvoiced
-        space: [0.01, 0.03, 0.1]
+        space: {low: 0.005, high: 0.3, log: true}
   segment.game:
     cache: true
     resources: {device: gpu}

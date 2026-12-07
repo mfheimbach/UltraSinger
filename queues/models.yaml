@@ -1,0 +1,22 @@
+# us queue queues/models.yaml --detach   (about 15-20 h; needs: uv sync --extra pitch --extra separator)
+# Pitch trackers (RMVPE, CREPE, FCPE) and lead-vocal models (aufr33, gabox), tuned against tuned: each group
+# re-fits the same 13 settings (pitch threshold, note pitch, segmentation, note edges, timing calibration) in a
+# run of its own (no group inherits another's adoptions). Each is tested first (2 songs, 2 trials) and runs in
+# full only if that passed. Then exp models_tuned compares every pick on songs the tunings did not see.
+# Decision rule: clearly worse after tuning -> drop its model (keep the module); equal -> keep as an option.
+-
+  - tune --groups "notes and pitch (RMVPE)" --songs 2 --trials 2
+  - tune --groups "notes and pitch (RMVPE)" --songs 15
+-
+  - tune --groups "notes and pitch (CREPE)" --with pitch.rmvpe.use=pitch.crepe --songs 2 --trials 2
+  - tune --groups "notes and pitch (CREPE)" --with pitch.rmvpe.use=pitch.crepe --songs 15
+-
+  - tune --groups "notes and pitch (FCPE)" --with pitch.rmvpe.use=pitch.fcpe --songs 2 --trials 2
+  - tune --groups "notes and pitch (FCPE)" --with pitch.rmvpe.use=pitch.fcpe --songs 15
+-
+  - tune --groups "notes and pitch (lead aufr33)" --with separate.lead.enabled=true separate.lead.model=mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt --songs 2 --trials 2
+  - tune --groups "notes and pitch (lead aufr33)" --with separate.lead.enabled=true separate.lead.model=mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt --songs 15
+-
+  - tune --groups "notes and pitch (lead gabox)" --with separate.lead.enabled=true separate.lead.model=mel_band_roformer_karaoke_gabox_v2.ckpt --songs 2 --trials 2
+  - tune --groups "notes and pitch (lead gabox)" --with separate.lead.enabled=true separate.lead.model=mel_band_roformer_karaoke_gabox_v2.ckpt --songs 15
+- exp models_tuned
