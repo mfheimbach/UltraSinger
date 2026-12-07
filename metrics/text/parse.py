@@ -23,13 +23,18 @@ def words(t, tilde="join", hyphen="join"):
             hold = raw.strip().startswith("~")
             txt = raw if tilde == "keep" else raw.replace("~", "")
             new = cur is None or r.newline or ((raw.startswith(" ") or closed) and not (hold and tilde == "join"))
+            # a space inside one syllable ("up that" on one note) ends a word there too
+            first, *more = txt.strip().split() or [""]
             if new:
-                cur = {**r._asdict(), "text": txt.strip(), "src": list(r.src), "syl": False}
+                cur = {**r._asdict(), "text": first, "src": list(r.src), "syl": False}
                 out.append(cur)
             else:
-                cur["text"] += txt.strip()
+                cur["text"] += first
                 cur["t1"] = r.t1 if r.t1 is not None else cur["t1"]
                 cur["src"] = cur["src"] + list(r.src)
+            for w in more:
+                cur = {**r._asdict(), "text": w, "src": list(r.src), "syl": False, "newline": False}
+                out.append(cur)
             closed = raw.endswith(" ") or (hold and tilde == "join" and closed)
             if cur["text"].endswith("-") and hyphen != "keep":
                 if hyphen == "join":

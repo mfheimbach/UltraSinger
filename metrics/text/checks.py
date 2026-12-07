@@ -34,6 +34,14 @@ def check_holds_join_their_word():
     assert list(parse.words(t)["text"]) == ["Liebe"]
 
 
+def check_two_words_on_one_note_are_two_words():
+    rows = [{"side": "ours", "text": x, "t0": 0.0, "t1": 1.0, "line": 0, "src": [i], "syl": True, "newline": i == 0}
+            for i, x in enumerate(["up that ", "hill ", "I real", "ized "])]
+    t = pd.DataFrame(rows)
+    t.insert(1, "id", range(len(t)))
+    assert list(parse.words(t)["text"]) == ["up", "that", "hill", "I", "realized"]
+
+
 def check_a_word_that_sounds_the_same_costs_little():
     t = parse.phonemes(_tokens(["colour", "night"], ["color", "nite"]), language="en")
     p = grade.text(pair.in_order(t, sounds=True), t, sounds=True)
