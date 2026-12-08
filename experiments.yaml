@@ -186,7 +186,7 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     patience: 50
     params: [pitch.rmvpe.decode_threshold, notes.from_pitch.conf_threshold, notes.from_pitch.edge_trim, segment.game.boundary_threshold, segment.game.presence_threshold, notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len, notes.calibrate.offset, notes.calibrate.end_extension, notes.calibrate.min_len]
   - name: lead vocal
-    params: [separate.lead.enabled, separate.lead.model]
+    params: [separate.lead.enabled]
   - name: onset snapping
     trials: 30
     params: [notes.snap_onsets.enabled, notes.snap_onsets.max_shift, notes.snap_onsets.delta]
