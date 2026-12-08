@@ -272,9 +272,9 @@ stages:
     resources: {device: gpu}
     params:
       model:
-        value: mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt
-        doc: audio-separator karaoke model (lead / backing vocals; extra `separator`); gabox_v2 kept more of the lead in MrDix's fork (91 vs 78 of 100 songs)
-        space: [mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt, mel_band_roformer_karaoke_gabox_v2.ckpt]
+        value: mel_band_roformer_karaoke_gabox_v2.ckpt
+        doc: audio-separator karaoke model (lead / backing vocals; extra `separator`); aufr33_viperx_sdr_10.1956 was clearly worse tuned against tuned (holdout -0.046, 2026-12-08), model dropped
+        space: [mel_band_roformer_karaoke_gabox_v2.ckpt, mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt]
       lead_stem:
         value: vocals
         doc: output stem holding the lead voice (part of its name; models name stems differently)
