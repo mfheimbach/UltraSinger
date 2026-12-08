@@ -87,6 +87,15 @@ experiments:              # us exp <name>
       lead_gabox_tuned: {candidate: notes and pitch (lead gabox), pick: true}
     reference: current
     report: [paired]
+  word_placement_confirm: # the 2026-12-07 winners on train songs 16-30 (not used to pick them)
+    songs: {split: train, n: 15, skip: 15}
+    configs:
+      current: []
+      snap_voicing: [segment.snap_voicing.enabled=true]
+      onto_notes_claim: [segment.onto_notes.enabled=true, segment.game.claim_gap=0.3]
+      phoneme_onto_claim: [segment.phoneme_starts.enabled=true, segment.onto_notes.enabled=true, segment.game.claim_gap=0.3]
+    reference: current
+    report: [paired]
   word_placement:         # moving words to where they are sung: strategies against the current configuration
     songs: {split: train, n: 20}
     configs:
