@@ -123,7 +123,7 @@ experiments:              # us exp <name>
       current: []
       onto_claim: [segment.onto_notes.enabled=true, segment.game.claim_gap=0.3]
       joint_tuned: {candidate: word placement (joint), pick: true}
-      joint_snap_after_onto_tuned: {candidate: "word placement (joint, snap after onto)", pick: true}
+      joint_snap_after_onto_tuned: {candidate: "word placement (joint) snap after onto", pick: true}
     reference: onto_claim
     report: [paired]
   word_placement:         # moving words to where they are sung: strategies against the current configuration
@@ -243,7 +243,7 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     trials: 200
     patience: 50
     params: [segment.phoneme_starts.enabled, segment.phoneme_starts.min_lead, segment.phoneme_starts.min_margin, segment.snap_voicing.enabled, segment.snap_voicing.offset, segment.snap_voicing.max_shift, segment.snap_voicing.conf, segment.onto_notes.pause, segment.onto_notes.max_shift, segment.onto_notes.skip_note, segment.onto_notes.no_note, segment.onto_notes.split, segment.game.claim_gap]
-  - name: word placement (joint, snap after onto)   # the same in another order: tuned against tuned
+  - name: word placement (joint) snap after onto   # the same in another order: tuned against tuned
     with: [segment.onto_notes.enabled=true, segment.snap_voicing.after=segment.onto_notes]
     trials: 200
     patience: 50

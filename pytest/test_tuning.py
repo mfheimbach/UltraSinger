@@ -339,3 +339,8 @@ def test_a_trial_stops_once_significantly_worse_and_is_not_picked():
     assert m == pytest.approx(base.mean() + np.nanmean(y - base))
     m, y, res = t.score(["good"], ref=base)
     assert len(res) == 20 and t.stopped is None
+
+
+def test_no_group_name_has_a_comma():
+    """us tune --groups "a,b" splits on commas: a comma in a name makes the group unreachable."""
+    assert not [g["name"] for g in PLAN["tuning"]["groups"] if "," in g["name"]]

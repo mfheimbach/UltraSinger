@@ -10,6 +10,6 @@
   - tune --groups "word placement (joint)" --with segment.onto_notes.enabled=true --songs 2 --trials 2
   - tune --groups "word placement (joint)" --with segment.onto_notes.enabled=true --songs 15
 -
-  - tune --groups "word placement (joint, snap after onto)" --with segment.onto_notes.enabled=true segment.snap_voicing.after=segment.onto_notes --songs 2 --trials 2
-  - tune --groups "word placement (joint, snap after onto)" --with segment.onto_notes.enabled=true segment.snap_voicing.after=segment.onto_notes --songs 15
+  - tune --groups "word placement (joint) snap after onto" --with segment.onto_notes.enabled=true segment.snap_voicing.after=segment.onto_notes --songs 2 --trials 2
+  - tune --groups "word placement (joint) snap after onto" --with segment.onto_notes.enabled=true segment.snap_voicing.after=segment.onto_notes --songs 15
 - exp placement_tuned
