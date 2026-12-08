@@ -377,7 +377,7 @@ def test_an_experiment_fails_when_nothing_can_be_compared(tmp_path, monkeypatch)
         def __init__(self, *a, **k):
             pass
 
-        def evaluate(self, jobs):
+        def evaluate(self, jobs, stop=None):
             return [NS(job=j, key="k", seconds=1.0, status="failed" if j.label in dead else "computed",
                        error="ImportError: backend espeak" if j.label in dead else None,
                        values=None if j.label in dead else {"note_score": 0.5, "usdx_medium": 0.5,
@@ -425,3 +425,43 @@ def test_a_configuration_can_take_a_groups_pick_even_when_it_was_not_adopted(tmp
     (old / "report.md").write_text("# Tuning\n\n## G\n\nbase 0.6; best 0.5 ['t=0.9']; pick 0.5 ['t=0.9']\n"
                                    "gain -0.1000 -> not adopted (gain within the threshold)\n")
     assert latest_candidate(str(tmp_path), "G", pick=True) == []                  # worse than the base: none
+
+
+def test_an_experiment_stops_a_configuration_significantly_worse_than_its_reference(tmp_path, monkeypatch):
+    """evaluation.early_stop: the reference runs first on every song; a configuration whose paired interval
+    falls below 0 stops, its remaining songs do not run, and the summary says so."""
+    from types import SimpleNamespace as NS
+
+    from evaluation import experiments as ex
+    from evaluation import plan as plan_mod
+    plan = plan_mod.load()
+    plan["evaluation"] = {**plan["evaluation"], "results": str(tmp_path)}
+    songs = [NS(name=f"s{i:02d}", edition="x") for i in range(12)]
+    monkeypatch.setattr(ex, "select", lambda *a, **k: songs)
+    ran: list = []
+
+    class Eng:
+        def __init__(self, *a, **k):
+            pass
+
+        def evaluate(self, jobs, stop=None):
+            stopped, out = set(), []
+            for j in sorted(jobs, key=lambda j: j.label != "current"):     # references first, like the engine
+                if j.label in stopped:
+                    continue
+                i = int(j.song.name[1:])
+                v = 0.5 + (0.01 if i % 2 else -0.01) - (0.1 if j.label == "rosvot" else 0.0)
+                r = NS(job=j, key="k", seconds=1.0, status="computed", error=None,
+                       values={"note_score": v, "usdx_medium": v, "usdx_medium_precision": v, "words_sound": v})
+                out.append(r)
+                ran.append(j.label)
+                stopped |= set(stop(r)) if stop else set()
+            return out
+
+        def gt(self, s):
+            return NS(language="en")
+    monkeypatch.setattr(ex, "Engine", Eng)
+    out = ex.run(plan, "engines", "cpu", only=["rosvot"])
+    text = open(os.path.join(out, "summary.md"), encoding="utf-8").read()
+    assert ran.count("current") == 12 and ran.count("rosvot") == 5
+    assert "## Stopped early" in text and "rosvot: after 5 of 12 songs" in text

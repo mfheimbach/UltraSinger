@@ -81,6 +81,15 @@ def songs(total: int) -> None:
         _S["songs"] = {"total": total, "done": 0, "failed": 0, "running": 0, "current": "", "t0": time.time()}
 
 
+def skipped(n: int) -> None:
+    """n jobs of the batch will not run (early stop): out of the batch and the run's expected jobs."""
+    if _S is None or n <= 0:
+        return
+    with _lock:
+        _S["songs"]["total"] = max(_S["songs"]["done"], _S["songs"]["total"] - n)
+        _S["run"]["jobs"] = max(_S["run"]["jobs_done"], _S["run"]["jobs"] - n)
+
+
 def song_started(text: str) -> None:
     if _S is None:
         return

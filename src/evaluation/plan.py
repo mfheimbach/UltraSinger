@@ -25,7 +25,7 @@ REQUIRED = ("config", "songs", "evaluation", "objective", "checks", "experiments
 
 def fewer_songs(plan: dict, n: int, experiment: str | None = None) -> None:
     """The same run on n songs: a changed pipeline runs small, then medium, then at the plan's size.
-    Only the number of songs changes (tuning: its songs and its holdout); results are real charts, kept
+    Only the number of songs changes (tuning: its songs, confirm songs and holdout); results are real charts, kept
     in the store, and a tuning candidate below the plan's size is never adoptable."""
     plan["songs_override"] = n
     if experiment and experiment in plan["experiments"]:
@@ -34,6 +34,8 @@ def fewer_songs(plan: dict, n: int, experiment: str | None = None) -> None:
     t["plan_songs"] = int(t["songs"].get("n") or 0)
     t["songs"] = {**t["songs"], "n": n}
     t["holdout"] = {**t["holdout"], "n": n}
+    if t.get("confirm"):
+        t["confirm"] = {**t["confirm"], "n": min(n, int(t["confirm"].get("n") or n))}
     t["probe_songs"] = min(int(t["probe_songs"]), n)
 
 

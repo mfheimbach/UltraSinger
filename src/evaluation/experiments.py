@@ -18,7 +18,7 @@ import time
 
 import pandas as pd
 
-from evaluation import report
+from evaluation import early_stop, report
 from evaluation.engine import Engine, Job, error_summary
 from evaluation.songs import songs as select
 
@@ -77,6 +77,10 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
         if unknown:
             raise SystemExit(f"experiment {name}: no configuration {unknown} (has {sorted(labels)})")
         labels = {k: v for k, v in labels.items() if k in only or k == spec.get("reference")}
+    ref = spec.get("reference")
+    es = early_stop.settings(plan, spec) if ref in labels and "paired" in spec["report"] else None
+    if es:                                        # the reference first on every song: pairs complete early
+        labels = {ref: labels[ref], **{k: v for k, v in labels.items() if k != ref}}
     jobs = [Job(s, label, ov) for s in songs for label, ov in labels.items()]
     progress(f"experiment {name}: {len(songs)} songs x {len(labels)} configurations = {len(jobs)} jobs on {device}")
     from pipeline import bars
@@ -84,7 +88,29 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
     bars.expect(len(jobs))
     eng = Engine(plan, device, steps=steps)
     t0 = time.time()
-    results = eng.evaluate(jobs)
+    obj: dict[str, dict[str, float]] = {}         # label -> song -> objective
+    stops: dict[str, tuple] = {}                  # label -> (songs run, mean difference, upper bound)
+
+    def stop(r):
+        if not r.values:
+            return ()
+        try:
+            obj.setdefault(r.job.label, {})[r.job.song.name] = float(report.objective(pd.DataFrame([r.values]),
+                                                                                       plan["objective"]).iloc[0])
+        except KeyError:
+            return ()
+        out = set()
+        for lb in ([x for x in obj if x != ref] if r.job.label == ref else [r.job.label]):
+            if lb == ref or lb in stops:
+                continue
+            both = [s for s in obj[lb] if s in obj.get(ref, {})]
+            d = [obj[lb][s] - obj[ref][s] for s in both]
+            hi = early_stop.worse(d, es)
+            if hi is not None:
+                stops[lb] = (len(obj[lb]), sum(d) / len(d), hi)
+                out.add(lb)
+        return out
+    results = eng.evaluate(jobs, stop=stop if es else None)
     bars.run(done=1, detail="report")
     rows = [{"song": r.job.song.name, "label": r.job.label, "metric": m, "value": v}
             for r in results if r.values for m, v in r.values.items()]
@@ -119,13 +145,18 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
                 lines += ["## Noise", "", table, ""]
             else:
                 raise ValueError(f"unknown report {kind!r} (summary | paired | noise)")
-        ref = spec.get("reference") if "paired" in spec["report"] else None
+        pref = ref if "paired" in spec["report"] else None
         language = {s.name: eng.gt(s).language or "?" for s in songs}
         edition = {s.name: s.edition or "?" for s in songs}
         for title, group in (("language", language), ("edition", edition)):
             if len(set(group.values())) > 1:
-                lines += [f"## By {title}", "", report.by_group(wtab, group, title, ref, int(ev["bootstrap"]),
+                lines += [f"## By {title}", "", report.by_group(wtab, group, title, pref, int(ev["bootstrap"]),
                                                                int(ev["report_seed"])), ""]
+    if stops:
+        lines += ["## Stopped early", "", f"significantly worse than {ref} (paired {es['level']:.0%} t interval of the "
+                  f"objective below 0 from {es['min_songs']} songs on); their remaining songs did not run:", ""]
+        lines += [f"- {lb}: after {k} of {len(songs)} songs, {m:+.4f} (upper bound {hi:+.4f})"
+                  for lb, (k, m, hi) in stops.items()] + [""]
     if failed:
         lines += ["## Failed jobs", ""] + [f"- {r.job.label} | {r.job.song.name}: "
                                           f"{error_summary(r.error)}" for r in failed] + [""]
@@ -135,7 +166,6 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
     progress("\n" + text + f"\nwritten: {out}/summary.md, jobs.csv; store: {plan['evaluation']['results']}/")
     # a configuration failing everywhere is a finding (an extra not installed); nothing to compare is an error
     dead = sorted({r.job.label for r in results} - {r.job.label for r in results if r.status != "failed"})
-    ref = spec.get("reference")
     if results and (len(failed) == len(results) or ref in dead):
         raise RuntimeError(f"experiment {name}: " + ("every job failed" if len(failed) == len(results) else
                            f"the reference {ref!r} failed on every song") + f" (e.g. {error_summary(failed[0].error)})")

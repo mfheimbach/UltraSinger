@@ -15,6 +15,9 @@ evaluation:               # how songs are scored and where results go (src/evalu
   bootstrap: 2000         # resamples for report CIs
   report_seed: 0
   report_metrics: all     # every metric, objective and note score first (or a list)
+  early_stop:             # a configuration significantly worse than its reference stops (tuning trials, the
+    level: 0.95           # tuner's confirm, us exp with a paired reference; an experiment's early_stop: false
+    min_songs: 5          # switches it off): paired t interval below 0, looked at after every song from min_songs
 metrics:                  # parameters of the metric families (src/evaluation/metrics); omitted = default
   note_score:             # the objective's pairing and costs
     pair_window: 1.0      # s: notes whose starts are further apart are never paired
@@ -96,6 +99,20 @@ experiments:              # us exp <name>
       phoneme_onto_claim: [segment.phoneme_starts.enabled=true, segment.onto_notes.enabled=true, segment.game.claim_gap=0.3]
     reference: current
     report: [paired]
+  word_placement_combine: # the claim methods combined: snap_voicing x onto_notes x claim_gap (2x2x2) + phoneme_starts on
+    songs: {split: train, n: 20, skip: 30}       # the full combination; train songs 31-50 (no placement choice used them)
+    configs:
+      current: []
+      claim: [segment.game.claim_gap=0.3]
+      snap: [segment.snap_voicing.enabled=true]
+      snap_claim: [segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3]
+      onto: [segment.onto_notes.enabled=true]
+      onto_claim: [segment.onto_notes.enabled=true, segment.game.claim_gap=0.3]
+      onto_snap: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true]
+      onto_snap_claim: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3]
+      phoneme_onto_snap_claim: [segment.phoneme_starts.enabled=true, segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3]
+    reference: onto_claim                        # the would-be default; configurations clearly below it stop early
+    report: [paired]
   word_placement:         # moving words to where they are sung: strategies against the current configuration
     songs: {split: train, n: 20}
     configs:
@@ -123,6 +140,8 @@ experiments:              # us exp <name>
 tuning:                   # us tune --groups "a,b" | --changed   (nothing by default)
   songs: {split: train, n: 50}   # one fixed, stratified subset: every group is searched on it
   holdout: {split: holdout, burned: exclude}   # scores the final combination once; adopt burns these songs
+  confirm: {split: train, n: 30, skip: 50}     # fresh train songs 51-80 (no search or experiment uses them): a pick
+  confirm_level: 0.95                          # is adopted only if its gain there is above 0 at this one-sided level
   noise_seeds: [0, 1, 2, 3, 4]   # seed replicates of the group's random stage (noise SD)
   min_gain: 0.001                # absolute floor of the adoption threshold
   effect_probe: true             # drop dimensions that change no chart ...

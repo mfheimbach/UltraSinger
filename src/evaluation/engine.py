@@ -124,10 +124,13 @@ class Engine:
             return self._gt[song.txt]
 
     # --- running
-    def evaluate(self, jobs: list[Job]) -> list[Result]:
+    def evaluate(self, jobs: list[Job], stop=None) -> list[Result]:
+        """stop(result) -> labels to stop (evaluation.early_stop): their jobs not started yet never run and
+        are missing from the results."""
         n = _threads(self.cfg)
+        stopped: set[str] = set()
         results: list[Result] = []
-        t0, done = time.time(), 0
+        t0, done, planned = time.time(), 0, len(jobs)
         # one song's configurations run one after another (the first computes the shared stages, the
         # rest reuse them from the disk cache); songs run in parallel, interleaved
         locks = {j.song.name: threading.Lock() for j in jobs}
@@ -138,7 +141,11 @@ class Engine:
         ordered = [v[i] for i in range(rounds) for v in by_song.values() if i < len(v)]
 
         def locked(job):
+            if job.label in stopped:                 # waiting for its song while the label stopped
+                return None
             with locks[job.song.name]:
+                if job.label in stopped:
+                    return None
                 bars.song_started(f"{job.label} | {job.song.name}")
                 return self._one(job)
         import logging
@@ -149,24 +156,37 @@ class Engine:
         bars.songs(len(jobs))
 
         def overall():
-            left = (time.time() - t0) / done * (len(jobs) - done) if done else None
-            return f"{done}/{len(jobs)} jobs done, ~{prog.fmt(left)} left in this run"
+            left = (time.time() - t0) / done * (planned - done) if done else None
+            return f"{done}/{planned} jobs done, ~{prog.fmt(left)} left in this run"
         try:
             with ThreadPoolExecutor(n) as ex, prog.heartbeat("run", None, overall, first=300, every=300, force=True):
                 futs = {ex.submit(locked, j): j for j in ordered}
                 try:
                     for fut in as_completed(futs):
+                        if fut.cancelled():
+                            continue
                         res = fut.result()
+                        if res is None:                  # its label stopped while it waited for its song
+                            planned -= 1
+                            bars.skipped(1)
+                            continue
                         results.append(res)
                         done += 1
                         bars.song_done(res.status == "failed")
-                        left = (time.time() - t0) / done * (len(jobs) - done)
+                        left = (time.time() - t0) / done * (planned - done)
                         if res.error:
                             log.error(f"{res.job.label} | {res.job.song.name} failed: {error_summary(res.error)}\n"
                                       f"{res.error.strip()}")
                         else:
-                            log.info(f"[{done}/{len(jobs)}] {res.status} {res.job.label} | {res.job.song.name} "
+                            log.info(f"[{done}/{planned}] {res.status} {res.job.label} | {res.job.song.name} "
                                      f"({res.seconds:.0f} s; ~{prog.fmt(left)} left)")
+                        for lb in set(stop(res) if stop else ()) - stopped:
+                            stopped.add(lb)
+                            skipped = [f for f, j in futs.items() if j.label == lb and f.cancel()]
+                            planned -= len(skipped)
+                            bars.skipped(len(skipped))
+                            log.info(f"early stop: {lb} is significantly worse than its reference; "
+                                     f"{len(skipped)} of its jobs not run")
                 except BaseException:           # stopped (Ctrl-C, us ui stop): the queued jobs never start
                     for f in futs:
                         f.cancel()

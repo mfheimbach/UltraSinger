@@ -19,10 +19,18 @@ Method (experiments.yaml tuning):
   - noise: SD of the mean objective when the first random stage at or after the group's earliest step
     is re-rolled (seed replicates in the store, computed once per base configuration)
   - adoption: gain > max(min_gain, noise SD x sqrt(2 ln k)), k = candidates the group evaluated (the
-    best of k noisy candidates beats the base by that much from noise alone)
+    best of k noisy candidates beats the base by that much from noise alone), and then confirmed: base and
+    pick once on fresh train songs (tuning.confirm; no search or experiment uses them), adopted only if the
+    paired gain there is above 0 at one-sided `confirm_level` (bootstrap) and no guard metric is
+    significantly worse there. The search gain is selected from many candidates on the same songs and
+    overstates (winner's curse: every 2026-12 tuning gain vanished on unseen songs); the confirmation is
+    one comparison on songs the selection did not see, so its gain is unbiased
   - ties: among candidates within the threshold of the best, the one with the most `prefer`red values
     (config: faster settings), else the base
   - effect probe on a few songs first: a dimension that changes no chart is dropped
+  - early stop (evaluation.early_stop): a candidate significantly worse than the base on the songs done so
+    far stops there; it tells TPE its estimated mean and is never picked; a pick stopped on the confirm
+    songs is not confirmed
   - TPE groups: the optimum of a quadratic response surface over the trials is evaluated too and
     taken when it is within noise of the best trial (less winner's curse than the best single trial)
   - a group's own `objective:` (same form as the plan's): searched and judged on it, e.g. a metric the note
@@ -42,7 +50,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from evaluation import report
+from evaluation import early_stop, report
 from evaluation.engine import Engine, Job
 from evaluation.songs import songs as select
 from pipeline import bars, config
@@ -150,6 +158,10 @@ def grid(dims: list[Dim]) -> list[dict]:
 
 
 class Tuner:
+    confirm: list = []                             # fresh train songs a pick must gain on before adoption
+    es: dict | None = None                         # early stop settings (None: off)
+    stopped: tuple | None = None                   # the last score's early stop: (songs run, upper bound)
+
     def __init__(self, plan: dict, device: str, progress=None, with_: list[str] | None = None):
         from pipeline.log import console
         self.plan, self.device = plan, device
@@ -159,6 +171,13 @@ class Tuner:
         self.progress = progress or console
         self.eng = Engine(plan, device)
         self.songs = select(plan, self.t["songs"])
+        self.es = early_stop.settings(plan)
+        if self.t.get("confirm"):
+            self.confirm = select(plan, self.t["confirm"])
+            both = {s.name for s in self.songs} & {s.name for s in self.confirm}
+            if both:
+                raise SystemExit(f"tuning: confirm songs overlap the search songs ({len(both)}, e.g. {sorted(both)[0]}): "
+                                 f"raise tuning.confirm.skip")
         self.base: list[str] = list(self.with_)   # the run's configuration + overrides adopted so far
         self.lines: list[str] = []
         self.obj = plan["objective"]               # the group's objective while it is searched (score)
@@ -166,16 +185,39 @@ class Tuner:
         self.jobs_ahead = 0                        # expected jobs of the groups not started yet + the holdout
 
     # --- scoring
-    def score(self, ov: list[str], songs=None, label="trial") -> tuple[float, np.ndarray, list]:
+    def score(self, ov: list[str], songs=None, label="trial", ref=None) -> tuple[float, np.ndarray, list]:
+        """Mean objective, per song, results. ref: the base's per-song objective on these songs: the
+        candidate stops once significantly worse (early stop; self.stopped set, y NaN where not run, the mean
+        estimated as ref's mean + the mean paired difference)."""
         songs = songs or self.songs
-        res = self.eng.evaluate([Job(s, label, self.base + ov) for s in songs])
+        pos = {s.name: i for i, s in enumerate(songs)}
+        d = np.full(len(songs), np.nan)
+
+        def stop(r):
+            if not r.values:
+                return ()
+            try:
+                v = float(report.objective(pd.DataFrame([r.values]), self.obj).iloc[0])
+            except KeyError:
+                return ()
+            d[pos[r.job.song.name]] = v - ref[pos[r.job.song.name]]
+            return {r.job.label} if early_stop.worse(d, self.es) is not None else ()
+        res = self.eng.evaluate([Job(s, label, self.base + ov) for s in songs],
+                                stop=stop if ref is not None and self.es else None)
         self.jobs_done += len(res)
         failed = [r for r in res if r.status == "failed"]
         if failed:
             raise RuntimeError(f"{len(failed)} jobs failed, e.g. {failed[0].job.song.name}:\n{failed[0].error}")
         w = pd.DataFrame([r.values for r in res])
-        y = report.objective(w, self.obj).to_numpy()
-        return float(y.mean()), y, res
+        y_run = report.objective(w, self.obj).to_numpy()
+        if len(res) == len(songs):
+            self.stopped = None
+            return float(y_run.mean()), y_run, res
+        y = np.full(len(songs), np.nan)
+        for r, v in zip(res, y_run):
+            y[pos[r.job.song.name]] = v
+        self.stopped = (len(res), early_stop.upper(y - ref, self.es["level"]))
+        return float(np.mean(ref) + np.nanmean(y - ref)), y, res
 
     def noise_stage(self, dims: list[Dim]):
         """(stage, seed parameter) of the first random stage at or after the group's earliest step, or None."""
@@ -209,7 +251,7 @@ class Tuner:
         pts, trials = grid(dims), group_trials(self.t, g)
         sampler = g.get("sampler", self.t["sampler"])
         cand = len(pts) if sampler == "grid" or (sampler == "auto" and pts and len(pts) <= trials) else trials + 1
-        return probe + noise + n + cand * n
+        return probe + noise + n + cand * n + 2 * len(self.confirm)
 
     def expect(self, current_left: int = 0) -> None:
         bars.expect(self.jobs_done + current_left + self.jobs_ahead, upper_bound=True)
@@ -259,15 +301,16 @@ class Tuner:
         finally:
             self.obj = self.plan["objective"]
 
-    def _guarded(self, adopted: list[str]) -> list[str]:
-        """The plan's guard metrics (e.g. note_score) must not get significantly worse: paired over the songs,
-        the 95% interval of pick - base below 0 -> not adopted."""
+    def _guarded(self, adopted: list[str], songs=None) -> list[str]:
+        """The plan's guard metrics (e.g. note_score) must not get significantly worse: paired over the songs
+        (the search songs, or the confirm songs), the 95% interval of pick - base below 0 -> not adopted."""
         from evaluation.steps_report import half
         own = self.obj
+        on = {"songs": songs} if songs else {}
         try:
             for m in self.plan.get("guard") or []:
                 self.obj = {"sum": {m: 1.0}}
-                b, p = self.score([], label="base")[1], self.score(adopted)[1]
+                b, p = self.score([], label="base", **on)[1], self.score(adopted, **on)[1]
                 d = p - b
                 h = half(list(d)) or 0.0
                 self.lines.append(f"guard {m}: {float(d.mean()):+.4f} ±{h:.4f}")
@@ -277,6 +320,30 @@ class Tuner:
         finally:
             self.obj = own
         return adopted
+
+    def _confirmed(self, adopted: list[str]) -> tuple[list[str], float | None, float | None]:
+        """Base and pick once on the confirm songs: (adopted or [], gain there, its one-sided lower bound)."""
+        if not self.confirm:
+            return self._guarded(adopted), None, None
+        bars.run(detail=f"confirm: base and pick on {len(self.confirm)} fresh train songs")
+        b = self.score([], self.confirm, "confirm base")[1]
+        p = self.score(adopted, self.confirm, "confirm pick", ref=b)[1]
+        level = float(self.t.get("confirm_level", 0.95))
+        if self.stopped:
+            k, hi = self.stopped
+            self.lines.append(f"confirm on {len(self.confirm)} fresh train songs: stopped after {k} songs, "
+                              f"significantly worse (gain {np.nanmean(p - b):+.4f}, upper bound {hi:+.4f}) -> not confirmed")
+            return [], float(np.nanmean(p - b)), hi
+        d = p - b
+        rng = np.random.default_rng(int(self.t["seed"]))
+        lo = float(np.percentile(rng.choice(d, (int(self.plan["evaluation"]["bootstrap"]), d.size)).mean(axis=1),
+                                 100 * (1 - level)))
+        ok = lo > 0
+        self.lines.append(f"confirm on {len(self.confirm)} fresh train songs: gain {d.mean():+.4f}, one-sided "
+                          f"{level:.0%} lower bound {lo:+.4f} -> " + ("confirmed" if ok else "not confirmed"))
+        if not ok:
+            return [], float(d.mean()), lo
+        return self._guarded(adopted, self.confirm), float(d.mean()), lo
 
     def _group(self, g: dict) -> dict:
         dims = dims_of(self.cfg, g["params"], g.get("spaces"))
@@ -295,13 +362,23 @@ class Tuner:
         pts = grid(dims)
         trials = group_trials(self.t, g)
         if sampler == "grid" or (sampler == "auto" and pts and len(pts) <= trials):
-            cand = []
+            cand, self.n_stopped = [], 0
             for i, p in enumerate(pts, 1):
                 bars.run(detail=f"candidate {i}/{len(pts)}: {' '.join(overrides(p, dims))}")
-                cand.append((p, *self.score(overrides(p, dims))[:2]))
+                m, y, _ = self.score(overrides(p, dims), ref=base_y)
+                if self.stopped:
+                    self.n_stopped += 1
+                else:
+                    cand.append((p, m, y))
         else:
-            cand = self.tpe(dims, trials, base_mean, g)
-        k = max(2, len(cand))
+            cand = self.tpe(dims, trials, base_mean, g, base_y)
+        if self.n_stopped:
+            self.lines.append(f"early stops: {self.n_stopped} candidates significantly worse than the base (not picked)")
+        if not cand:
+            self.lines += ["every candidate stopped early: nothing better than the base", ""]
+            return {"name": g["name"], "adopted": [], "gain": None, "threshold": None,
+                    "confirm_gain": None, "confirm_lower": None, "pick": list(self.base)}
+        k = max(2, len(cand) + self.n_stopped)
         thr = max(float(self.t["min_gain"]), sd * math.sqrt(2 * math.log(k)))
         best = max(cand, key=lambda c: c[1])
         near = [c for c in cand if c[1] >= best[1] - thr]
@@ -309,9 +386,10 @@ class Tuner:
         gain = pick[1] - base_mean
         adopted = overrides(pick[0], dims) if gain > thr else []
         why = "" if adopted else " (gain within the threshold)"
+        conf_gain = conf_lo = None
         if adopted:
-            adopted = self._guarded(adopted)
-            why = "" if adopted else " (guard)"
+            adopted, conf_gain, conf_lo = self._confirmed(adopted)
+            why = "" if adopted else (" (guard)" if conf_lo is None or conf_lo > 0 else " (not confirmed on fresh songs)")
         if g.get("objective"):
             self.lines.append(f"objective of this group: {g['objective']}")
             if adopted:                               # its own metric up, the plan's objective must hold
@@ -335,13 +413,14 @@ class Tuner:
         # the pick also when not adopted (guard, threshold): a module comparison (tuned against tuned) needs
         # each module's best settings, and the decision is the comparison's, on songs the tuning did not see
         return {"name": g["name"], "adopted": adopted, "gain": gain, "threshold": thr,
+                "confirm_gain": conf_gain, "confirm_lower": conf_lo,
                 "pick": prior + (overrides(pick[0], dims) if gain > 0 else [])}
 
-    def tpe(self, dims: list[Dim], trials: int, base_mean: float, g: dict | None = None) -> list:
+    def tpe(self, dims: list[Dim], trials: int, base_mean: float, g: dict | None = None, base_y=None) -> list:
         import optuna
         optuna.logging.set_verbosity(optuna.logging.WARNING)
         study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=int(self.t["seed"])))
-        cand, best, since = [], -1e9, 0
+        cand, best, since, self.n_stopped = [], -1e9, 0, 0
         for i in range(1, trials + 1):
             tr = study.ask()
             point = {}
@@ -355,9 +434,12 @@ class Tuner:
                 else:
                     point[d.key] = tr.suggest_float(d.key, float(d.low), float(d.high), log=d.log)
             bars.run(detail=f"trial {i}/{trials} (TPE, stops early without gains): {' '.join(overrides(point, dims))}")
-            m, y, _ = self.score(overrides(point, dims))
-            study.tell(tr, m)
-            cand.append((point, m, y))
+            m, y, _ = self.score(overrides(point, dims), ref=base_y)
+            study.tell(tr, m)                         # stopped: its estimated mean (well below the base)
+            if self.stopped:
+                self.n_stopped += 1
+            else:
+                cand.append((point, m, y))
             since = 0 if m > best + float(self.t["min_gain"]) else since + 1
             best = max(best, m)
             if since >= patience(self.t, len(dims), g):
@@ -365,8 +447,11 @@ class Tuner:
         surf = _surface_optimum(cand, dims)
         if surf is not None:
             bars.run(detail=f"response surface optimum: {' '.join(overrides(surf, dims))}")
-            m, y, _ = self.score(overrides(surf, dims))
-            cand.append((surf, m, y))
+            m, y, _ = self.score(overrides(surf, dims), ref=base_y)
+            if self.stopped:
+                self.n_stopped += 1
+            else:
+                cand.append((surf, m, y))
         return cand
 
     # --- run

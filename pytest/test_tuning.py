@@ -140,6 +140,7 @@ def test_a_smaller_run_changes_only_the_songs_and_is_never_adoptable(tmp_path):
     plan_mod.fewer_songs(p, 5, "engines")
     assert p["experiments"]["engines"]["songs"]["n"] == 5 and p["tuning"]["songs"]["n"] == 5
     assert p["tuning"]["holdout"]["n"] == 5 and p["tuning"]["trials"] == trials          # same run, fewer songs
+    assert p["tuning"]["confirm"]["n"] == 5 and p["tuning"]["confirm"]["skip"] == PLAN["tuning"]["confirm"]["skip"]
     cand = tmp_path / "candidate.yaml"
     cand.write_text("name: candidate\nsongs: 5\nplan_songs: 50\noverrides: [notes.merge.slides=true]\n")
     with pytest.raises(SystemExit, match="5 of 50 songs"):
@@ -242,7 +243,7 @@ def test_a_group_records_its_pick_also_when_the_guard_stops_it():
     t.noise_sd = lambda dims: (0.0, "deterministic")
     good = "notes.fill_pitch.replace=unsure"
 
-    def score(ov, label=None):
+    def score(ov, label=None, **k):
         guard = t.obj == {"sum": {"note_score": 1.0}}
         y = np.full(6, 0.5) + (0.1 if good in ov else 0.0) * (-1 if guard else 1) + np.arange(6) * 1e-3
         return float(y.mean()), y, None
@@ -251,6 +252,90 @@ def test_a_group_records_its_pick_also_when_the_guard_stops_it():
     r = t._group(g)
     assert r["adopted"] == [] and "significantly worse" in "\n".join(t.lines)
     assert r["pick"][0] == "w=1" and good in r["pick"]
-    t.score = lambda ov, label=None: (0.5 - (0.1 if ov else 0.0), np.full(6, 0.5 - (0.1 if ov else 0.0)), None)
+    t.score = lambda ov, label=None, **k: (0.5 - (0.1 if ov else 0.0), np.full(6, 0.5 - (0.1 if ov else 0.0)), None)
     t.lines = []
     assert t._group(g)["pick"] == ["w=1"]                  # nothing better than the base
+
+
+def test_no_search_or_experiment_uses_the_confirm_songs():
+    """Train subsets are prefixes of one seeded order: the confirm songs start after every other train selection."""
+    c = PLAN["tuning"]["confirm"]
+    sels = [PLAN["tuning"]["songs"]] + [e["songs"] for e in PLAN["experiments"].values()]
+    ends = [int(x.get("skip") or 0) + int(x["n"]) for x in sels if x.get("split") == "train" and x.get("n")]
+    assert c["split"] == "train" and int(c["skip"]) >= max(ends)
+
+
+def test_a_search_gain_the_fresh_songs_do_not_confirm_is_not_adopted():
+    """The winner's curse: a pick clears the threshold on the search songs, where it was selected; it is
+    adopted only if it also gains on the confirm songs. The pick is recorded either way."""
+    from types import SimpleNamespace as NS
+
+    import numpy as np
+    t = tuning.Tuner.__new__(tuning.Tuner)
+    t.cfg, t.with_, t.base, t.lines, t.obj = CFG, [], [], [], PLAN["objective"]
+    t.t = {**PLAN["tuning"], "effect_probe": False, "sampler": "grid", "min_gain": 0.001}
+    t.plan = {**PLAN, "guard": []}
+    t.songs = [NS(name=f"s{i}", edition=f"e{i % 2}") for i in range(6)]
+    t.confirm = [NS(name=f"c{i}", edition=f"e{i % 2}") for i in range(8)]
+    t.progress = t.expect = lambda *a, **k: None
+    t.group_jobs = lambda *a, **k: 0
+    t.noise_sd = lambda dims: (0.0, "deterministic")
+    good = "notes.fill_pitch.replace=unsure"
+    g = {"name": "pitch fill", "params": ["notes.fill_pitch.enabled", "notes.fill_pitch.replace"]}
+
+    def scorer(fresh_gain):
+        def score(ov, songs=None, label=None, ref=None):
+            fresh = songs is t.confirm
+            n = len(songs or t.songs)
+            jitter = np.where(np.arange(n) % 2, 0.01, -0.01)       # songs differ; the mean does not
+            gain = (fresh_gain if fresh else 0.05) if good in ov else 0.0
+            y = np.full(n, 0.5) + gain + (jitter if good in ov and fresh else 0.0)
+            return float(y.mean()), y, None
+        return score
+
+    t.score = scorer(0.0)                                          # gains on the search songs only
+    r = t._group(g)
+    assert r["adopted"] == [] and "not confirmed" in "\n".join(t.lines)
+    assert good in r["pick"] and r["confirm_lower"] <= 0
+    t.lines, t.base, t.score = [], [], scorer(0.03)                # gains on the fresh songs too
+    r = t._group(g)
+    assert good in r["adopted"] and r["confirm_gain"] == pytest.approx(0.03) and r["confirm_lower"] > 0
+
+
+def test_early_stop_needs_min_songs_and_a_ci_below_zero():
+    from evaluation import early_stop
+    s = {"level": 0.95, "min_songs": 5}
+    assert early_stop.worse([-0.05] * 4 + [float("nan")], s) is None                  # 4 songs: too few
+    assert early_stop.worse([-0.05, -0.04, -0.06, -0.05, -0.05], s) < 0
+    assert early_stop.worse([-0.05, 0.04, -0.06, 0.05, -0.01], s) is None             # within the songs' noise
+    assert early_stop.settings({"evaluation": {"early_stop": {"min_songs": 3}}}, {"early_stop": False}) is None
+    assert early_stop.settings({"evaluation": {}}) is None
+    assert early_stop.settings(PLAN)["min_songs"] == 5
+
+
+def test_a_trial_stops_once_significantly_worse_and_is_not_picked():
+    """score(ref=base) hands the engine a stop: the remaining songs never run, the trial's mean is estimated
+    from the songs it ran, and it does not count as a candidate."""
+    from types import SimpleNamespace as NS
+
+    import numpy as np
+
+    class Eng:
+        def evaluate(self, jobs, stop=None):
+            out = []
+            for j in jobs:                                    # one at a time: stops take effect at once
+                r = NS(job=j, status="computed", values={"x": 0.4 if "bad" in j.overrides else 0.5}, key=None)
+                out.append(r)
+                if stop and stop(r):
+                    break
+            return out
+    t = tuning.Tuner.__new__(tuning.Tuner)
+    t.base, t.jobs_done, t.obj = [], 0, {"sum": {"x": 1.0}}
+    t.es, t.eng = {"level": 0.95, "min_songs": 5}, Eng()
+    t.songs = [NS(name=f"s{i}") for i in range(20)]
+    base = 0.5 + np.where(np.arange(20) % 2, 0.01, -0.01)                # songs differ, 'good' equals the base
+    m, y, res = t.score(["bad"], ref=base)
+    assert len(res) == 5 and t.stopped[0] == 5 and t.stopped[1] < 0 and np.isnan(y[5:]).all()
+    assert m == pytest.approx(base.mean() + np.nanmean(y - base))
+    m, y, res = t.score(["good"], ref=base)
+    assert len(res) == 20 and t.stopped is None
