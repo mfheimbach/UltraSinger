@@ -340,7 +340,7 @@ stages:
       claim_gap:
         value: 0.0
         doc: 's; a note GAME finds in a pause between syllables joins the nearest syllable this close (0: dropped)'
-        space: [0.0, 0.15, 0.3, 0.6, 1.0]
+        space: {low: 0.0, high: 1.0}
       gpu_max_chunk_seconds:
         value: 35.0
         doc: longer chunks always run on CPU (GPU memory grows with length^2;

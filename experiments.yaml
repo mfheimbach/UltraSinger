@@ -99,8 +99,8 @@ experiments:              # us exp <name>
       phoneme_onto_claim: [segment.phoneme_starts.enabled=true, segment.onto_notes.enabled=true, segment.game.claim_gap=0.3]
     reference: current
     report: [paired]
-  word_placement_combine: # the claim methods combined: snap_voicing x onto_notes x claim_gap (2x2x2) + phoneme_starts on
-    songs: {split: train, n: 20, skip: 30}       # the full combination; train songs 31-50 (no placement choice used them)
+  word_placement_combine: # the claim methods combined (snap_voicing x onto_notes x claim_gap, + phoneme_starts) and their order
+    songs: {split: train, n: 20}
     configs:
       current: []
       claim: [segment.game.claim_gap=0.3]
@@ -111,7 +111,20 @@ experiments:              # us exp <name>
       onto_snap: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true]
       onto_snap_claim: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3]
       phoneme_onto_snap_claim: [segment.phoneme_starts.enabled=true, segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3]
+      # orders (default: phoneme_starts, snap_voicing, onto_notes, game)
+      onto_then_snap_claim: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3, segment.snap_voicing.after=segment.onto_notes]
+      onto_claim_then_snap: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3, segment.snap_voicing.after=segment.game]
+      onto_then_phoneme_snap_claim: [segment.phoneme_starts.enabled=true, segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3, segment.phoneme_starts.after=segment.onto_notes]
     reference: onto_claim                        # the would-be default; configurations clearly below it stop early
+    report: [paired]
+  placement_tuned:        # the joint placement tunings (both orders) against onto_claim, on songs the 15-song tunings did not see
+    songs: {split: train, n: 15, skip: 15}
+    configs:
+      current: []
+      onto_claim: [segment.onto_notes.enabled=true, segment.game.claim_gap=0.3]
+      joint_tuned: {candidate: word placement (joint), pick: true}
+      joint_snap_after_onto_tuned: {candidate: "word placement (joint, snap after onto)", pick: true}
+    reference: onto_claim
     report: [paired]
   word_placement:         # moving words to where they are sung: strategies against the current configuration
     songs: {split: train, n: 20}
@@ -225,6 +238,16 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     params: [segment.phoneme_starts.backend, segment.phoneme_starts.min_lead, segment.phoneme_starts.min_margin]
   - name: GAME gap notes          # notes in pauses join the neighbouring syllable (strategy 2)
     params: [segment.game.claim_gap]
+  - name: word placement (joint)  # the strategies switched and set together, onto_notes on (confirmed 2026-12-08)
+    with: [segment.onto_notes.enabled=true]
+    trials: 200
+    patience: 50
+    params: [segment.phoneme_starts.enabled, segment.phoneme_starts.min_lead, segment.phoneme_starts.min_margin, segment.snap_voicing.enabled, segment.snap_voicing.offset, segment.snap_voicing.max_shift, segment.snap_voicing.conf, segment.onto_notes.pause, segment.onto_notes.max_shift, segment.onto_notes.skip_note, segment.onto_notes.no_note, segment.onto_notes.split, segment.game.claim_gap]
+  - name: word placement (joint, snap after onto)   # the same in another order: tuned against tuned
+    with: [segment.onto_notes.enabled=true, segment.snap_voicing.after=segment.onto_notes]
+    trials: 200
+    patience: 50
+    params: [segment.phoneme_starts.enabled, segment.phoneme_starts.min_lead, segment.phoneme_starts.min_margin, segment.snap_voicing.enabled, segment.snap_voicing.offset, segment.snap_voicing.max_shift, segment.snap_voicing.conf, segment.onto_notes.pause, segment.onto_notes.max_shift, segment.onto_notes.skip_note, segment.onto_notes.no_note, segment.onto_notes.split, segment.game.claim_gap]
   - name: words onto free notes   # GAME without windows, syllables placed onto its notes (strategy 3)
     with: [segment.onto_notes.enabled=true]
     trials: 40
