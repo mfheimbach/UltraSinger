@@ -119,11 +119,12 @@ experiments:              # us exp <name>
     report: [paired]
   claim_gap_look:         # for looking at the charts (lines view): does a high claim_gap fragment notes? run with --steps
     songs: {split: train, n: 5}
-    configs:
-      claim_0: [segment.game.claim_gap=0.0]
-      claim_03: [segment.game.claim_gap=0.3]                # the working best
-      claim_065: [segment.game.claim_gap=0.65]              # the joint tuning's pick
+    configs:                                     # the working best spelled out (best: false), so the Bench's configuration list finds them
+      claim_0: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, segment.game.claim_gap=0.0]
+      claim_03: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, segment.game.claim_gap=0.3]
+      claim_065: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, segment.game.claim_gap=0.65]
     reference: claim_03
+    best: false
     early_stop: false
     report: [paired]
   disabled_stages:        # screening: each stage that is off, at a few settings across its range, on top of the working best;
