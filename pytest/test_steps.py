@@ -57,7 +57,7 @@ def test_the_engine_measures_steps_on_request_and_reuses_them(tmp_path, monkeypa
     text = open(chart, encoding="utf-8").read()
     calls = []
 
-    def fake_run(self, s, p, measure=False):
+    def fake_run(self, s, p, measure=False, cancelled=None):
         calls.append(measure)
         return text, ([(0, "notes.from_pitch", "notes", "note_score", 0.5)] if measure else []), []
     monkeypatch.setattr(eng_mod.Engine, "_run", fake_run)

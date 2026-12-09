@@ -147,7 +147,7 @@ class Engine:
                 if job.label in stopped:
                     return None
                 bars.song_started(f"{job.label} | {job.song.name}")
-                return self._one(job)
+                return self._one(job, cancelled=lambda: job.label in stopped)
         import logging
 
         from pipeline import bars
@@ -186,7 +186,7 @@ class Engine:
                             planned -= len(skipped)
                             bars.skipped(len(skipped))
                             log.info(f"early stop: {lb} is significantly worse than its reference; "
-                                     f"{len(skipped)} of its jobs not run")
+                                     f"{len(skipped)} of its jobs not started, running ones end at their next step")
                 except BaseException:           # stopped (Ctrl-C, us ui stop): the queued jobs never start
                     for f in futs:
                         f.cancel()
@@ -196,7 +196,9 @@ class Engine:
         order = {id(j): i for i, j in enumerate(jobs)}
         return sorted(results, key=lambda r: order[id(r.job)])
 
-    def _one(self, job: Job) -> Result:
+    def _one(self, job: Job, cancelled=None) -> Result | None:
+        """None: the job's label stopped early while it ran (it ends at its next step, nothing stored)."""
+        from pipeline.core import Cancelled
         t = time.time()
         try:
             p = self.pipeline(job.song, job.overrides)
@@ -217,7 +219,7 @@ class Engine:
                 need_steps = False
             if chart is None or need_steps:
                 fresh = chart is None
-                chart, rows, views = self._run(job.song, p, measure=self.steps)
+                chart, rows, views = self._run(job.song, p, measure=self.steps, cancelled=cancelled)
                 if self.steps:
                     self.store.put_steps(job.song.name, sha, key, self.mversion, rows)
                     self.store.put_views(job.song.name, sha, key, views)
@@ -226,10 +228,12 @@ class Engine:
             self.store.put(job.song.name, sha, key, job.label, json.dumps(job.overrides), self.device,
                            chart, time.time() - t, self.mversion, values)
             return Result(job, key, values, status, seconds=time.time() - t)
+        except Cancelled:
+            return None
         except Exception:  # noqa: BLE001  (one failed job never stops the others)
             return Result(job, None, None, "failed", traceback.format_exc(), seconds=time.time() - t)
 
-    def _run(self, song: Song, p, measure: bool = False) -> tuple[str, list, list]:
+    def _run(self, song: Song, p, measure: bool = False, cancelled=None) -> tuple[str, list, list]:
         """The chart, and with measure every checkpoint after its step against the chart:
         [(position, step, artifact, metric, value)] (evaluation.metrics.steps), and what each checkpoint
         artifact was: [{position, step, artifact, data}] (evaluation.lines.view)."""
@@ -270,7 +274,8 @@ class Engine:
         try:
             ctx = Context(cache_dir=os.path.join(self.work, "cache", slug(song.name)), output_dir=out,
                           device=self.device, basename=f"{gt.artist} - {gt.title}", verbose=self.verbose,
-                          extra={"strict": True})    # a broken stage output fails the job, never scores
+                          extra={"strict": True,      # a broken stage output fails the job, never scores
+                                 **({"cancelled": cancelled} if cancelled else {})})
             store = {"audio.mix": os.path.abspath(gt.audio_path()),
                      "media": media_from_filename(gt.audio_path(), gt.artist, gt.title)}
             res = p.run(ctx, store, observe if measure else None)

@@ -529,7 +529,7 @@ class Tuner:
             results.append(self.group(groups[n]))
         self.jobs_ahead = 0
         if self.base == self.best:                     # nothing changed: current against itself tells nothing
-            self.lines += ["## Holdout", "", "nothing adopted and no --with configuration: holdout not run", ""]
+            self.lines += ["## Holdout", "", "nothing adopted beyond what the run started from: holdout not run", ""]
             self.expect(0)                             # the bar counted the holdout's jobs: done now
             bars.run("tune · done", total=len(names) + 1, done=len(names) + 1, detail="holdout not needed")
             return self._write(small, results, None, None, [])

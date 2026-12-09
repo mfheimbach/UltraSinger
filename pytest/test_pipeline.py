@@ -268,3 +268,15 @@ def test_run_tells_an_observer_what_each_step_wrote():
         Pipeline([StepSpec(use="test.strip"), StepSpec(use="test.upper", id="up")]).run(
             _ctx(tmp), {"text": " ab "}, lambda step, written: seen.append((step, written)))
     assert seen == [("test.strip", {"text": "ab"}), ("up", {"text": "AB"})]
+
+
+def test_a_cancelled_run_ends_before_its_next_step():
+    """ctx.extra["cancelled"] (an early stop) is checked before every step."""
+    from pipeline.core import Cancelled
+    CALLS.clear()
+    p = Pipeline([StepSpec(use="test.upper"), StepSpec(use="test.strip")])
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _ctx(tmp, extra={"cancelled": lambda: CALLS == ["upper"], "no_cache": True})
+        with pytest.raises(Cancelled):
+            p.run(ctx, {"text": " a "})
+    assert CALLS == ["upper"]

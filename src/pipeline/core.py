@@ -179,9 +179,16 @@ def _jsonable(o):
 
 # ----------------------------------------------------------------------------- stages
 
+
+
+class Cancelled(Exception):
+    """Raised between steps when ctx.extra["cancelled"]() says the run is no longer wanted (an early stop)."""
+
+
 @dataclass
 class Context:
-    """Run-wide information every stage may use (not an artifact: not part of cache keys)."""
+    """Run-wide information every stage may use (not an artifact: not part of cache keys).
+    extra["cancelled"]: a callable checked before every step; True ends the run with Cancelled."""
     cache_dir: str
     output_dir: str
     device: str = "cpu"
@@ -600,7 +607,10 @@ class Pipeline:
             ctx.extra["audio_seconds"] = audio_seconds(store["audio.mix"])
         lineage: dict[str, list] = store.setdefault("_lineage", {})
         refs = {id(st): (spec.ref or st.id) for spec, st in zip(self.specs, self.stages)}
+        cancelled = ctx.extra.get("cancelled")
         for st in self.stages:
+            if cancelled is not None and cancelled():
+                raise Cancelled(st.id)
             args = {slot: store[art] for slot, art in st.input_names.items() if art in store}
             # provenance: ordered, de-duplicated chain of steps behind every input, then this step
             chain, seen = [], set()
