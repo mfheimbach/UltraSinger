@@ -182,13 +182,13 @@ def _jsonable(o):
 
 
 class Cancelled(Exception):
-    """Raised between steps when ctx.extra["cancelled"]() says the run is no longer wanted (an early stop)."""
+    """Raised between steps when Pipeline.run's cancelled() says the run is no longer wanted (an early stop)."""
 
 
 @dataclass
 class Context:
-    """Run-wide information every stage may use (not an artifact: not part of cache keys).
-    extra["cancelled"]: a callable checked before every step; True ends the run with Cancelled."""
+    """Run-wide information every stage may use (not an artifact: not part of cache keys). It is sent to the
+    stage workers, so everything in it must pickle (no lambdas or local functions)."""
     cache_dir: str
     output_dir: str
     device: str = "cpu"
@@ -592,7 +592,7 @@ class Pipeline:
         return {"order": [ref[id(st)] for st in self.stages], "steps": steps, "groups": groups,
                 "modules": modules, "problems": problems, "notes": notes}
 
-    def run(self, ctx: Context, store: dict, observe=None) -> dict:
+    def run(self, ctx: Context, store: dict, observe=None, cancelled=None) -> dict:
         """Every step in order; observe(step, artifacts) after each step, with the name overrides use and
         the artifacts it wrote ({artifact: value}; the evaluation measures checkpoints with it)."""
         # production order matters for "a|b" slots (most recent wins); it travels with the store,
@@ -607,8 +607,7 @@ class Pipeline:
             ctx.extra["audio_seconds"] = audio_seconds(store["audio.mix"])
         lineage: dict[str, list] = store.setdefault("_lineage", {})
         refs = {id(st): (spec.ref or st.id) for spec, st in zip(self.specs, self.stages)}
-        cancelled = ctx.extra.get("cancelled")
-        for st in self.stages:
+        for st in self.stages:                         # cancelled: checked here, never sent to a worker
             if cancelled is not None and cancelled():
                 raise Cancelled(st.id)
             args = {slot: store[art] for slot, art in st.input_names.items() if art in store}

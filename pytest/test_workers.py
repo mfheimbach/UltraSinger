@@ -158,3 +158,15 @@ def test_out_of_gpu_memory_is_retried_once_with_the_card_to_itself():
         assert "test.w.other@cuda" not in workers._runner(S).gpu
         with pytest.raises(RuntimeError, match="out of memory"):            # only once
             _run_cuda("test.w.oom_once", tmp, marker=os.path.join(tmp, "m2"), always=True)
+
+
+def test_an_early_stop_check_works_with_stage_workers():
+    """The cancel check (a lambda over the engine's stopped labels) stays in this process: the context sent to
+    a worker must pickle (2026-12-10: it did not, and every job failed with isolate: all)."""
+    import pickle
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Pipeline([StepSpec(use="test.w.pid")], runner=S)
+        ctx = Context(cache_dir=tmp, output_dir=tmp, verbose=False)
+        out = p.run(ctx, {"text": "x"}, cancelled=lambda: False)
+        assert out["pid"] != os.getpid()                 # it ran in a worker
+        pickle.dumps(ctx)                               # nothing unpicklable was put into the context

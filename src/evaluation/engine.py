@@ -274,11 +274,10 @@ class Engine:
         try:
             ctx = Context(cache_dir=os.path.join(self.work, "cache", slug(song.name)), output_dir=out,
                           device=self.device, basename=f"{gt.artist} - {gt.title}", verbose=self.verbose,
-                          extra={"strict": True,      # a broken stage output fails the job, never scores
-                                 **({"cancelled": cancelled} if cancelled else {})})
+                          extra={"strict": True})    # a broken stage output fails the job, never scores
             store = {"audio.mix": os.path.abspath(gt.audio_path()),
                      "media": media_from_filename(gt.audio_path(), gt.artist, gt.title)}
-            res = p.run(ctx, store, observe if measure else None)
+            res = p.run(ctx, store, observe if measure else None, cancelled=cancelled)
             with open(res["file.txt"], encoding="utf-8") as f:
                 return f.read(), rows, views
         finally:
