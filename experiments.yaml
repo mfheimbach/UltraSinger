@@ -117,6 +117,15 @@ experiments:              # us exp <name>
       onto_then_phoneme_snap_claim: [segment.phoneme_starts.enabled=true, segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3, segment.phoneme_starts.after=segment.onto_notes]
     reference: onto_claim                        # the would-be default; configurations clearly below it stop early
     report: [paired]
+  claim_gap_look:         # for looking at the charts (lines view): does a high claim_gap fragment notes? run with --steps
+    songs: {split: train, n: 5}
+    configs:
+      claim_0: [segment.game.claim_gap=0.0]
+      claim_03: [segment.game.claim_gap=0.3]                # the working best
+      claim_065: [segment.game.claim_gap=0.65]              # the joint tuning's pick
+    reference: claim_03
+    early_stop: false
+    report: [paired]
   disabled_stages:        # screening: each stage that is off, at a few settings across its range, on top of the working best;
     songs: {split: train, n: 3}                  # 3 songs: a gradient, not a decision (is there room beyond its default?)
     configs:                                     # octave_repair, golden, freestyle later (Mo, 2026-12-09)
