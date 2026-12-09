@@ -34,6 +34,13 @@ Method (experiments.yaml tuning):
   - guard in the selection: the pick is the best candidate whose guard metrics (plan `guard`, e.g.
     note_score) are not significantly worse than the base on the search songs; the objective alone can be
     raised by changes the guard rejects (claim_gap fragments notes: same sung time, more notes)
+  - sampler (tuning.sampler / a group's sampler): grid (every choice combination) | tpe | hybrid | auto (grid
+    when everything is a choice and fits the trials, else hybrid). hybrid: the choice combinations are grid
+    cells, each with its own TPE over the continuous settings active in it; the cells take turns proposing and
+    every proposal runs in every live cell (paired across cells at the same point). After
+    hybrid_min_rounds rounds a cell significantly worse than the best cell over the shared points (paired over
+    songs, 95% t interval) is dropped, and so is a cell whose last two points both stopped early; more than
+    hybrid_max_cells cells, or none with a continuous setting: plain TPE
   - early stop (evaluation.early_stop): a candidate significantly worse than the base on the songs done so
     far stops there; it tells TPE its estimated mean and is never picked; a pick stopped on the confirm
     songs is not confirmed
@@ -421,8 +428,10 @@ class Tuner:
                     self.n_stopped += 1
                 else:
                     cand.append((p, m, y))
-        else:
+        elif sampler == "tpe":
             cand = self.tpe(dims, trials, base_mean, g, base_y)
+        else:
+            cand = self.hybrid(dims, trials, base_mean, g, base_y)
         if self.n_stopped:
             self.lines.append(f"early stops: {self.n_stopped} candidates significantly worse than the base (not picked)")
         if not cand:
@@ -514,6 +523,105 @@ class Tuner:
             else:
                 cand.append((surf, m, y))
         return cand
+
+    def hybrid(self, dims: list[Dim], trials: int, base_mean: float, g: dict | None = None, base_y=None) -> list:
+        """Grid over the choice combinations (cells) x TPE over the continuous settings, one TPE per cell; see the
+        module docstring. Candidates as tpe(): (point, mean, per song)."""
+        import optuna
+        optuna.logging.set_verbosity(optuna.logging.WARNING)
+        from evaluation import early_stop
+        cells = grid([d for d in dims if d.kind == "choice"])
+
+        def active(d, cell):
+            return d.parent is None or cell.get(d.parent[0]) == d.parent[1]
+        cont = [[d for d in dims if d.kind != "choice" and active(d, c)] for c in cells]
+        if len(cells) <= 1 or len(cells) > int(self.t.get("hybrid_max_cells", 6)) or not any(cont):
+            if len(cells) > 1:
+                self.lines.append(f"hybrid: {len(cells)} choice combinations (more than hybrid_max_cells): plain TPE")
+            return self.tpe(dims, trials, base_mean, g, base_y)
+        seed = int(self.t["seed"])
+        studies = {i: optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=seed + i))
+                   for i in range(len(cells)) if cont[i]}
+        name = lambda i: " ".join(overrides(cells[i], dims)) or "(defaults)"   # noqa: E731
+        self.lines.append(f"hybrid: {len(cells)} cells ({'; '.join(name(i) for i in range(len(cells)))}), "
+                          f"TPE over {len({d.key for c in cont for d in c})} continuous settings")
+
+        def suggest(tr, d):
+            if d.kind == "int":
+                return tr.suggest_int(d.key, int(d.low), int(d.high), log=d.log)
+            return tr.suggest_float(d.key, float(d.low), float(d.high), log=d.log)
+        cand, self.n_stopped = [], 0
+        rec: dict[int, dict[int, np.ndarray]] = {i: {} for i in range(len(cells))}   # cell -> round -> per song
+        stops: dict[int, int] = {i: 0 for i in range(len(cells))}                     # early stops in a row
+        live = list(range(len(cells)))
+        evals, rnd, best, since = 0, 0, -1e9, 0
+        limit = patience(self.t, len(dims), g)
+
+        def run_point(i, point, label):
+            nonlocal evals, best, since
+            bars.run(detail=f"{label} (hybrid): {' '.join(overrides(point, dims))}")
+            m, y, _ = self.score(overrides(point, dims), ref=base_y)
+            evals += 1
+            if self.stopped:
+                self.n_stopped += 1
+            else:
+                cand.append((point, m, y))
+            since = 0 if m > best + float(self.t["min_gain"]) else since + 1
+            best = max(best, m)
+            return m, y
+        for i in range(len(cells)):                    # cells without a continuous setting: one point each
+            if not cont[i] and evals < trials:
+                run_point(i, dict(cells[i]), f"cell {i + 1}/{len(cells)}")
+        min_rounds = int(self.t.get("hybrid_min_rounds", 5))
+        while evals < trials and since < limit:
+            turn = [i for i in live if cont[i]]
+            if not turn:
+                break
+            proposer = turn[rnd % len(turn)]
+            tr = studies[proposer].ask()
+            prop = {d.key: suggest(tr, d) for d in cont[proposer]}
+            for i in turn:
+                if evals >= trials:
+                    break
+                if i == proposer:
+                    t_i = tr
+                else:
+                    keys = {d.key for d in cont[i]}
+                    studies[i].enqueue_trial({k: v for k, v in prop.items() if k in keys})
+                    t_i = studies[i].ask()
+                point = {**cells[i], **{d.key: suggest(t_i, d) for d in cont[i]}}
+                m, y = run_point(i, point, f"round {rnd + 1}, cell {i + 1}/{len(cells)}")
+                studies[i].tell(t_i, m)
+                stops[i] = stops[i] + 1 if self.stopped else 0
+                if not self.stopped:
+                    rec[i][rnd] = y
+            rnd += 1
+            for i in [c for c in live if cont[c] and stops[c] >= 2 and len([x for x in live if cont[x]]) > 1]:
+                live.remove(i)
+                self.lines.append(f"hybrid: dropped {name(i)} after round {rnd}: its last two points stopped early")
+            if rnd >= min_rounds and len(turn) > 1:
+                live = self._drop_cells(live, cont, rec, name, early_stop)
+        self.lines.append(f"hybrid: {rnd} rounds, {evals} evaluations; cells kept: "
+                          f"{'; '.join(name(i) for i in live)}")
+        return cand
+
+    def _drop_cells(self, live: list[int], cont: list, rec: dict, name, early_stop) -> list[int]:
+        """Cells significantly worse than the best cell over the rounds both ran (paired over songs) are dropped."""
+        with_cont = [i for i in live if cont[i]]
+        mean = {i: float(np.mean([v.mean() for v in rec[i].values()])) if rec[i] else -1e9 for i in with_cont}
+        b = max(with_cont, key=lambda i: mean[i])
+        keep = list(live)
+        for c in with_cont:
+            common = sorted(set(rec[b]) & set(rec[c]))
+            if c == b or len(common) < 2:
+                continue
+            d = np.mean([rec[c][r] - rec[b][r] for r in common], axis=0)     # per song, over the shared points
+            hi = early_stop.upper(d, 0.95)
+            if hi is not None and hi < 0:
+                keep.remove(c)
+                self.lines.append(f"hybrid: dropped {name(c)} after {len(common)} shared points: "
+                                  f"{float(d.mean()):+.4f} vs {name(b)} (upper bound {hi:+.4f})")
+        return keep
 
     # --- run
     def run(self, names: list[str]) -> str:

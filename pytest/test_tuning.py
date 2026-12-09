@@ -444,3 +444,74 @@ def test_a_gated_group_runs_only_if_its_screening_found_room(tmp_path):
     write("20261210-030000-2songs", {"fill_unsure": {"gain": -0.5, "songs": 2, "complete": True}}, reduced=True)
     assert t._gate(g) is None and "fill_unsure beat current by +0.0040" in "\n".join(t.lines)
     assert t._gate({"name": "x"}) is None
+
+
+def _hybrid_tuner(score, trials=60):
+    from types import SimpleNamespace as NS
+    t = tuning.Tuner.__new__(tuning.Tuner)
+    t.cfg, t.with_, t.base, t.lines, t.obj = CFG, [], [], [], PLAN["objective"]
+    t.t = {**PLAN["tuning"], "effect_probe": False, "sampler": "hybrid", "min_gain": 0.001, "trials": trials,
+           "patience": 1000, "hybrid_min_rounds": 4}
+    t.plan = {**PLAN, "guard": []}
+    t.songs = [NS(name=f"s{i}", edition=f"e{i % 2}") for i in range(8)]
+    t.progress = t.expect = lambda *a, **k: None
+    t.group_jobs = lambda *a, **k: 0
+    t.noise_sd = lambda dims: (0.0, "deterministic")
+    t.guard_of = {}
+    t.score = score
+    return t
+
+
+def test_hybrid_pairs_every_proposal_across_cells_and_drops_a_dominated_cell():
+    """pitch fill: cells enabled=false | true/unvoiced | true/unsure; max_gap continuous in the two 'true' cells.
+    Every round's point runs in each live cell; 'unsure' is clearly worse and is dropped after the minimum
+    rounds; the best max_gap (near 3) is found in the unvoiced cell."""
+    import numpy as np
+    calls = []
+    jitter = np.linspace(-0.01, 0.01, 8)
+
+    def score(ov, songs=None, label=None, ref=None):
+        d = dict(o.split("=", 1) for o in ov)
+        calls.append(d)
+        on = d.get("notes.fill_pitch.enabled") == "true"
+        gap = float(d.get("notes.fill_pitch.max_gap", 0))
+        v = 0.5 + (0.05 - 0.01 * (gap - 3.0) ** 2 if on else 0.0) - (0.04 if d.get("notes.fill_pitch.replace") == "unsure" else 0)
+        return float(v), np.full(8, v) + jitter, None
+    t = _hybrid_tuner(score)
+    r = t._group({"name": "pitch fill", "params": ["notes.fill_pitch.enabled", "notes.fill_pitch.replace",
+                                                     "notes.fill_pitch.max_gap"]})
+    text = "\n".join(t.lines)
+    assert "hybrid: 3 cells" in text and "dropped notes.fill_pitch.enabled=true notes.fill_pitch.replace=unsure" in text
+    rounds = [c for c in calls if "notes.fill_pitch.max_gap" in c]
+    early = rounds[:8]                                  # the first 4 rounds: one point in both 'true' cells
+    assert [c["notes.fill_pitch.max_gap"] for c in early[0::2]] == [c["notes.fill_pitch.max_gap"] for c in early[1::2]]
+    later = rounds[8 + 2:]                              # after the drop: only the unvoiced cell
+    assert later and all(c.get("notes.fill_pitch.replace") != "unsure" for c in later)
+    gap = float(next(o for o in r["pick"] if o.startswith("notes.fill_pitch.max_gap=")).split("=")[1])
+    assert abs(gap - 3.0) < 0.6 and "notes.fill_pitch.replace=unsure" not in r["pick"]
+
+
+def test_hybrid_falls_back_to_tpe_without_choices():
+    import numpy as np
+
+    def score(ov, songs=None, label=None, ref=None):
+        return 0.5, np.full(8, 0.5), None
+    t = _hybrid_tuner(score, trials=6)
+    t._group({"name": "GAME boundary threshold", "params": ["segment.game.boundary_threshold"]})
+    assert not any(line.startswith("hybrid:") for line in t.lines)
+
+
+def test_hybrid_drops_a_cell_whose_points_keep_stopping_early():
+    import numpy as np
+    t = None
+
+    def score(ov, songs=None, label=None, ref=None):
+        bad = "notes.fill_pitch.replace=unsure" in ov
+        t.stopped = (5, -0.01) if bad else None
+        y = np.full(8, 0.4 if bad else 0.55)
+        return float(y.mean()), y, None
+    t = _hybrid_tuner(score, trials=30)
+    t._group({"name": "pitch fill", "params": ["notes.fill_pitch.enabled", "notes.fill_pitch.replace",
+                                                 "notes.fill_pitch.max_gap"]})
+    text = "\n".join(t.lines)
+    assert "after round 2: its last two points stopped early" in text

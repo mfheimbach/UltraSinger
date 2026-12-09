@@ -184,7 +184,10 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   min_gain: 0.001                # absolute floor of the adoption threshold
   effect_probe: true             # drop dimensions that change no chart ...
   probe_songs: 3                 # ... on this many songs
-  sampler: auto                  # grid when everything is a list and fits the budget, else TPE
+  sampler: auto                  # grid when everything is a list and fits the budget, else hybrid (grid x TPE)
+  hybrid_max_cells: 16           # hybrid: more choice combinations than this -> plain TPE
+  hybrid_min_rounds: 4           # hybrid: rounds before a cell significantly worse than the best is dropped
+                                 # (a cell whose last two points stopped early is dropped at once)
   trials: 50                     # per group unless the group sets its own (trials:)
   patience: 20                   # TPE stops after this many trials without a gain > min_gain ...
   patience_per_dim: 8            # ... or this many per searched dimension, whichever is more (a group's patience: replaces both)
