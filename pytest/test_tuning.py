@@ -372,3 +372,52 @@ def test_the_pick_is_the_best_candidate_the_guard_allows():
     r = t._group({"name": "pitch fill", "params": ["notes.fill_pitch.enabled", "notes.fill_pitch.replace"]})
     assert "notes.fill_pitch.enabled=true" in r["pick"] and "notes.fill_pitch.replace=unsure" not in r["pick"]
     assert r["gain"] == pytest.approx(0.03) and "the best overall fails" in "\n".join(t.lines)
+
+
+def test_best_merge_later_wins_per_setting(tmp_path):
+    from evaluation import best
+    plan = {"evaluation": {"results": str(tmp_path)}}
+    assert best.merge(["a.x=1", "b.after=c", "d.y=2"], ["a.x=3", "b.before=e"]) == ["d.y=2", "a.x=3", "b.before=e"]
+    assert best.overrides(plan) == [] and "empty" in best.table(plan)
+    best.add(plan, "tune g1", ["a.x=1", "a.y=2"])
+    best.add(plan, "exp e l", ["a.x=5"])
+    assert best.overrides(plan) == ["a.y=2", "a.x=5"]
+    assert [e["source"] for e in best.drop(plan, "2")] == ["exp e l"] and best.overrides(plan) == ["a.x=1", "a.y=2"]
+    best.drop(plan, "all")
+    assert best.entries(plan) == []
+
+
+def test_a_run_starts_from_the_working_best(tmp_path, monkeypatch):
+    from evaluation import best
+    plan = {**PLAN, "evaluation": {**PLAN["evaluation"], "results": str(tmp_path)}}
+    monkeypatch.setattr(tuning, "Engine", lambda *a, **k: None)
+    monkeypatch.setattr(tuning, "select", lambda *a, **k: [])
+    best.add(plan, "exp x y", ["segment.onto_notes.enabled=true", "segment.game.claim_gap=0.3"])
+    t = tuning.Tuner(plan, "cpu", with_=["segment.game.claim_gap=0.5"])
+    assert t.base == ["segment.onto_notes.enabled=true", "segment.game.claim_gap=0.3", "segment.game.claim_gap=0.5"]
+    assert tuning.Tuner(plan, "cpu", use_best=False).base == []
+
+
+def test_confirmed_groups_go_into_the_working_best(tmp_path):
+    """Confirmed and guarded groups are added with the run's --with; not from quick checks, small runs,
+    --no-best, a significantly worse holdout, or groups that are alternatives (promote: false)."""
+    from types import SimpleNamespace as NS
+
+    from evaluation import best
+    plan = {**PLAN, "evaluation": {**PLAN["evaluation"], "results": str(tmp_path)}}
+    t = tuning.Tuner.__new__(tuning.Tuner)
+    t.plan, t.t, t.lines, t.with_, t.use_best = plan, PLAN["tuning"], [], ["segment.onto_notes.enabled=true"], True
+    t.songs = t.confirm = [NS(name=f"s{i}") for i in range(15)]
+    alt = next(g["name"] for g in PLAN["tuning"]["groups"] if g.get("promote") is False)
+    res = [{"name": "pitch fill", "adopted": ["notes.fill_pitch.enabled=true"], "gain": 0.02,
+            "confirm_gain": 0.01, "confirm_lower": 0.004},
+           {"name": "onset snapping", "adopted": ["notes.snap_onsets.enabled=true"], "gain": 0.02,
+            "confirm_gain": None, "confirm_lower": None},
+           {"name": alt, "adopted": ["segment.game.claim_gap=0.4"], "gain": 0.02, "confirm_gain": 0.01,
+            "confirm_lower": 0.004}]
+    t._promote(res, 0.01, 0.02, capped=True)
+    t._promote(res, 0.01, -0.001, capped=False)
+    assert best.entries(plan) == []
+    t._promote(res, 0.01, 0.02, capped=False)
+    assert [e["source"] for e in best.entries(plan)] == ["tune pitch fill"]
+    assert best.overrides(plan) == ["segment.onto_notes.enabled=true", "notes.fill_pitch.enabled=true"]

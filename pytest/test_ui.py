@@ -147,7 +147,7 @@ def test_plan_text_check_save_and_add(ui, plan_copy):
     assert code == 400 and "line" in err["error"]
     code, added = _post(base + "/api/plan/add", {"text": text, "experiment": "engines", "name": "late_rosvot",
                                                  "overrides": ["segment.game.use=segment.rosvot", "segment.game.after=notes.from_pitch"]})
-    assert code == 200
+    assert code == 200, added
     new = added["text"]
     assert "late_rosvot: [segment.game.use=segment.rosvot, segment.game.after=notes.from_pitch]" in new
     assert [line for line in new.splitlines() if "late_rosvot" not in line] == text.splitlines()   # comments and layout kept

@@ -1,7 +1,8 @@
 # us queue queues/placement_reselect.yaml --detach   (after queues/placement.yaml; about 1 h)
 # Both joint placement tunings again with the guard in the selection (the best candidate whose note_score is
 # not significantly worse). Same seed, same trials: every trial comes from the store; only the new picks'
-# confirm, the holdout and exp placement_tuned compute.
-- tune --groups "word placement (joint)" --with segment.onto_notes.enabled=true --songs 15
-- tune --groups "word placement (joint) snap after onto" --with segment.onto_notes.enabled=true segment.snap_voicing.after=segment.onto_notes --songs 15
+# confirm, the holdout and exp placement_tuned compute. The tunings with --no-best: the base of the trials in the store, and alternatives
+# write nothing; exp placement_tuned promotes the winner into the working best.
+- tune --groups "word placement (joint)" --with segment.onto_notes.enabled=true --songs 15 --no-best
+- tune --groups "word placement (joint) snap after onto" --with segment.onto_notes.enabled=true segment.snap_voicing.after=segment.onto_notes --songs 15 --no-best
 - exp placement_tuned

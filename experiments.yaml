@@ -117,14 +117,15 @@ experiments:              # us exp <name>
       onto_then_phoneme_snap_claim: [segment.phoneme_starts.enabled=true, segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3, segment.phoneme_starts.after=segment.onto_notes]
     reference: onto_claim                        # the would-be default; configurations clearly below it stop early
     report: [paired]
-  placement_tuned:        # the joint placement tunings (both orders) against onto_claim, on songs the 15-song tunings did not see
+  placement_tuned:        # the placement candidates against the working best ("current"), on songs the 15-song tunings did not see
     songs: {split: train, n: 15, skip: 15}
+    promote: true                                # the winner (significantly above current, guard intact) into the working best
     configs:
       current: []
-      onto_claim: [segment.onto_notes.enabled=true, segment.game.claim_gap=0.3]
+      onto_then_snap_claim: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3, segment.snap_voicing.after=segment.onto_notes]
       joint_tuned: {candidate: word placement (joint), pick: true}
       joint_snap_after_onto_tuned: {candidate: "word placement (joint) snap after onto", pick: true}
-    reference: onto_claim
+    reference: current
     report: [paired]
   word_placement:         # moving words to where they are sung: strategies against the current configuration
     songs: {split: train, n: 20}
@@ -155,6 +156,7 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   holdout: {split: holdout, burned: exclude}   # scores the final combination once; adopt burns these songs
   confirm: {split: train, n: 30, skip: 50}     # fresh train songs 51-80 (no search or experiment uses them): a pick
   confirm_level: 0.95                          # is adopted only if its gain there is above 0 at this one-sided level
+  best_min_songs: 10                           # a run on fewer search or confirm songs never writes results/best.yaml
   noise_seeds: [0, 1, 2, 3, 4]   # seed replicates of the group's random stage (noise SD)
   min_gain: 0.001                # absolute floor of the adoption threshold
   effect_probe: true             # drop dimensions that change no chart ...
@@ -177,15 +179,18 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   - name: segmentation module
     params: [segment.game.use]
   - name: ROSVOT settings          # ROSVOT in place of GAME; with the steps after it: tuned against tuned
+    promote: false                # one of alternatives tuned against tuned: an experiment decides
     with: [segment.game.use=segment.rosvot]
     params: [segment.game.threshold, segment.game.word_bounds]
   # Segmentation and the note-edge steps after it, searched together (Mo, 2026-12-06): edge snapping and timing
   # calibration were fitted on GAME; a module comparison is fair only with them re-fitted (or off) for each module.
   - name: segmentation with edges (GAME)
+    promote: false                # one of alternatives tuned against tuned: an experiment decides
     trials: 150
     patience: 40
     params: [segment.game.boundary_threshold, segment.game.presence_threshold, notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len, notes.calibrate.offset, notes.calibrate.end_extension, notes.calibrate.min_len]
   - name: segmentation with edges (ROSVOT)
+    promote: false                # one of alternatives tuned against tuned: an experiment decides
     with: [segment.game.use=segment.rosvot]
     trials: 150
     patience: 40
@@ -194,25 +199,30 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   # (segmentation, note edges, timing calibration, note pitch: all read the pitch track or the lead stem), each
   # group in its own run (queues/models.yaml), decided by exp models_tuned on songs the tunings did not see.
   - name: notes and pitch (RMVPE)
+    promote: false                # one of alternatives tuned against tuned: an experiment decides
     trials: 200
     patience: 50
     params: [pitch.rmvpe.decode_threshold, notes.from_pitch.conf_threshold, notes.from_pitch.edge_trim, segment.game.boundary_threshold, segment.game.presence_threshold, notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len, notes.calibrate.offset, notes.calibrate.end_extension, notes.calibrate.min_len]
   - name: notes and pitch (CREPE)
+    promote: false                # one of alternatives tuned against tuned: an experiment decides
     with: [pitch.rmvpe.use=pitch.crepe]
     trials: 200
     patience: 50
     params: [pitch.rmvpe.threshold, notes.from_pitch.conf_threshold, notes.from_pitch.edge_trim, segment.game.boundary_threshold, segment.game.presence_threshold, notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len, notes.calibrate.offset, notes.calibrate.end_extension, notes.calibrate.min_len]
   - name: notes and pitch (FCPE)
+    promote: false                # one of alternatives tuned against tuned: an experiment decides
     with: [pitch.rmvpe.use=pitch.fcpe]
     trials: 200
     patience: 50
     params: [pitch.rmvpe.threshold, notes.from_pitch.conf_threshold, notes.from_pitch.edge_trim, segment.game.boundary_threshold, segment.game.presence_threshold, notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len, notes.calibrate.offset, notes.calibrate.end_extension, notes.calibrate.min_len]
   - name: notes and pitch (lead aufr33)
+    promote: false                # one of alternatives tuned against tuned: an experiment decides
     with: [separate.lead.enabled=true, separate.lead.model=mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt]
     trials: 200
     patience: 50
     params: [pitch.rmvpe.decode_threshold, notes.from_pitch.conf_threshold, notes.from_pitch.edge_trim, segment.game.boundary_threshold, segment.game.presence_threshold, notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len, notes.calibrate.offset, notes.calibrate.end_extension, notes.calibrate.min_len]
   - name: notes and pitch (lead gabox)
+    promote: false                # one of alternatives tuned against tuned: an experiment decides
     with: [separate.lead.enabled=true, separate.lead.model=mel_band_roformer_karaoke_gabox_v2.ckpt]
     trials: 200
     patience: 50
@@ -239,15 +249,21 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   - name: GAME gap notes          # notes in pauses join the neighbouring syllable (strategy 2)
     params: [segment.game.claim_gap]
   - name: word placement (joint)  # the strategies switched and set together, onto_notes on (confirmed 2026-12-08)
+    promote: false                # one of alternatives tuned against tuned: an experiment decides
     with: [segment.onto_notes.enabled=true]
     trials: 200
     patience: 50
     params: [segment.phoneme_starts.enabled, segment.phoneme_starts.min_lead, segment.phoneme_starts.min_margin, segment.snap_voicing.enabled, segment.snap_voicing.offset, segment.snap_voicing.max_shift, segment.snap_voicing.conf, segment.onto_notes.pause, segment.onto_notes.max_shift, segment.onto_notes.skip_note, segment.onto_notes.no_note, segment.onto_notes.split, segment.game.claim_gap]
   - name: word placement (joint) snap after onto   # the same in another order: tuned against tuned
+    promote: false                # one of alternatives tuned against tuned: an experiment decides
     with: [segment.onto_notes.enabled=true, segment.snap_voicing.after=segment.onto_notes]
     trials: 200
     patience: 50
     params: [segment.phoneme_starts.enabled, segment.phoneme_starts.min_lead, segment.phoneme_starts.min_margin, segment.snap_voicing.enabled, segment.snap_voicing.offset, segment.snap_voicing.max_shift, segment.snap_voicing.conf, segment.onto_notes.pause, segment.onto_notes.max_shift, segment.onto_notes.skip_note, segment.onto_notes.no_note, segment.onto_notes.split, segment.game.claim_gap]
+  - name: word placement and merging (joint)   # the placement settings with the later step that merges what claim_gap splits
+    trials: 200                   # (slides: short pieces 1-2 semitones off); on top of the working best (order included)
+    patience: 50
+    params: [segment.phoneme_starts.enabled, segment.phoneme_starts.min_lead, segment.phoneme_starts.min_margin, segment.snap_voicing.enabled, segment.snap_voicing.offset, segment.snap_voicing.max_shift, segment.snap_voicing.conf, segment.onto_notes.pause, segment.onto_notes.max_shift, segment.onto_notes.skip_note, segment.onto_notes.no_note, segment.onto_notes.split, segment.game.claim_gap, notes.merge.slides, notes.merge.slide_max_semitones, notes.merge.slide_max_sixteenths, notes.merge.breath_pause_sixteenths, notes.merge.same_pitch_syllables]
   - name: words onto free notes   # GAME without windows, syllables placed onto its notes (strategy 3)
     with: [segment.onto_notes.enabled=true]
     trials: 40

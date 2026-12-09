@@ -98,3 +98,21 @@ def test_every_experiment_configuration_builds_a_valid_pipeline():
         for label, ov in configs(plan, spec, resolve=False).items():      # candidates: checked by name
             problems = load_preset(plan["config"], list(plan["evaluation"]["overrides"]) + ov).validate(INITIAL)
             assert not problems, (name, label, problems)
+
+
+@pytest.mark.parametrize("name", ["experiments.yaml", "config.yaml"])
+def test_no_duplicate_keys(name):
+    """yaml.safe_load lets a later duplicate key win silently (a block pasted twice)."""
+    import yaml
+
+    class Strict(yaml.SafeLoader):
+        pass
+
+    def mapping(loader, node, deep=False):
+        keys = [loader.construct_object(k, deep=deep) for k, _ in node.value]
+        dup = sorted({k for k in keys if keys.count(k) > 1}, key=str)
+        assert not dup, f"{name}: duplicate keys {dup} (line {node.start_mark.line + 1})"
+        return yaml.SafeLoader.construct_mapping(loader, node, deep)
+    Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+    with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+        yaml.load(f, Loader=Strict)

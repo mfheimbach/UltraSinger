@@ -61,10 +61,46 @@ def configs(plan: dict, spec: dict, resolve: bool = True) -> dict[str, list[str]
     return out
 
 
+def _promote(plan: dict, name: str, labels: dict, ref: str, df: pd.DataFrame, n_songs: int, reduced: bool) -> str:
+    """The best configuration whose paired 95% t interval against the reference is above 0 and whose guard
+    metrics are not significantly worse, every song run, into the working best."""
+    from evaluation import best
+    from evaluation.steps_report import half
+    if reduced:
+        return "not updated (a reduced run: --songs)"
+    w = report.with_objective(df, plan["objective"])
+
+    def diff(m: str, lb: str) -> pd.Series:
+        a, b = (w[w["label"] == x].set_index("song")[m] for x in (lb, ref))
+        return (a - b).dropna()
+    found = []
+    for lb in labels:
+        if lb == ref or "objective" not in w:
+            continue
+        d = diff("objective", lb)
+        if len(d) < n_songs:
+            continue                              # stopped early or failed somewhere
+        h = half(list(d))
+        lo = float(d.mean()) - (float("inf") if h is None else h)
+        guard_bad = [m for m in plan.get("guard") or [] if m in w
+                     and float(diff(m, lb).mean()) + (half(list(diff(m, lb))) or 0.0) < 0]
+        if lo > 0 and not guard_bad:
+            found.append((float(d.mean()), lo, lb))
+    if not found:
+        return f"not updated: no configuration is significantly better than {ref} with its guard intact"
+    gain, lo, lb = max(found)
+    best.add(plan, f"exp {name} {lb}", labels[lb], {"gain_vs_reference": gain, "lower": lo, "reference": ref,
+                                                    "songs": n_songs})
+    return f"added {lb} ({gain:+.4f}, lower bound {lo:+.4f} vs {ref}): {labels[lb]}"
+
+
 def run(plan: dict, name: str, device: str, allow_protected: bool = False, progress=None,
-        only: list[str] | None = None, steps: bool = False) -> str:
+        only: list[str] | None = None, steps: bool = False, use_best: bool = True) -> str:
     """only: these configurations and the reference (the rest of the experiment is left out);
-    steps: measure every checkpoint after its step against the chart too (Engine(steps=True))."""
+    steps: measure every checkpoint after its step against the chart too (Engine(steps=True));
+    use_best: every configuration on top of the working best (results/best.yaml; evaluation/best.py), and
+    with `promote: true` the winner is added there."""
+    from evaluation import best
     from pipeline.log import console
     progress = progress or console
     spec = plan["experiments"].get(name)
@@ -81,7 +117,8 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
     es = early_stop.settings(plan, spec) if ref in labels and "paired" in spec["report"] else None
     if es:                                        # the reference first on every song: pairs complete early
         labels = {ref: labels[ref], **{k: v for k, v in labels.items() if k != ref}}
-    jobs = [Job(s, label, ov) for s in songs for label, ov in labels.items()]
+    base = best.overrides(plan) if use_best and spec.get("best", True) else []
+    jobs = [Job(s, label, best.merge(base, ov)) for s in songs for label, ov in labels.items()]
     progress(f"experiment {name}: {len(songs)} songs x {len(labels)} configurations = {len(jobs)} jobs on {device}")
     from pipeline import bars
     bars.run(f"exp {name}", total=1, done=0, detail=f"{len(songs)} songs × {len(labels)} configurations")
@@ -130,6 +167,8 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
     lines = [f"# Experiment {name}" + (f" ({len(songs)} songs, reduced)" if plan.get("songs_override") else ""), "", f"{len(songs)} songs ({spec['songs']}), {len(labels)} configurations, "
              f"device {device}, {(time.time() - t0) / 60:.0f} min; {len(failed)} failed jobs.", "",
              f"objective: {plan['objective']}", ""]
+    if base:
+        lines += [f"every configuration on top of the working best (results/best.yaml): {base}", ""]
     if not df.empty:
         wtab = report.with_objective(df, plan["objective"])
         shown = report.shown(wtab, ev["report_metrics"])
@@ -157,6 +196,9 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
                   f"objective below 0 from {es['min_songs']} songs on); their remaining songs did not run:", ""]
         lines += [f"- {lb}: after {k} of {len(songs)} songs, {m:+.4f} (upper bound {hi:+.4f})"
                   for lb, (k, m, hi) in stops.items()] + [""]
+    if spec.get("promote") and use_best and ref in labels and not df.empty:
+        lines += ["## Working best", "", _promote(plan, name, labels, ref, df, len(songs),
+                                                    bool(plan.get("songs_override"))), ""]
     if failed:
         lines += ["## Failed jobs", ""] + [f"- {r.job.label} | {r.job.song.name}: "
                                           f"{error_summary(r.error)}" for r in failed] + [""]

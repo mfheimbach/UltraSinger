@@ -118,6 +118,8 @@ def parser() -> argparse.ArgumentParser:
                    help="tune in the current configuration with these overrides (e.g. an engine swapped in)")
     t.add_argument("--list", action="store_true")
     for p in (x, t):
+        p.add_argument("--no-best", action="store_true",
+                       help="build on the plain configuration, not the working best (results/best.yaml), and write nothing there")
         p.add_argument("--songs", type=int, default=0, metavar="N",
                        help="the same run on N songs (small, then medium, then the plan's size); below the plan's size never adoptable")
         p.add_argument("--plan", default=PLAN)
@@ -142,6 +144,12 @@ def parser() -> argparse.ArgumentParser:
     v.add_argument("--plan", default=PLAN)
     v.add_argument("--config", help="another configuration than the plan's (e.g. a candidate)")
     v.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    b = sub.add_parser("best", help="the working best (results/best.yaml): settings later runs build on")
+    b.add_argument("action", nargs="?", default="list", choices=["list", "add", "drop"])
+    b.add_argument("what", nargs="*", help="add: --exp NAME LABEL; drop: an entry's number or 'all'")
+    b.add_argument("--exp", metavar="NAME", help="add: the configuration LABEL of this experiment")
+    b.add_argument("--note", default="")
+    b.add_argument("--plan", default=PLAN)
     d = sub.add_parser("adopt", help="write a tuning candidate into config.yaml with a history entry")
     d.add_argument("candidate")
     d.add_argument("--note", default="")
@@ -389,7 +397,8 @@ def _evaluation(a, plan) -> int:
             return 0
         from evaluation import experiments
         only = [x.strip() for x in a.configs.split(",") if x.strip()] or None
-        experiments.run(plan, a.name, device(a.device), a.allow_protected, only=only, steps=a.steps)
+        experiments.run(plan, a.name, device(a.device), a.allow_protected, only=only, steps=a.steps,
+                        use_best=not a.no_best)
     elif a.cmd == "tune":
         from evaluation import tuning
         if a.list:
@@ -404,7 +413,25 @@ def _evaluation(a, plan) -> int:
             groups = {g["name"]: g for g in plan["tuning"]["groups"]}
             names += [n for n in tuning.changed_groups(plan) if n not in names
                       and set(groups[n].get("with") or []) <= set(a.with_)]
-        tuning.Tuner(plan, device(a.device), with_=a.with_).run(names)
+        tuning.Tuner(plan, device(a.device), with_=a.with_, use_best=not a.no_best).run(names)
+    elif a.cmd == "best":
+        from evaluation import best
+        if a.action == "add":
+            from evaluation import experiments
+            if not a.exp or len(a.what) != 1:
+                raise SystemExit("us best add --exp NAME LABEL")
+            spec = plan["experiments"].get(a.exp) or {}
+            labels = experiments.configs(plan, spec) if spec else {}
+            if a.what[0] not in labels:
+                raise SystemExit(f"experiment {a.exp!r}: no configuration {a.what[0]!r} (has {sorted(labels)})")
+            e = best.add(plan, f"exp {a.exp} {a.what[0]} (by hand)", labels[a.what[0]], {"note": a.note})
+            print(f"added {e['overrides']}")
+        elif a.action == "drop":
+            if len(a.what) != 1:
+                raise SystemExit("us best drop N | all")
+            for e in best.drop(plan, a.what[0]):
+                print(f"dropped {e['source']}: {e['overrides']}")
+        print(best.table(plan))
     elif a.cmd == "adopt":
         from evaluation import tuning
         for ov in tuning.adopt(plan, a.candidate, a.note):

@@ -28,6 +28,9 @@ Method (experiments.yaml tuning):
   - ties: among candidates within the threshold of the best, the one with the most `prefer`red values
     (config: faster settings), else the base
   - effect probe on a few songs first: a dimension that changes no chart is dropped
+  - working best (evaluation/best.py): the run starts from results/best.yaml (--no-best: the plain
+    configuration); a group confirmed on fresh songs and passing the guard, with the holdout not
+    significantly worse, adds its --with and adopted overrides there for later runs
   - guard in the selection: the pick is the best candidate whose guard metrics (plan `guard`, e.g.
     note_score) are not significantly worse than the base on the search songs; the objective alone can be
     raised by changes the guard rejects (claim_gap fragments notes: same sung time, more notes)
@@ -165,12 +168,17 @@ class Tuner:
     es: dict | None = None                         # early stop settings (None: off)
     stopped: tuple | None = None                   # the last score's early stop: (songs run, upper bound)
     guard_of: dict = {}                            # overrides -> {guard metric: per-song values} (search songs)
+    best: list = []                                # the working best this run builds on (best.yaml)
 
-    def __init__(self, plan: dict, device: str, progress=None, with_: list[str] | None = None):
+    def __init__(self, plan: dict, device: str, progress=None, with_: list[str] | None = None,
+                 use_best: bool = True):
+        from evaluation import best
         from pipeline.log import console
         self.plan, self.device = plan, device
+        self.use_best = use_best
+        self.best = best.overrides(plan) if use_best else []
         self.with_ = list(with_ or [])
-        self.cfg = config.with_steps(plan["config"], self.with_)   # what the groups search over
+        self.cfg = config.with_steps(plan["config"], self.best + self.with_)   # what the groups search over
         self.t = plan["tuning"]
         self.progress = progress or console
         self.eng = Engine(plan, device)
@@ -182,7 +190,7 @@ class Tuner:
             if both:
                 raise SystemExit(f"tuning: confirm songs overlap the search songs ({len(both)}, e.g. {sorted(both)[0]}): "
                                  f"raise tuning.confirm.skip")
-        self.base: list[str] = list(self.with_)   # the run's configuration + overrides adopted so far
+        self.base: list[str] = self.best + self.with_   # the run's configuration + overrides adopted so far
         self.lines: list[str] = []
         self.obj = plan["objective"]               # the group's objective while it is searched (score)
         self.jobs_done = 0                         # jobs evaluated so far (the run's estimate, bars.expect)
@@ -339,7 +347,7 @@ class Tuner:
         for m, v in c.items():
             if m in b and len(v) == len(b[m]):
                 d = v - b[m]
-                if float(d.mean()) + half(list(d)) < 0:
+                if float(d.mean()) + (half(list(d)) or 0.0) < 0:
                     return False
         return True
 
@@ -495,7 +503,7 @@ class Tuner:
         if not names:
             raise SystemExit("nothing to tune: name groups (--groups) or use --changed")
         for n in names:
-            need = [o for o in groups[n].get("with") or [] if o not in self.with_]
+            need = [o for o in groups[n].get("with") or [] if o not in self.with_ and o not in self.best]
             if need:
                 raise SystemExit(f"group '{n}' is searched only with --with {' '.join(need)}")
         capped = int(self.t.get("max_trials") or 0)
@@ -507,6 +515,8 @@ class Tuner:
             why.append(f"at most {capped} trials per group")
         self.lines = [f"# Tuning {datetime.date.today()}" + (f" ({', '.join(why)}: not adoptable)" if why else ""), "",
                       f"{len(self.songs)} songs ({self.t['songs']}), device {self.device}, objective {self.plan['objective']}", ""]
+        if self.best:
+            self.lines += [f"working best (results/best.yaml): {self.best}", ""]
         if self.with_:
             self.lines += [f"configuration: current with {self.with_}", ""]
         hold = select(self.plan, self.t["holdout"], allow_protected=True)   # the one decision it is for
@@ -518,14 +528,14 @@ class Tuner:
             bars.run(f"tune · {n}", total=len(names) + 1, done=k, detail="")
             results.append(self.group(groups[n]))
         self.jobs_ahead = 0
-        if not self.base:                              # nothing changed: current against itself tells nothing
+        if self.base == self.best:                     # nothing changed: current against itself tells nothing
             self.lines += ["## Holdout", "", "nothing adopted and no --with configuration: holdout not run", ""]
             self.expect(0)                             # the bar counted the holdout's jobs: done now
             bars.run("tune · done", total=len(names) + 1, done=len(names) + 1, detail="holdout not needed")
             return self._write(small, results, None, None, [])
         self.expect(2 * len(hold))
         bars.run("tune · holdout", done=len(names), detail="current configuration")
-        saved, self.base = self.base, []
+        saved, self.base = self.base, list(self.best)     # "current": what this run started from
         cur_m, cur_y, _ = self.score([], hold, "holdout current")
         self.base = saved
         bars.run(detail="candidate")
@@ -537,7 +547,29 @@ class Tuner:
         self.lines += ["## Holdout", "", f"{len(hold)} songs: current {cur_m:.4f} -> candidate {new_m:.4f}, "
                        f"gain {d.mean():+.4f} (95% CI {lo:+.4f} .. {hi:+.4f})", "",
                        f"candidate overrides: {self.base}"]
+        self._promote(results, float(d.mean()), float(hi), bool(capped))
         return self._write(small, results, float(d.mean()), [float(lo), float(hi)], [s.name for s in hold])
+
+    def _promote(self, results: list, hold_gain: float, hold_hi: float, capped: bool) -> None:
+        """Confirmed groups into the working best (best.yaml), unless the holdout is significantly worse."""
+        from evaluation import best
+        alt = {g["name"] for g in self.t["groups"] if g.get("promote") is False}
+        ok = [r for r in results if r.get("adopted") and r.get("confirm_gain") is not None and r["name"] not in alt]
+        if not ok:
+            return
+        n_min = int(self.t.get("best_min_songs", 10))
+        why = ("--no-best" if not self.use_best else "a quick check (--trials)" if capped
+               else f"fewer than {n_min} songs" if min(len(self.songs), len(self.confirm)) < n_min
+               else "the holdout is significantly worse" if hold_hi < 0 else "")
+        if why:
+            self.lines += ["", f"working best: not updated ({why})"]
+            return
+        for r in ok:
+            ovs = best.merge(self.with_, r["adopted"])
+            best.add(self.plan, f"tune {r['name']}", ovs,
+                     {"search_gain": r["gain"], "confirm_gain": r["confirm_gain"],
+                      "confirm_lower": r["confirm_lower"], "holdout_gain": hold_gain, "songs": len(self.songs)})
+            self.lines += ["", f"working best: added {ovs} ({r['name']})"]
 
     def _write(self, small, results: list, gain: float | None, ci: list | None, hold: list[str]) -> str:
         out = os.path.join(self.plan["evaluation"]["results"], "tuning",

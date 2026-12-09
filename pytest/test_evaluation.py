@@ -465,3 +465,44 @@ def test_an_experiment_stops_a_configuration_significantly_worse_than_its_refere
     text = open(os.path.join(out, "summary.md"), encoding="utf-8").read()
     assert ran.count("current") == 12 and ran.count("rosvot") == 5
     assert "## Stopped early" in text and "rosvot: after 5 of 12 songs" in text
+
+
+def test_an_experiment_builds_on_the_working_best_and_promotes_its_winner(tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from evaluation import best
+    from evaluation import experiments as ex
+    from evaluation import plan as plan_mod
+    plan = plan_mod.load()
+    plan["evaluation"] = {**plan["evaluation"], "results": str(tmp_path)}
+    plan["experiments"]["engines"] = {**plan["experiments"]["engines"], "promote": True}
+    best.add(plan, "earlier", ["notes.merge.slides=true"])
+    songs = [NS(name=f"s{i:02d}", edition="x") for i in range(8)]
+    monkeypatch.setattr(ex, "select", lambda *a, **k: songs)
+    seen: list = []
+
+    class Eng:
+        def __init__(self, *a, **k):
+            pass
+
+        def evaluate(self, jobs, stop=None):
+            out = []
+            for j in jobs:
+                seen.append(j.overrides)
+                i = int(j.song.name[1:])
+                v = 0.5 + (0.01 if i % 2 else -0.01) + (0.05 if j.label == "rosvot" else 0.0)
+                out.append(NS(job=j, key="k", seconds=1.0, status="computed", error=None,
+                              values={"note_score": 0.6 + (0.01 if i % 2 else -0.01), "usdx_medium": v,
+                                      "usdx_medium_precision": v, "words_sound": v}))
+            return out
+
+        def gt(self, s):
+            return NS(language="en")
+    monkeypatch.setattr(ex, "Engine", Eng)
+    out = ex.run(plan, "engines", "cpu", only=["rosvot"])
+    text = open(os.path.join(out, "summary.md"), encoding="utf-8").read()
+    assert all(ov[0] == "notes.merge.slides=true" for ov in seen)
+    assert "## Working best" in text and "added rosvot" in text
+    assert best.entries(plan)[-1]["source"] == "exp engines rosvot"
+    ex.run(plan, "engines", "cpu", only=["rosvot"], use_best=False)
+    assert len(best.entries(plan)) == 2                      # --no-best writes nothing
