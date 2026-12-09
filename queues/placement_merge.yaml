@@ -1,0 +1,7 @@
+# us queue queues/placement_merge.yaml --detach   (about 8-10 h; early stops and patience make it shorter)
+# First: us best add --exp word_placement_combine onto_then_snap_claim   (the working best this builds on)
+# Placement and note merging tuned jointly on top of the working best; a pick confirmed on fresh train songs
+# with note_score intact (and the holdout not significantly worse) goes into the working best by itself.
+-
+  - tune --groups "word placement and merging (joint)" --songs 2 --trials 2
+  - tune --groups "word placement and merging (joint)" --songs 15
