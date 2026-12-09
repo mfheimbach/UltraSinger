@@ -258,11 +258,13 @@ def test_a_group_records_its_pick_also_when_the_guard_stops_it():
 
 
 def test_no_search_or_experiment_uses_the_confirm_songs():
-    """Train subsets are prefixes of one seeded order: the confirm songs start after every other train selection."""
+    """Train subsets are slices of one seeded order: the confirm songs' slice overlaps no other train selection."""
     c = PLAN["tuning"]["confirm"]
+    lo, hi = int(c.get("skip") or 0), int(c.get("skip") or 0) + int(c["n"])
     sels = [PLAN["tuning"]["songs"]] + [e["songs"] for e in PLAN["experiments"].values()]
-    ends = [int(x.get("skip") or 0) + int(x["n"]) for x in sels if x.get("split") == "train" and x.get("n")]
-    assert c["split"] == "train" and int(c["skip"]) >= max(ends)
+    spans = [(int(x.get("skip") or 0), int(x.get("skip") or 0) + int(x["n"])) for x in sels
+             if x.get("split") == "train" and x.get("n")]
+    assert c["split"] == "train" and all(b <= lo or a >= hi for a, b in spans), spans
 
 
 def test_a_search_gain_the_fresh_songs_do_not_confirm_is_not_adopted():

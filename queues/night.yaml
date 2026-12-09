@@ -1,0 +1,13 @@
+# us queue queues/night.yaml --detach   (about 10 h)
+# Measurement first, then one long tuning. Nothing is written to the working best tonight (--no-promote):
+# adoption is decided by hand after the audit (review 2026-12-09: the automatic rule was too lenient).
+# 1. claim_gap 0 / 0.3 / 0.65 on 5 songs with step views: for looking at the charts in the morning (~20 min)
+- exp claim_gap_look --steps
+# 2. the working best on 20 fresh songs, against config.yaml and with each piece left out (~45 min)
+- exp best_audit
+# 3. the disabled stages at a few settings, 3 songs, with step views (~45 min); which get tuned: decided by hand
+- exp disabled_stages --steps
+# 4. lyrics first + room for words without a note + the placement settings around them (TPE; ~7-8 h)
+-
+  - tune --groups "lyrics first and word slots (joint)" --with lyrics.lrclib.enabled=true words.lyrics_first.enabled=true --songs 2 --trials 2 --no-promote
+  - tune --groups "lyrics first and word slots (joint)" --with lyrics.lrclib.enabled=true words.lyrics_first.enabled=true --songs 15 --no-promote

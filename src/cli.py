@@ -118,6 +118,8 @@ def parser() -> argparse.ArgumentParser:
                    help="tune in the current configuration with these overrides (e.g. an engine swapped in)")
     t.add_argument("--list", action="store_true")
     for p in (x, t):
+        p.add_argument("--no-promote", action="store_true",
+                       help="build on the working best but write nothing to it (adoption decided by hand)")
         p.add_argument("--no-best", action="store_true",
                        help="build on the plain configuration, not the working best (results/best.yaml), and write nothing there")
         p.add_argument("--songs", type=int, default=0, metavar="N",
@@ -398,7 +400,7 @@ def _evaluation(a, plan) -> int:
         from evaluation import experiments
         only = [x.strip() for x in a.configs.split(",") if x.strip()] or None
         experiments.run(plan, a.name, device(a.device), a.allow_protected, only=only, steps=a.steps,
-                        use_best=not a.no_best)
+                        use_best=not a.no_best, promote=not a.no_promote)
     elif a.cmd == "tune":
         from evaluation import tuning
         if a.list:
@@ -413,7 +415,8 @@ def _evaluation(a, plan) -> int:
             groups = {g["name"]: g for g in plan["tuning"]["groups"]}
             names += [n for n in tuning.changed_groups(plan) if n not in names
                       and set(groups[n].get("with") or []) <= set(a.with_)]
-        tuning.Tuner(plan, device(a.device), with_=a.with_, use_best=not a.no_best).run(names)
+        tuning.Tuner(plan, device(a.device), with_=a.with_, use_best=not a.no_best,
+                     promote=not a.no_promote).run(names)
     elif a.cmd == "best":
         from evaluation import best
         if a.action == "add":

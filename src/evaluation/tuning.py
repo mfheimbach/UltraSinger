@@ -35,7 +35,9 @@ Method (experiments.yaml tuning):
     note_score) are not significantly worse than the base on the search songs; the objective alone can be
     raised by changes the guard rejects (claim_gap fragments notes: same sung time, more notes)
   - sampler (tuning.sampler / a group's sampler): grid (every choice combination) | tpe | hybrid | auto (grid
-    when everything is a choice and fits the trials, else hybrid). hybrid: the choice combinations are grid
+    when everything is a choice and fits the trials, else TPE). hybrid is only used when asked for: in
+    simulations it found no better optima than TPE, and comparing cells at shared (early, random) points can
+    drop a cell whose optimum lies elsewhere (review 2026-12-09). hybrid: the choice combinations are grid
     cells, each with its own TPE over the continuous settings active in it; the cells take turns proposing and
     every proposal runs in every live cell (paired across cells at the same point). After
     hybrid_min_rounds rounds a cell significantly worse than the best cell over the shared points (paired over
@@ -178,11 +180,12 @@ class Tuner:
     best: list = []                                # the working best this run builds on (best.yaml)
 
     def __init__(self, plan: dict, device: str, progress=None, with_: list[str] | None = None,
-                 use_best: bool = True):
+                 use_best: bool = True, promote: bool = True):
         from evaluation import best
         from pipeline.log import console
         self.plan, self.device = plan, device
         self.use_best = use_best
+        self.promote = promote                     # False: build on the working best, write nothing to it
         self.best = best.overrides(plan) if use_best else []
         self.with_ = list(with_ or [])
         self.cfg = config.with_steps(plan["config"], self.best + self.with_)   # what the groups search over
@@ -393,9 +396,8 @@ class Tuner:
                               f"significantly worse (gain {np.nanmean(p - b):+.4f}, upper bound {hi:+.4f}) -> not confirmed")
             return [], float(np.nanmean(p - b)), hi
         d = p - b
-        rng = np.random.default_rng(int(self.t["seed"]))
-        lo = float(np.percentile(rng.choice(d, (int(self.plan["evaluation"]["bootstrap"]), d.size)).mean(axis=1),
-                                 100 * (1 - level)))
+        from scipy import stats            # one-sided t bound: a percentile bootstrap on 15 songs passes ~7% of nulls
+        lo = float(d.mean() - stats.t.ppf(level, d.size - 1) * d.std(ddof=1) / np.sqrt(d.size)) if d.size > 1 else -np.inf
         ok = lo > 0
         self.lines.append(f"confirm on {len(self.confirm)} fresh train songs: gain {d.mean():+.4f}, one-sided "
                           f"{level:.0%} lower bound {lo:+.4f} -> " + ("confirmed" if ok else "not confirmed"))
@@ -428,10 +430,10 @@ class Tuner:
                     self.n_stopped += 1
                 else:
                     cand.append((p, m, y))
-        elif sampler == "tpe":
-            cand = self.tpe(dims, trials, base_mean, g, base_y)
-        else:
+        elif sampler == "hybrid":
             cand = self.hybrid(dims, trials, base_mean, g, base_y)
+        else:
+            cand = self.tpe(dims, trials, base_mean, g, base_y)
         if self.n_stopped:
             self.lines.append(f"early stops: {self.n_stopped} candidates significantly worse than the base (not picked)")
         if not cand:
@@ -694,7 +696,8 @@ class Tuner:
         if not ok:
             return
         n_min = int(self.t.get("best_min_songs", 10))
-        why = ("--no-best" if not self.use_best else "a quick check (--trials)" if capped
+        why = ("--no-best" if not self.use_best else "--no-promote" if not getattr(self, "promote", True)
+               else "a quick check (--trials)" if capped
                else f"fewer than {n_min} songs" if min(len(self.songs), len(self.confirm)) < n_min
                else "the holdout is significantly worse" if hold_hi < 0 else "")
         if why:

@@ -117,6 +117,19 @@ experiments:              # us exp <name>
       onto_then_phoneme_snap_claim: [segment.phoneme_starts.enabled=true, segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3, segment.phoneme_starts.after=segment.onto_notes]
     reference: onto_claim                        # the would-be default; configurations clearly below it stop early
     report: [paired]
+  best_audit:             # the working best on fresh songs (train 81-100: no search, experiment or confirm used them):
+    songs: {split: train, n: 20, skip: 80}      # against plain config.yaml, and with each piece left out once
+    configs:                                     # (spelled out, best: false; rebuild when the working best changes)
+      plain: []
+      best: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, segment.game.claim_gap=0.3]
+      without_snap: [segment.onto_notes.enabled=true, segment.game.claim_gap=0.3]
+      snap_before_onto: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3]
+      without_claim: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, segment.game.claim_gap=0.0]
+      without_onto: [segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3]
+    reference: best
+    best: false
+    early_stop: false
+    report: [paired]
   claim_gap_look:         # for looking at the charts (lines view): does a high claim_gap fragment notes? run with --steps
     songs: {split: train, n: 5}
     configs:                                     # the working best spelled out (best: false), so the Bench's configuration list finds them
@@ -194,7 +207,7 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   min_gain: 0.001                # absolute floor of the adoption threshold
   effect_probe: true             # drop dimensions that change no chart ...
   probe_songs: 3                 # ... on this many songs
-  sampler: auto                  # grid when everything is a list and fits the budget, else hybrid (grid x TPE)
+  sampler: auto                  # grid when everything is a list and fits the budget, else TPE (hybrid: only by name)
   hybrid_max_cells: 16           # hybrid: more choice combinations than this -> plain TPE
   hybrid_min_rounds: 4           # hybrid: rounds before a cell significantly worse than the best is dropped
                                  # (a cell whose last two points stopped early is dropped at once)

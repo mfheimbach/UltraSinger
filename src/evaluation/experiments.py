@@ -129,7 +129,7 @@ def _promote(plan: dict, name: str, labels: dict, ref: str, df: pd.DataFrame, n_
 
 
 def run(plan: dict, name: str, device: str, allow_protected: bool = False, progress=None,
-        only: list[str] | None = None, steps: bool = False, use_best: bool = True) -> str:
+        only: list[str] | None = None, steps: bool = False, use_best: bool = True, promote: bool = True) -> str:
     """only: these configurations and the reference (the rest of the experiment is left out);
     steps: measure every checkpoint after its step against the chart too (Engine(steps=True));
     use_best: every configuration on top of the working best (results/best.yaml; evaluation/best.py), and
@@ -231,7 +231,7 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
                   f"objective below 0 from {es['min_songs']} songs on); their remaining songs did not run:", ""]
         lines += [f"- {lb}: after {k} of {len(songs)} songs, {m:+.4f} (upper bound {hi:+.4f})"
                   for lb, (k, m, hi) in stops.items()] + [""]
-    if spec.get("promote") and use_best and ref in labels and not df.empty:
+    if spec.get("promote") and use_best and promote and ref in labels and not df.empty:
         lines += ["## Working best", "", _promote(plan, name, labels, ref, df, len(songs),
                                                     bool(plan.get("songs_override"))), ""]
     if failed:
