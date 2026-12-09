@@ -53,3 +53,17 @@ export const better = (metric, before, after) => {
   const d = /_bias_ms$/.test(metric) ? Math.abs(before) - Math.abs(after) : LOWER_BETTER.test(metric) ? before - after : after - before;
   return Math.abs(d) < 1e-9 ? "" : d > 0 ? "up" : "down";
 };
+
+// per checkpoint kind (words, syllables, pitch curve, notes, the chart): the last enabled step that writes it,
+// where it reaches its final form (pipeline/core.py: Pipeline.layout checkpoints)
+export function finalSteps(layout) {
+  const out = {};
+  if (!layout) return out;
+  for (const s of layout.steps) {
+    const c = layout.checkpoints.steps[s.id];
+    if (s.enabled && c && c.mode === "alone") for (const a of c.direct) out[a] = s.id;
+  }
+  return out;
+}
+// every metric of a measured checkpoint row, one per line (a tooltip)
+export const allMetrics = r => Object.keys(r.metrics).sort().map(k => `${k}: ${fmtv(k, r.metrics[k] && r.metrics[k].mean)}`).join("\n");

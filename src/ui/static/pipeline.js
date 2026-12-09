@@ -1,6 +1,6 @@
 // The pipeline (pipeline/core.py: Pipeline.layout): the chain of steps in their domain colours, family groups,
 // placing a step, a group or a module (drag or click), the places where it fits.
-import {$, $$, esc, fmtci, fmtd, fmtv, noiseNote, toast, tone} from "./api.js";
+import {$, $$, allMetrics, esc, finalSteps, fmtci, fmtd, fmtv, noiseNote, toast, tone} from "./api.js";
 import {renderInspector, renderPalette} from "./configuration.js";
 import {renderCTA, renderScoreboard} from "./measure.js";
 import {baseOverrides, loadLayout, overrideFor, sameSet, setOverride, setOverrides, slotOf} from "./overrides.js";
@@ -51,18 +51,21 @@ export function renderChain() {
   const selCk = ui.sel && CK.steps[ui.sel];
   const withSel = new Set(selCk && selCk.mode === "together" ? selCk.via.map(v => v.step) : []);
   const measuredAt = id => !!(ui.steps && ui.steps.steps.some(r => r.step === id));   // values for this configuration
+  const finals = finalSteps(L);                      // per checkpoint kind: the step after which it is final
   const ckPill = s => {                              // where the step's result meets the chart, or where its effect first does
     const c = CK.steps[s.id]; if (!ckOn || !c || !s.enabled) return "";
-    if (c.mode === "alone") {
-      const rows = ui.steps ? ui.steps.steps.filter(r => r.step === s.id && c.direct.includes(r.artifact)) : [];
-      const r = rows[0], head = r && ui.steps.headline[r.artifact], h = r && r.metrics[head];
-      const title = esc(c.direct.map(a => CK.markers.find(m => m.artifact === a).compare).join("; "));
-      if (!h) return `<span class="ckpill" title="${title} (not measured for this configuration yet: Measure, top right)">${esc(c.direct.join(", "))} –</span>`;
+    if (c.mode === "alone") return c.direct.map(a => {   // one per kind it writes (notes.merge: notes and syllables)
+      const r = ui.steps ? ui.steps.steps.find(x => x.step === s.id && x.artifact === a) : null;
+      const head = r && ui.steps.headline[a], h = r && r.metrics[head];
+      const fin = finals[a] === s.id, compare = esc((CK.markers.find(m => m.artifact === a) || {}).compare || a);
+      const finNote = fin ? ` ${esc(a)} is final here: no later step changes it.` : "";
+      const finTag = fin ? `<span class="fin">final</span>` : "";
+      if (!h) return `<span class="ckpill${fin ? " final" : ""}" title="${compare} (not measured for this configuration yet: Measure, top right).${finNote}">${esc(a)} –${finTag}</span>`;
       const e = r.effect, d = e && e.mean;
       const tn = tone(e) ? " " + tone(e) : "";
-      return `<span class="ckpill measured${tn}" data-line="${ui.steps.steps.indexOf(r)}" title="${title}: ${esc(head)} over ${ui.steps.songs.length} songs${e ? `; ${fmtci(head, e)}, ${e.better} better, ${e.worse} worse than after ${esc(e.before_step)}${esc(noiseNote(e))}` : ""}. Click: its lines against the chart">`
-        + `${esc(r.artifact)} <b>${fmtv(head, h.mean)}</b>${e ? ` <span class="d">${fmtd(head, d)}</span>` : ""}</span>`;
-    }
+      return `<span class="ckpill measured${tn}${fin ? " final" : ""}" data-line="${ui.steps.steps.indexOf(r)}" title="${compare}: ${esc(head)} over ${ui.steps.songs.length} songs${e ? `; ${fmtci(head, e)}, ${e.better} better, ${e.worse} worse than after ${esc(e.before_step)}${esc(noiseNote(e))}` : ""}.${finNote}\n\n${esc(allMetrics(r))}\n\nClick: its lines against the chart">`
+        + `${esc(a)} <b>${fmtv(head, h.mean)}</b>${e ? ` <span class="d">${fmtd(head, d)}</span>` : ""}${finTag}</span>`;
+    }).join("");
     if (c.mode === "together") return `<span class="ckpill joint" title="Nothing it writes is compared to the chart; its effect shows first at: ${esc(c.via.map(v => `${v.artifact} after ${v.step}`).join(", "))}. Explore it together with those steps.">explore with ${c.via.length}</span>`;
     return `<span class="ckpill unseen" title="Nothing it writes reaches a comparison with the chart">never compared</span>`;
   };
@@ -97,7 +100,8 @@ export function renderChain() {
   $("#ck-legend").hidden = !ckOn;
   $("#ck-legend").innerHTML = `<span><i class="ckd"></i>result comparable to the chart: tune alone</span>
     <span><i class="ckd measured"></i>measured for this configuration</span>
-    <span><i class="ckj"></i>seen only further on: explore with those steps (grid)</span>`;
+    <span><i class="ckj"></i>seen only further on: explore with those steps (grid)</span>
+    <span><span class="fin">final</span> the last step that changes it</span>`;
   $("#toggle-ck").checked = ckOn; $("#toggle-flow").checked = !!ui.dataflow;
   renderPalette();
   $$("#chain .step").forEach(li => li.addEventListener("pointerdown", e => {

@@ -1,6 +1,6 @@
 // The configuration (nothing selected): its changes (overrides), its lines (evaluation/review.py), recent results;
 // the modules to add (registered stages not in the pipeline, under the chain). Measuring lives in measure.js.
-import {$, $$, esc, fmtci, fmtd, fmtv, post, toast, tone, when} from "./api.js";
+import {$, $$, allMetrics, esc, finalSteps, fmtci, fmtd, fmtv, post, toast, tone, when} from "./api.js";
 import {refresh} from "./main.js";
 import {baseOverrides, loadLayout, sameSet} from "./overrides.js";
 import {fits, pointerDown} from "./pipeline.js";
@@ -57,9 +57,12 @@ function linesBlock() {                              // every measured checkpoin
   const st = ui.steps;
   if (!st || !st.songs.length) return `<p class="hint">Every line of the measured songs against the original chart, for each step that writes
     something comparable (words, syllables, pitch, notes, the chart). They come with the measurement: Measure (top right) first.</p>`;
-  return `<p class="hint">Every line of the ${st.songs.length} measured songs against the original chart, coloured by the error, and what each step changed.</p>
+  const finals = finalSteps(ui.layout);
+  return `<p class="hint">Every line of the ${st.songs.length} measured songs against the original chart, coloured by the error, and what each step changed.
+    <span class="fin">final</span> marks the last step that changes it.</p>
     <ul class="list lines-list">${st.steps.map((r, i) => { const head = st.headline[r.artifact], m = r.metrics[head], e = r.effect;
-      return `<li data-line="${i}"><span class="tag">${esc(ART[r.artifact] || r.artifact)}</span><span class="what">after ${esc(r.step)}</span>
+      const fin = finals[r.artifact] === r.step;
+      return `<li data-line="${i}"${fin ? ` class="final"` : ""} title="${esc(allMetrics(r))}"><span class="tag">${esc(ART[r.artifact] || r.artifact)}</span><span class="what">after ${esc(r.step)}${fin ? ` <span class="fin">final</span>` : ""}</span>
         <span class="val">${fmtv(head, m && m.mean)}${e && e.mean !== null ? ` <span class="delta ${tone(e)}">${fmtci(head, e)}</span>` : ""}</span></li>`; }).join("")}</ul>
     <div class="actions"><button class="quiet" id="lines-graphs">Graphs: every step</button></div>`;
 }
