@@ -31,6 +31,15 @@ Method (experiments.yaml tuning):
   - working best (evaluation/best.py): the run starts from results/best.yaml (--no-best: the plain
     configuration); a group confirmed on fresh songs and passing the guard, with the holdout not
     significantly worse, adds its --with and adopted overrides there for later runs
+  - plateau centre (tuning.plateau_centre, default on): the candidates not significantly worse than the best
+    (paired over songs, 95% t), in its choice cell and near it (normalized settings), form its plateau; their
+    centre is scored once and tried first: prescreened against the noise SD (one comparison, not the best of
+    k) and confirmed on fresh songs; if it does not confirm, the best trial is tried the same way. In
+    simulation (2026-12-09) the centre had about half the regret of the best trial on smooth landscapes, but
+    in a ring-shaped plateau it fell into the hole 22% of the time; a check on the search songs could not
+    tell (it rejected good centres as often as bad ones), the confirm step on fresh songs does. The report
+    gives how often the pick's region is best when songs are resampled (below ~57%: regret ~3x in
+    simulation); the result keeps alternatives (centre, best trial, up to 3 spread plateau members)
   - guard in the selection: the pick is the best candidate whose guard metrics (plan `guard`, e.g.
     note_score) are not significantly worse than the base on the search songs; the objective alone can be
     raised by changes the guard rejects (claim_gap fragments notes: same sung time, more notes)
@@ -368,6 +377,72 @@ class Tuner:
         return (f"no configuration of exp {gate['experiment']} ({', '.join(gate['configs'])}) beat {got['reference']}"
                 + (f" (best {best[0]} {best[1]:+.4f})" if best else " (none ran on every song)"))
 
+    def _plateau(self, top, pool, dims, base_y):
+        """(centre candidate or None, alternatives [(point, mean, what)]); see the module docstring."""
+        from scipy import stats
+        S = len(top[2])
+        tq = stats.t.ppf(0.975, max(1, S - 1))
+        cont = [d for d in dims if d.kind != "choice" and d.key in top[0]]
+        choice_keys = [d.key for d in dims if d.kind == "choice"]
+
+        def norm(point):
+            out = []
+            for d in cont:
+                v = float(point.get(d.key, np.nan))
+                lo, hi = (np.log(d.low), np.log(d.high)) if d.log else (float(d.low), float(d.high))
+                out.append(((np.log(v) if d.log else v) - lo) / (hi - lo) if hi > lo else 0.0)
+            return np.array(out)
+
+        def not_worse(c, ref):
+            dd = ref[2] - c[2]
+            return float(dd.mean() - tq * dd.std(ddof=1) / np.sqrt(S)) <= 0 if S > 1 else True
+        radius = max(0.3, 0.5 * np.sqrt(len(cont) / 6))
+        cell = [c for c in pool if all(c[0].get(k) == top[0].get(k) for k in choice_keys)
+                and all(d.key in c[0] for d in cont) and not np.isnan(c[2]).any()]
+        members = [c for c in cell if c is top or (not_worse(c, top) and np.linalg.norm(norm(c[0]) - norm(top[0])) < radius)]
+        alts = [(top[0], top[1], "best trial")]
+        rest = [c for c in members if c is not top]
+        chosen = []                                    # spread members for reverts: farthest from what is kept
+        while rest and len(chosen) < 3:
+            far = max(rest, key=lambda c: min(np.linalg.norm(norm(c[0]) - norm(x[0])) for x in [top] + chosen))
+            chosen.append(far)
+            rest.remove(far)
+        alts += [(c[0], c[1], "plateau member") for c in chosen]
+        trust = self._resample_trust(top, cell, norm, radius)
+        if not cont or len(members) < 3:
+            self.lines.append(f"plateau: {len(members)} candidates within the noise of the best: the best trial"
+                              + (f"; {trust}" if trust else ""))
+            return None, alts
+        z = np.mean([norm(c[0]) for c in members], axis=0)
+        centre = dict(top[0])
+        for d, v in zip(cont, z):
+            lo, hi = (np.log(d.low), np.log(d.high)) if d.log else (float(d.low), float(d.high))
+            x = lo + float(v) * (hi - lo)
+            x = float(np.exp(x)) if d.log else x
+            centre[d.key] = int(round(x)) if d.kind == "int" else x
+        bars.run(detail=f"plateau centre of {len(members)}: {' '.join(overrides(centre, dims))}")
+        m, y, _ = self.score(overrides(centre, dims), ref=base_y)
+        if self.stopped:
+            self.lines.append(f"plateau: the centre of {len(members)} candidates stopped early (worse than the base): "
+                              f"the best trial; {trust}")
+            return None, alts
+        self.lines.append(f"plateau: {len(members)} candidates within the noise of the best; their centre scores "
+                          f"{m:.4f} (best trial {top[1]:.4f}, inflated by its selection) and is tried first; {trust}")
+        return (centre, m, y), [(centre, m, "plateau centre")] + alts
+
+    def _resample_trust(self, top, cell, norm, radius) -> str:
+        """How often the best candidate, with the songs resampled, lies in the pick's region."""
+        ys = np.array([c[2] for c in cell])
+        if len(cell) < 2 or ys.ndim != 2:
+            return ""
+        rng = np.random.default_rng(int(self.t["seed"]))
+        idx = rng.integers(0, ys.shape[1], (300, ys.shape[1]))
+        best = np.argmax(ys[:, idx].mean(axis=2), axis=0)
+        z0 = norm(top[0])
+        share = float(np.mean([np.linalg.norm(norm(cell[b][0]) - z0) < radius for b in best]))
+        return (f"its region is best in {share:.0%} of song resamples"
+                + (" (low: such picks were ~3x further from the optimum in simulation)" if share < 0.57 else ""))
+
     def _guard_ok(self, ov: list[str]) -> bool:
         """The guard metrics of a candidate not significantly worse than the base's on the search songs
         (paired 95% interval below 0 = worse); unknown values count as passing."""
@@ -455,13 +530,27 @@ class Tuner:
         top = max(pool, key=lambda c: c[1])
         near = [c for c in pool if c[1] >= top[1] - thr]
         pick = max(near, key=lambda c: (sum(1 for d in dims if d.prefer is not None and c[0].get(d.key) == d.prefer), c[1]))
-        gain = pick[1] - base_mean
-        adopted = overrides(pick[0], dims) if gain > thr else []
-        why = "" if adopted else " (gain within the threshold)"
-        conf_gain = conf_lo = None
-        if adopted:
-            adopted, conf_gain, conf_lo = self._confirmed(adopted)
+        alternatives, tries = [], [(pick, thr, "best trial")]
+        if self.t.get("plateau_centre", True):
+            centre, alternatives = self._plateau(top, pool, dims, base_y)
+            if centre is not None:
+                cand.append(centre)
+                tries = [(centre, max(float(self.t["min_gain"]), sd), "plateau centre")] + tries
+        adopted, conf_gain, conf_lo, why = [], None, None, " (gain within the threshold)"
+        for c, th, what in tries:                       # the centre first, then the best trial
+            gain = c[1] - base_mean
+            if gain <= th:
+                self.lines.append(f"{what}: gain {gain:+.4f} within its threshold {th:.4f}")
+                continue
+            adopted, conf_gain, conf_lo = self._confirmed(overrides(c[0], dims))
             why = "" if adopted else (" (guard)" if conf_lo is None or conf_lo > 0 else " (not confirmed on fresh songs)")
+            pick, thr = c, th
+            if adopted:
+                if len(tries) > 1:
+                    self.lines.append(f"{what} confirmed")
+                break
+            self.lines.append(f"{what}: not adopted{why}")
+        gain = pick[1] - base_mean
         if g.get("objective"):
             self.lines.append(f"objective of this group: {g['objective']}")
             if adopted:                               # its own metric up, the plan's objective must hold
@@ -486,7 +575,9 @@ class Tuner:
         # each module's best settings, and the decision is the comparison's, on songs the tuning did not see
         return {"name": g["name"], "adopted": adopted, "gain": gain, "threshold": thr,
                 "confirm_gain": conf_gain, "confirm_lower": conf_lo,
-                "pick": prior + (overrides(pick[0], dims) if gain > 0 else [])}
+                "pick": prior + (overrides(pick[0], dims) if gain > 0 else []),
+                "alternatives": [{"overrides": prior + overrides(a[0], dims), "search_mean": round(float(a[1]), 5),
+                                  "what": a[2]} for a in alternatives]}
 
     def tpe(self, dims: list[Dim], trials: int, base_mean: float, g: dict | None = None, base_y=None) -> list:
         import optuna

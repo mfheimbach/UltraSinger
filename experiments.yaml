@@ -208,6 +208,7 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   effect_probe: true             # drop dimensions that change no chart ...
   probe_songs: 3                 # ... on this many songs
   sampler: auto                  # grid when everything is a list and fits the budget, else TPE (hybrid: only by name)
+  plateau_centre: true           # pick the centre of the best's plateau (scored once; the best trial if that is significantly worse)
   hybrid_max_cells: 16           # hybrid: more choice combinations than this -> plain TPE
   hybrid_min_rounds: 4           # hybrid: rounds before a cell significantly worse than the best is dropped
                                  # (a cell whose last two points stopped early is dropped at once)

@@ -517,3 +517,71 @@ def test_hybrid_drops_a_cell_whose_points_keep_stopping_early():
                                                  "notes.fill_pitch.max_gap"]})
     text = "\n".join(t.lines)
     assert "after round 2: its last two points stopped early" in text
+
+
+def _plateau_tuner(f, trials=60):
+    """A TPE tuner on one continuous setting (segment.game.boundary_threshold), scored by f(x) per song."""
+    import numpy as np
+    t = _hybrid_tuner(None, trials=trials)
+    t.t = {**t.t, "sampler": "tpe", "patience": 1000, "plateau_centre": True}
+    rng = np.random.default_rng(5)
+    song = rng.normal(0, 0.05, 8)
+
+    def score(ov, songs=None, label=None, ref=None):
+        d = dict(o.split("=", 1) for o in ov)
+        x = float(d.get("segment.game.boundary_threshold", 0.0))
+        y = f(x) + song + np.random.default_rng(int(x * 1e6) % 2**32).normal(0, 0.01, 8)
+        t.stopped = None
+        return float(y.mean()), y, None
+    t.score = score
+    return t
+
+
+def _bt_range():
+    from evaluation.tuning import dims_of
+    d = dims_of(CFG, ["segment.game.boundary_threshold"])[0]
+    return float(d.low), float(d.high)
+
+
+def test_the_pick_is_the_centre_of_the_best_plateau():
+    lo, hi = _bt_range()
+    mid = lo + 0.5 * (hi - lo)
+    t = _plateau_tuner(lambda x: 0.5 + (0.02 if abs(x - mid) < 0.25 * (hi - lo) else 0.0))
+    r = t._group({"name": "GAME boundary threshold", "params": ["segment.game.boundary_threshold"]})
+    text = "\n".join(t.lines)
+    assert "tried first" in text and "song resamples" in text
+    x = float(next(o for o in r["pick"] if o.startswith("segment.game.boundary_threshold=")).split("=")[1])
+    assert abs(x - mid) < 0.12 * (hi - lo)
+    assert [a["what"] for a in r["alternatives"]][:2] == ["plateau centre", "best trial"]
+
+
+def test_a_centre_that_does_not_confirm_falls_back_to_the_best_trial():
+    """A ring-shaped plateau: the centre lies in the hole. It does not confirm on fresh songs; the best trial
+    is tried next and adopted."""
+    import numpy as np
+    from types import SimpleNamespace as NS
+    lo, hi = _bt_range()
+    mid, w = lo + 0.5 * (hi - lo), hi - lo
+
+    def f(x):
+        if abs(x - mid) < 0.06 * w:
+            return 0.40
+        return 0.5 + (0.02 if abs(x - mid) < 0.2 * w else 0.0)
+    t = _plateau_tuner(f)
+    t.confirm = [NS(name=f"c{i}") for i in range(8)]
+    search = t.score
+
+    def score(ov, songs=None, label=None, ref=None):
+        if songs is t.confirm:                        # fresh songs: the truth with little noise
+            d = dict(o.split("=", 1) for o in ov)
+            v = f(float(d.get("segment.game.boundary_threshold", 0.0))) if d else 0.5
+            t.stopped = None
+            return v, np.full(8, v) + np.linspace(-0.004, 0.004, 8), None
+        return search(ov, songs, label, ref)
+    t.score = score
+    r = t._group({"name": "GAME boundary threshold", "params": ["segment.game.boundary_threshold"]})
+    text = "\n".join(t.lines)
+    x = float(next(o for o in r["adopted"] if o.startswith("segment.game.boundary_threshold=")).split("=")[1])
+    assert abs(x - mid) >= 0.06 * w                    # never the hole
+    if "plateau centre: not adopted" in text:
+        assert "best trial confirmed" in text
