@@ -28,6 +28,9 @@ Method (experiments.yaml tuning):
   - ties: among candidates within the threshold of the best, the one with the most `prefer`red values
     (config: faster settings), else the base
   - effect probe on a few songs first: a dimension that changes no chart is dropped
+  - guard in the selection: the pick is the best candidate whose guard metrics (plan `guard`, e.g.
+    note_score) are not significantly worse than the base on the search songs; the objective alone can be
+    raised by changes the guard rejects (claim_gap fragments notes: same sung time, more notes)
   - early stop (evaluation.early_stop): a candidate significantly worse than the base on the songs done so
     far stops there; it tells TPE its estimated mean and is never picked; a pick stopped on the confirm
     songs is not confirmed
@@ -161,6 +164,7 @@ class Tuner:
     confirm: list = []                             # fresh train songs a pick must gain on before adoption
     es: dict | None = None                         # early stop settings (None: off)
     stopped: tuple | None = None                   # the last score's early stop: (songs run, upper bound)
+    guard_of: dict = {}                            # overrides -> {guard metric: per-song values} (search songs)
 
     def __init__(self, plan: dict, device: str, progress=None, with_: list[str] | None = None):
         from pipeline.log import console
@@ -210,6 +214,10 @@ class Tuner:
             raise RuntimeError(f"{len(failed)} jobs failed, e.g. {failed[0].job.song.name}:\n{failed[0].error}")
         w = pd.DataFrame([r.values for r in res])
         y_run = report.objective(w, self.obj).to_numpy()
+        guard = (getattr(self, "plan", None) or {}).get("guard")
+        if guard and songs is self.songs and len(res) == len(songs):
+            self.guard_of = {**self.guard_of, tuple(ov): {
+                m: report.objective(w, {"sum": {m: 1.0}}).to_numpy() for m in guard if m in w}}
         if len(res) == len(songs):
             self.stopped = None
             return float(y_run.mean()), y_run, res
@@ -321,6 +329,20 @@ class Tuner:
             self.obj = own
         return adopted
 
+    def _guard_ok(self, ov: list[str]) -> bool:
+        """The guard metrics of a candidate not significantly worse than the base's on the search songs
+        (paired 95% interval below 0 = worse); unknown values count as passing."""
+        from evaluation.steps_report import half
+        b, c = self.guard_of.get(()), self.guard_of.get(tuple(ov))
+        if not b or not c:
+            return True
+        for m, v in c.items():
+            if m in b and len(v) == len(b[m]):
+                d = v - b[m]
+                if float(d.mean()) + half(list(d)) < 0:
+                    return False
+        return True
+
     def _confirmed(self, adopted: list[str]) -> tuple[list[str], float | None, float | None]:
         """Base and pick once on the confirm songs: (adopted or [], gain there, its one-sided lower bound)."""
         if not self.confirm:
@@ -381,7 +403,17 @@ class Tuner:
         k = max(2, len(cand) + self.n_stopped)
         thr = max(float(self.t["min_gain"]), sd * math.sqrt(2 * math.log(k)))
         best = max(cand, key=lambda c: c[1])
-        near = [c for c in cand if c[1] >= best[1] - thr]
+        pool = cand
+        if self.plan.get("guard") and self.guard_of:
+            ok = [c for c in cand if self._guard_ok(overrides(c[0], dims))]
+            if ok and len(ok) < len(cand):
+                pool = ok
+                self.lines.append(f"guard on the search songs: {len(ok)} of {len(cand)} candidates pass; "
+                                  f"the pick is the best of them" + ("" if best in ok else " (the best overall fails)"))
+            elif not ok:
+                self.lines.append(f"guard on the search songs: none of {len(cand)} candidates passes")
+        top = max(pool, key=lambda c: c[1])
+        near = [c for c in pool if c[1] >= top[1] - thr]
         pick = max(near, key=lambda c: (sum(1 for d in dims if d.prefer is not None and c[0].get(d.key) == d.prefer), c[1]))
         gain = pick[1] - base_mean
         adopted = overrides(pick[0], dims) if gain > thr else []

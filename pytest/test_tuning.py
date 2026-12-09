@@ -344,3 +344,31 @@ def test_a_trial_stops_once_significantly_worse_and_is_not_picked():
 def test_no_group_name_has_a_comma():
     """us tune --groups "a,b" splits on commas: a comma in a name makes the group unreachable."""
     assert not [g["name"] for g in PLAN["tuning"]["groups"] if "," in g["name"]]
+
+
+def test_the_pick_is_the_best_candidate_the_guard_allows():
+    """The objective alone can be raised by what the guard rejects (claim_gap: more notes in the same time);
+    the pick is the best candidate whose guard is not significantly worse on the search songs."""
+    from types import SimpleNamespace as NS
+
+    import numpy as np
+    t = tuning.Tuner.__new__(tuning.Tuner)
+    t.cfg, t.with_, t.base, t.lines, t.obj = CFG, [], [], [], PLAN["objective"]
+    t.t = {**PLAN["tuning"], "effect_probe": False, "sampler": "grid", "min_gain": 0.001}
+    t.plan = {**PLAN, "guard": ["note_score"]}
+    t.songs = [NS(name=f"s{i}", edition=f"e{i % 2}") for i in range(6)]
+    t.progress = t.expect = lambda *a, **k: None
+    t.group_jobs = lambda *a, **k: 0
+    t.noise_sd = lambda dims: (0.0, "deterministic")
+    t.guard_of = {}
+    jitter = np.array([0.01, -0.01] * 3)
+    def score(ov, songs=None, label=None, ref=None):        # (objective, note_score) gains over the base
+        on = "notes.fill_pitch.enabled=true" in ov
+        val = (0.0, 0.0) if not on else (0.05, -0.10) if "notes.fill_pitch.replace=unsure" in ov else (0.03, 0.0)
+        y = np.full(6, 0.5) + val[0] + jitter
+        t.guard_of = {**t.guard_of, tuple(ov): {"note_score": np.full(6, 0.6) + val[1] + jitter}}
+        return float(y.mean()), y, None
+    t.score = score
+    r = t._group({"name": "pitch fill", "params": ["notes.fill_pitch.enabled", "notes.fill_pitch.replace"]})
+    assert "notes.fill_pitch.enabled=true" in r["pick"] and "notes.fill_pitch.replace=unsure" not in r["pick"]
+    assert r["gain"] == pytest.approx(0.03) and "the best overall fails" in "\n".join(t.lines)
