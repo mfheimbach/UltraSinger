@@ -87,7 +87,7 @@ def test_run_measures_what_each_step_wrote_and_survives_a_bad_artifact(tmp_path,
     plan["evaluation"] = {**plan["evaluation"], "results": str(tmp_path), "work": str(tmp_path)}
     song = Song("Test - Song", chart)
 
-    def fake_pipeline_run(self, ctx, store, observe=None):
+    def fake_pipeline_run(self, ctx, store, observe=None, cancelled=None):
         observe("transcribe.whisper", {"words": [NS(word="x", start=0.0, end=0.1)], "language": "en"})
         observe("notes.from_pitch", {"notes": "not notes"})          # a broken artifact: logged, skipped
         observe("write.ultrastar", {"file.txt": chart})
