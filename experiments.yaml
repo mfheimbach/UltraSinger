@@ -117,6 +117,29 @@ experiments:              # us exp <name>
       onto_then_phoneme_snap_claim: [segment.phoneme_starts.enabled=true, segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.game.claim_gap=0.3, segment.phoneme_starts.after=segment.onto_notes]
     reference: onto_claim                        # the would-be default; configurations clearly below it stop early
     report: [paired]
+  disabled_stages:        # screening: each stage that is off, at a few settings across its range, on top of the working best;
+    songs: {split: train, n: 3}                  # 3 songs: a gradient, not a decision (is there room beyond its default?)
+    configs:                                     # octave_repair, golden, freestyle later (Mo, 2026-12-09)
+      current: []
+      fill: [notes.fill_pitch.enabled=true]
+      fill_unsure: [notes.fill_pitch.enabled=true, notes.fill_pitch.replace=unsure]
+      fill_near: [notes.fill_pitch.enabled=true, notes.fill_pitch.max_gap=0.5]
+      fill_unsure_far: [notes.fill_pitch.enabled=true, notes.fill_pitch.replace=unsure, notes.fill_pitch.max_gap=6.0]
+      onsets: [notes.snap_onsets.enabled=true]
+      onsets_tight: [notes.snap_onsets.enabled=true, notes.snap_onsets.max_shift=0.03, notes.snap_onsets.delta=0.12]
+      onsets_wide: [notes.snap_onsets.enabled=true, notes.snap_onsets.max_shift=0.12, notes.snap_onsets.delta=0.04]
+      contour: [segment.game.use=segment.contour, notes.game_pitch.enabled=false]
+      contour_loose: [segment.game.use=segment.contour, notes.game_pitch.enabled=false, segment.game.conf_threshold=0.25]
+      contour_strict: [segment.game.use=segment.contour, notes.game_pitch.enabled=false, segment.game.conf_threshold=0.6, segment.game.smooth_frames=9]
+      phoneme: [segment.phoneme_starts.enabled=true]
+      phoneme_eager: [segment.phoneme_starts.enabled=true, segment.phoneme_starts.min_lead=0.15, segment.phoneme_starts.min_margin=0.2]
+      phoneme_espeak: [segment.phoneme_starts.enabled=true, segment.phoneme_starts.backend=espeak]
+      context: [notes.pitch_context.enabled=true]          # needs us train pitch-context
+      context_strong: [notes.pitch_context.enabled=true, notes.pitch_context.strength=strong]
+      learned: [segment.game.use=segment.learned]           # needs us train segmentation
+      learned_tight: [segment.game.use=segment.learned, segment.game.max_shift=0.6]
+    reference: current
+    report: [paired]
   placement_tuned:        # the placement candidates against the working best ("current"), on songs the 15-song tunings did not see
     songs: {split: train, n: 15, skip: 15}
     promote: true                                # the winner (significantly above current, guard intact) into the working best
