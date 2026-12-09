@@ -421,3 +421,26 @@ def test_confirmed_groups_go_into_the_working_best(tmp_path):
     t._promote(res, 0.01, 0.02, capped=False)
     assert [e["source"] for e in best.entries(plan)] == ["tune pitch fill"]
     assert best.overrides(plan) == ["segment.onto_notes.enabled=true", "notes.fill_pitch.enabled=true"]
+
+
+def test_a_gated_group_runs_only_if_its_screening_found_room(tmp_path):
+    import json
+    plan = {**PLAN, "evaluation": {**PLAN["evaluation"], "results": str(tmp_path)}}
+    t = tuning.Tuner.__new__(tuning.Tuner)
+    t.plan, t.lines = plan, []
+    g = {"name": "pitch fill", "gate": {"experiment": "disabled_stages", "configs": ["fill", "fill_unsure"]}}
+    with pytest.raises(SystemExit, match="run it first"):
+        t._gate(g)
+
+    def write(stamp, configs, reduced=False):
+        d = tmp_path / "reports" / "disabled_stages" / stamp
+        d.mkdir(parents=True)
+        (d / "gains.json").write_text(json.dumps({"reference": "current", "songs": 3, "reduced": reduced,
+                                                 "configs": configs}))
+    write("20261210-010000", {"fill": {"gain": -0.01, "songs": 3, "complete": True},
+                              "fill_unsure": {"gain": 0.02, "songs": 1, "complete": False}})
+    assert "beat current" in t._gate(g) and "best fill -0.0100" in t._gate(g)    # the incomplete one does not count
+    write("20261210-020000", {"fill_unsure": {"gain": 0.004, "songs": 3, "complete": True}})
+    write("20261210-030000-2songs", {"fill_unsure": {"gain": -0.5, "songs": 2, "complete": True}}, reduced=True)
+    assert t._gate(g) is None and "fill_unsure beat current by +0.0040" in "\n".join(t.lines)
+    assert t._gate({"name": "x"}) is None

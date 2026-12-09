@@ -337,6 +337,27 @@ class Tuner:
             self.obj = own
         return adopted
 
+    def _gate(self, g: dict) -> str | None:
+        """gate: {experiment, configs, min_gain (default 0)}: the group runs only if one of those configurations
+        beat the experiment's reference (all its songs run) in that experiment's latest full run; the reason to
+        skip it, or None. Without such a run it stops: run the experiment first."""
+        gate = g.get("gate")
+        if not gate:
+            return None
+        from evaluation.experiments import latest_gains
+        got = latest_gains(self.plan, gate["experiment"])
+        if got is None:
+            raise SystemExit(f"group '{g['name']}' is gated by exp {gate['experiment']}: run it first")
+        ran = {c: v["gain"] for c, v in got["configs"].items()
+               if c in gate["configs"] and v.get("complete") and v.get("gain") is not None}
+        best = max(ran.items(), key=lambda kv: kv[1], default=None)
+        if best is not None and best[1] > float(gate.get("min_gain", 0.0)):
+            self.lines += [f"gate ({g['name']}): {best[0]} beat {got['reference']} by {best[1]:+.4f} in exp "
+                           f"{gate['experiment']}: tuned", ""]
+            return None
+        return (f"no configuration of exp {gate['experiment']} ({', '.join(gate['configs'])}) beat {got['reference']}"
+                + (f" (best {best[0]} {best[1]:+.4f})" if best else " (none ran on every song)"))
+
     def _guard_ok(self, ov: list[str]) -> bool:
         """The guard metrics of a candidate not significantly worse than the base's on the search songs
         (paired 95% interval below 0 = worse); unknown values count as passing."""
@@ -506,6 +527,8 @@ class Tuner:
             need = [o for o in groups[n].get("with") or [] if o not in self.with_ and o not in self.best]
             if need:
                 raise SystemExit(f"group '{n}' is searched only with --with {' '.join(need)}")
+        gated = {n: why for n in names if (why := self._gate(groups[n]))}
+        names = [n for n in names if n not in gated]
         capped = int(self.t.get("max_trials") or 0)
         small = (self.t.get("plan_songs") and len(self.songs) < self.t["plan_songs"]) or bool(capped)
         why = []
@@ -519,6 +542,11 @@ class Tuner:
             self.lines += [f"working best (results/best.yaml): {self.best}", ""]
         if self.with_:
             self.lines += [f"configuration: current with {self.with_}", ""]
+        for n, why in gated.items():
+            self.lines += [f"## {n}", "", f"skipped: {why}", ""]
+        if not names:
+            bars.run("tune · done", total=1, done=1, detail="every group skipped by its gate")
+            return self._write(small, [], None, None, [])
         hold = select(self.plan, self.t["holdout"], allow_protected=True)   # the one decision it is for
         plans = {n: self.group_jobs(groups[n]) for n in names}
         results = []

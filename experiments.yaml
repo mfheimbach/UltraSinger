@@ -253,6 +253,7 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   - name: lead vocal
     params: [separate.lead.enabled]
   - name: onset snapping
+    gate: {experiment: disabled_stages, configs: [onsets, onsets_tight, onsets_wide]}   # tuned only if one beat current there
     trials: 30
     params: [notes.snap_onsets.enabled, notes.snap_onsets.max_shift, notes.snap_onsets.delta]
   - name: GAME boundary threshold
@@ -267,6 +268,7 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   - name: word snapping           # syllables to the voicing before GAME (strategy 1 of word placement)
     params: [segment.snap_voicing.enabled, segment.snap_voicing.offset, segment.snap_voicing.max_shift, segment.snap_voicing.conf]
   - name: word starts from sounds  # a phoneme recognizer moves words sung on a held vowel (strategy 4)
+    gate: {experiment: disabled_stages, configs: [phoneme, phoneme_eager, phoneme_espeak]}   # tuned only if one beat current there
     with: [segment.phoneme_starts.enabled=true]
     params: [segment.phoneme_starts.backend, segment.phoneme_starts.min_lead, segment.phoneme_starts.min_margin]
   - name: GAME gap notes          # notes in pauses join the neighbouring syllable (strategy 2)
@@ -296,9 +298,19 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     with: [segment.onto_notes.enabled=true]
     trials: 40
     params: [segment.onto_notes.pause, segment.onto_notes.max_shift, segment.onto_notes.skip_note, segment.onto_notes.no_note, segment.onto_notes.split]
+  - name: contour settings        # segment.contour in place of GAME (notes from the pitch contour)
+    with: [segment.game.use=segment.contour, notes.game_pitch.enabled=false]
+    gate: {experiment: disabled_stages, configs: [contour, contour_loose, contour_strict]}
+    params: [segment.game.conf_threshold, segment.game.smooth_frames, segment.game.min_duration]
+  - name: learned segmentation settings   # segment.learned in place of GAME (us train segmentation first)
+    with: [segment.game.use=segment.learned]
+    gate: {experiment: disabled_stages, configs: [learned, learned_tight]}
+    params: [segment.game.max_shift, segment.game.skip_note, segment.game.no_note, segment.game.split]
   - name: pitch context           # learned pitch shifts (us train pitch-context first)
+    gate: {experiment: disabled_stages, configs: [context, context_strong]}   # tuned only if one beat current there
     params: [notes.pitch_context.enabled, notes.pitch_context.strength]
   - name: pitch fill              # fallback: notes without a sure pitch take their neighbours'
+    gate: {experiment: disabled_stages, configs: [fill, fill_unsure, fill_near, fill_unsure_far]}   # tuned only if one beat current there
     params: [notes.fill_pitch.enabled, notes.fill_pitch.replace, notes.fill_pitch.max_gap]
   - name: whisper voice detection  # missed sung parts are missing words (dialect, repeated "oh"s)
     params: [transcribe.whisper.vad_method, transcribe.whisper.vad_onset, transcribe.whisper.vad_offset]

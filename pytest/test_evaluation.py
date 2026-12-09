@@ -503,6 +503,10 @@ def test_an_experiment_builds_on_the_working_best_and_promotes_its_winner(tmp_pa
     text = open(os.path.join(out, "summary.md"), encoding="utf-8").read()
     assert all(ov[0] == "notes.merge.slides=true" for ov in seen)
     assert "## Working best" in text and "added rosvot" in text
+    import json
+    gains = json.load(open(os.path.join(out, "gains.json"), encoding="utf-8"))
+    assert gains["reference"] == "current" and gains["configs"]["rosvot"]["gain"] == pytest.approx(0.05)
+    assert gains["configs"]["rosvot"]["complete"] and not gains["reduced"]
     assert best.entries(plan)[-1]["source"] == "exp engines rosvot"
     ex.run(plan, "engines", "cpu", only=["rosvot"], use_best=False)
     assert len(best.entries(plan)) == 2                      # --no-best writes nothing

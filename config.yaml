@@ -457,12 +457,15 @@ stages:
       skip_note:
         value: 0.3
         doc: cost of a heard note no syllable takes
+        space: {low: 0.05, high: 1.0}
       no_note:
         value: 0.8
         doc: cost of a syllable without a note
+        space: {low: 0.2, high: 2.0}
       split:
         value: 0.1
         doc: cost per extra note a syllable takes
+        space: {low: 0.0, high: 0.5}
       max_notes:
         value: 4
         doc: notes one syllable may take
@@ -491,9 +494,18 @@ stages:
     cache: true
     resources: {device: cpu}
     params:
-      min_duration: 0.08
-      smooth_frames: 5
-      conf_threshold: 0.4
+      min_duration:
+        value: 0.08
+        doc: s; shorter notes are not made
+        space: {low: 0.03, high: 0.2}
+      smooth_frames:
+        value: 5
+        doc: pitch frames smoothed over before cutting notes
+        space: {low: 1, high: 15}
+      conf_threshold:
+        value: 0.4
+        doc: pitch confidence a frame needs to count
+        space: {low: 0.1, high: 0.8}
       tuning_correction: true
       tuning_min_frames:
         value: 10

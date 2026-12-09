@@ -1,0 +1,23 @@
+# us queue queues/disabled_stages.yaml --detach   (screening ~45 min; then only the stages with room get tuned)
+# The stages that are off, a few settings each on 3 songs (exp disabled_stages, on the working best); a stage's
+# tuning group runs only if one of its settings beat current there (gate), each tested first (2 songs, 2 trials).
+# A pick confirmed on fresh songs with note_score intact goes into the working best.
+- exp disabled_stages --steps
+-
+  - tune --groups "pitch fill" --songs 2 --trials 2
+  - tune --groups "pitch fill" --songs 15
+-
+  - tune --groups "onset snapping" --songs 2 --trials 2
+  - tune --groups "onset snapping" --songs 15
+-
+  - tune --groups "word starts from sounds" --with segment.phoneme_starts.enabled=true --songs 2 --trials 2
+  - tune --groups "word starts from sounds" --with segment.phoneme_starts.enabled=true --songs 15
+-
+  - tune --groups "contour settings" --with segment.game.use=segment.contour notes.game_pitch.enabled=false --songs 2 --trials 2
+  - tune --groups "contour settings" --with segment.game.use=segment.contour notes.game_pitch.enabled=false --songs 15
+-
+  - tune --groups "pitch context" --songs 2 --trials 2
+  - tune --groups "pitch context" --songs 15
+-
+  - tune --groups "learned segmentation settings" --with segment.game.use=segment.learned --songs 2 --trials 2
+  - tune --groups "learned segmentation settings" --with segment.game.use=segment.learned --songs 15

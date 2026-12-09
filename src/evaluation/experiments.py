@@ -61,6 +61,40 @@ def configs(plan: dict, spec: dict, resolve: bool = True) -> dict[str, list[str]
     return out
 
 
+def _write_gains(out: str, plan: dict, labels: dict, ref: str | None, df: pd.DataFrame, n_songs: int,
+                 reduced: bool) -> None:
+    """gains.json: per configuration its mean paired objective difference to the reference and the songs it ran
+    (tuning groups with a `gate` read the latest one: tuning.Tuner._gate)."""
+    import json
+    if not ref or ref not in labels or df.empty:
+        return
+    w = report.with_objective(df, plan["objective"])
+    if "objective" not in w:
+        return
+    base = w[w["label"] == ref].set_index("song")["objective"]
+    gains = {}
+    for lb in labels:
+        if lb == ref:
+            continue
+        d = (w[w["label"] == lb].set_index("song")["objective"] - base).dropna()
+        gains[lb] = {"gain": float(d.mean()) if len(d) else None, "songs": int(len(d)), "complete": len(d) == n_songs}
+    with open(os.path.join(out, "gains.json"), "w", encoding="utf-8") as f:
+        json.dump({"reference": ref, "songs": n_songs, "reduced": reduced, "configs": gains}, f, indent=1)
+
+
+def latest_gains(plan: dict, name: str) -> dict | None:
+    """The newest gains.json of an experiment's full (not --songs reduced) runs, or None."""
+    import glob
+    import json
+    for path in sorted(glob.glob(os.path.join(plan["evaluation"]["results"], "reports", name, "*", "gains.json")),
+                       reverse=True):
+        with open(path, encoding="utf-8") as f:
+            g = json.load(f)
+        if not g.get("reduced"):
+            return {**g, "path": path}
+    return None
+
+
 def _promote(plan: dict, name: str, labels: dict, ref: str, df: pd.DataFrame, n_songs: int, reduced: bool) -> str:
     """The best configuration whose paired 95% t interval against the reference is above 0 and whose guard
     metrics are not significantly worse, every song run, into the working best."""
@@ -163,6 +197,7 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
         for r in results:
             w.writerow([r.job.song.name, r.job.label, r.key, r.status, round(r.seconds, 1),
                         error_summary(r.error) if r.error else ""])
+    _write_gains(out, plan, labels, ref, df, len(songs), bool(plan.get("songs_override")))
     ev = plan["evaluation"]
     lines = [f"# Experiment {name}" + (f" ({len(songs)} songs, reduced)" if plan.get("songs_override") else ""), "", f"{len(songs)} songs ({spec['songs']}), {len(labels)} configurations, "
              f"device {device}, {(time.time() - t0) / 60:.0f} min; {len(failed)} failed jobs.", "",
