@@ -439,6 +439,10 @@ stages:
       max_notes:
         value: 4
         doc: notes one syllable may take
+      min_slot:
+        value: 0.0
+        doc: a syllable without a note squeezed below this many seconds gets room of its own from its neighbours (0 = off; it then merges into a neighbour, two words on one note)
+        space: {low: 0.0, high: 0.3}
   segment.learned:
     cache: true
     resources: {device: gpu}

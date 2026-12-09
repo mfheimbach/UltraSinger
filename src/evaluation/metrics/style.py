@@ -7,6 +7,7 @@ UltraSinger fork (tools/chart_benchmark.py, MIT, github.com/MrDix/UltraSinger).
   lyrics_agree_both     the same, only where both have a note
   repeat_consistency_*  how alike repeated lines (3+ words, same text) are charted, 0..1, ours and the chart's
   notes_per_word_*      notes per word, ours and the chart's
+  two_word_notes_*      share of notes that carry more than one word ("up that" on one note), ours and the chart's
   median_line_s_*       median line length (first note start to last note end)
   line_start_250 / _500 chart line starts with one of ours within 0.25 / 0.5 s; line_start_precision_500 the
                         other way
@@ -177,6 +178,8 @@ def style(gt: Song, pred: Song) -> dict:
         lines = _lines(song)
         words = len(_words(song))
         out[f"notes_per_word_{name}"] = len(song.notes) / words if words else None
+        out[f"two_word_notes_{name}"] = (sum(len(n.text.split()) > 1 for n in song.notes) / len(song.notes)
+                                         if song.notes else None)
         out[f"median_line_s_{name}"] = float(np.median([song.notes[ln[-1]].end - song.notes[ln[0]].start for ln in lines])) \
             if lines else None
     rs = np.array([gt.notes[ln[0]].start for ln in _lines(gt)])

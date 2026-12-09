@@ -450,7 +450,7 @@ def test_place_on_notes_moves_late_words_onto_the_notes_in_order():
     assert [(x.start, x.end) for x in out[:4]] == [(0.5, 0.8), (1.5, 1.8), (2.5, 2.8), (4.0, 4.6)]
     assert (out[4].start, out[4].end) == pytest.approx((5.8, 6.1))  # no note: keeps its times, moved by the local lag
     assert [x.word for x in out] == [x.word for x in syl]
-    assert c == {"placed": 4, "kept": 1, "skipped_notes": 1, "moved_s": pytest.approx(0.4),
+    assert c == {"own_slots": 0, "placed": 4, "kept": 1, "skipped_notes": 1, "moved_s": pytest.approx(0.4),
                  "blocks": [(0, 0), (1, 1), (2, 2), (4, 5), None]}
     assert syl[0].start == 0.9                                     # the input is not changed
 
@@ -550,3 +550,36 @@ def test_free_game_notes_stay_inside_their_chunk(monkeypatch):
     notes = pn.free_notes("x.wav", syl, "en", "dir", "cpu", 0.2, 8, 5.0, 0, 2, 0.5, 35.0, 0.8)
     assert all(b > a for a, b, _ in notes)
     assert all(n[0] >= p[1] - 1e-9 for p, n in zip(notes, notes[1:]))   # in order, no overlap
+
+
+def test_a_squeezed_syllable_without_a_note_gets_room_of_its_own():
+    """Two syllables take the notes on both sides of a word that gets none; without room it merges into a
+    neighbour (two words on one note). min_slot takes room from the syllable before, then the one after."""
+    from types import SimpleNamespace as NS
+
+    from modules.Midi.note_ops import trim_overlaps
+    from modules.Midi.place_on_notes import place_once
+    syl = [NS(start=0.0, end=0.5, word="up ", is_word_end=True), NS(start=0.48, end=0.62, word="that ", is_word_end=True),
+           NS(start=0.6, end=1.0, word="way", is_word_end=True)]
+    notes = [(0.0, 0.6), (0.6, 1.0)]                        # two notes for three words, touching
+    args = dict(max_shift=0.5, skip_note=0.5, no_note=0.3, split=0.1, max_notes=2, join_gap=0.15)
+    out, c = place_once(syl, notes, **args)
+    assert [x.word for x in trim_overlaps(out)] == ["up ", "that way"]          # the defect
+    out, c = place_once(syl, notes, min_slot=0.1, **args)
+    words = trim_overlaps(out)
+    assert [x.word for x in words] == ["up ", "that ", "way"] and c["own_slots"] == 1
+    assert words[1].end - words[1].start == pytest.approx(0.1) and words[0].end == pytest.approx(0.5)
+    assert words[2].start == pytest.approx(0.6)                                  # the onset after stays
+
+
+def test_room_of_its_own_never_leaves_a_neighbour_shorter_than_the_slot():
+    from types import SimpleNamespace as NS
+
+    from modules.Midi.place_on_notes import own_slots
+    syl = [NS(start=0.0, end=0.12), NS(start=0.12, end=0.12), NS(start=0.12, end=0.13), NS(start=0.13, end=0.5)]
+    orig = [NS(start=0.0, end=0.1), NS(start=0.1, end=0.3), NS(start=0.3, end=0.4), NS(start=0.4, end=0.5)]
+    own_slots(syl, orig, [(0, 0), None, None, (1, 1)], 0.1)
+    assert syl[0].end - syl[0].start >= 0.1 - 1e-9 and syl[3].end - syl[3].start >= 0.1 - 1e-9
+    assert syl[0].end == pytest.approx(syl[1].start) and syl[1].end == pytest.approx(syl[2].start)
+    assert syl[2].end == pytest.approx(syl[3].start)
+    assert syl[1].end - syl[1].start > syl[2].end - syl[2].start                # in proportion to their lengths

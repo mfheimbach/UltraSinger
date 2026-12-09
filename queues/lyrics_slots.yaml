@@ -1,0 +1,8 @@
+# us queue queues/lyrics_slots.yaml --detach   (about 8-10 h; patience and early stops make it shorter)
+# Lyrics first (LRCLIB lyrics instead of Whisper's words) tuned jointly with room for words without a note
+# (segment.onto_notes.min_slot: no more two words on one note) and the placement settings around them, on top
+# of the working best. Confirmed on fresh train songs with note_score intact -> into the working best.
+# Needs the network once for lyrics not cached yet.
+-
+  - tune --groups "lyrics first and word slots (joint)" --with lyrics.lrclib.enabled=true words.lyrics_first.enabled=true --songs 2 --trials 2
+  - tune --groups "lyrics first and word slots (joint)" --with lyrics.lrclib.enabled=true words.lyrics_first.enabled=true --songs 15

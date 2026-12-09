@@ -60,13 +60,14 @@ def free_notes(audio_path: str, syllables, language: str, model_dir: str, device
 
 
 def place(syllables, notes, max_shift: float, skip_note: float, no_note: float, split: float,
-          max_notes: int, join_gap: float = 0.15, passes: int = 2, lag_window: int = 9) -> tuple[list, dict]:
+          max_notes: int, join_gap: float = 0.15, passes: int = 2, lag_window: int = 9,
+          min_slot: float = 0.0) -> tuple[list, dict]:
     """place_once, then again with every syllable first moved by the local lag the previous pass found
     (the median move of the lag_window syllables around it): the word timing tends to be off by the same
     amount for a stretch, which one syllable alone cannot tell. A syllable without a note keeps its
     times moved by that lag. Counts as place_once, moved_s against the original times."""
     syl = list(syllables)
-    out, c = place_once(syl, notes, max_shift, skip_note, no_note, split, max_notes, join_gap)
+    out, c = place_once(syl, notes, max_shift, skip_note, no_note, split, max_notes, join_gap, min_slot)
     for _ in range(passes - 1):
         moved = [(k, o.start - s.start) for k, (o, s) in enumerate(zip(out, syl)) if c["took"][k]]
         if not moved:
@@ -80,7 +81,7 @@ def place(syllables, notes, max_shift: float, skip_note: float, no_note: float, 
             g = copy.deepcopy(s)
             g.start, g.end = max(0.0, s.start + x), max(0.0, s.end + x)
             guess.append(g)
-        out, c = place_once(guess, notes, max_shift, skip_note, no_note, split, max_notes, join_gap)
+        out, c = place_once(guess, notes, max_shift, skip_note, no_note, split, max_notes, join_gap, min_slot)
         c["moved_s"] = float(np.median([abs(o.start - s.start) for o, s, t in zip(out, syl, c["took"]) if t])) \
             if any(c["took"]) else 0.0
     c.pop("took")
@@ -88,13 +89,15 @@ def place(syllables, notes, max_shift: float, skip_note: float, no_note: float, 
 
 
 def place_once(syllables, notes, max_shift: float, skip_note: float, no_note: float, split: float,
-               max_notes: int, join_gap: float) -> tuple[list, dict]:
+               max_notes: int, join_gap: float, min_slot: float = 0.0) -> tuple[list, dict]:
     """The syllables (copies, in order) placed onto `notes` [(start, end, ...)]: the order-keeping
     assignment with the least total cost. A syllable taking notes a..b costs
     min(1, |start_a - its start| / max_shift) + min(1, |end_b - its end| / max_shift) + split per extra
     note (a start further than max_shift away, or a pause longer than join_gap between its notes, is not
     allowed); a syllable without a note costs no_note
     (it keeps its times, squeezed between its neighbours); a note nobody takes costs skip_note.
+    min_slot > 0: syllables without a note left shorter than min_slot s get room of their own (own_slots),
+    else they end up merged into a neighbour (two words on one note).
     Returns the syllables and counts {placed, kept, skipped_notes, moved_s (median |start change|), took,
     blocks: per syllable (first, last) note index or None}."""
     syl = [copy.deepcopy(s) for s in syllables]
@@ -173,7 +176,60 @@ def place_once(syllables, notes, max_shift: float, skip_note: float, no_note: fl
             hi = max(nxt[k], lo)
             s.start = min(max(s.start, lo), hi)
             s.end = max(min(s.end, hi), s.start)
+    slots = own_slots(syl, syllables, take, min_slot) if min_slot > 0 else 0
     used = sum(t[1] - t[0] + 1 for t in take if t is not None)
-    return syl, {"placed": sum(t is not None for t in take), "kept": sum(t is None for t in take),
+    return syl, {"own_slots": slots, "placed": sum(t is not None for t in take), "kept": sum(t is None for t in take),
                  "skipped_notes": m - used, "moved_s": float(np.median(moved)) if moved else 0.0,
                  "took": [t is not None for t in take], "blocks": take}
+
+
+def own_slots(syl: list, original: list, take: list, min_slot: float) -> int:
+    """Runs of syllables without a note in which one is shorter than min_slot (squeezed between neighbours
+    that took notes): room of min_slot s per syllable, taken from the end of the syllable before (ends are the
+    less reliable edge) and then from the start of the one after, neither left shorter than min_slot; the
+    run laid out over that span in proportion to its original lengths. In place; returns the syllables
+    given room. Without room enough (short neighbours) a syllable stays short and merges later as before."""
+    n, given, k = len(syl), 0, 0
+    while k < n:
+        if take[k] is not None:
+            k += 1
+            continue
+        j = k
+        while j < n and take[j] is None:
+            j += 1
+        run = range(k, j)
+        if any(syl[i].end - syl[i].start < min_slot for i in run):
+            prev = syl[k - 1] if k > 0 else None
+            nxt = syl[j] if j < n else None
+            lo = prev.end if prev is not None else syl[k].start
+            hi = nxt.start if nxt is not None else max(syl[j - 1].end, lo)
+            need = len(run) * min_slot - (hi - lo)
+            for side in ("prev", "next", "free"):
+                if need <= 0:
+                    break
+                if side == "prev" and prev is not None:
+                    give = min(need, max(0.0, prev.end - prev.start - min_slot))
+                    prev.end -= give
+                    lo -= give
+                elif side == "next" and nxt is not None:
+                    give = min(need, max(0.0, nxt.end - nxt.start - min_slot))
+                    nxt.start += give
+                    hi += give
+                elif side == "free" and (nxt is None or prev is None):
+                    give = need if nxt is None else min(need, lo)
+                    if nxt is None:
+                        hi += give
+                    else:
+                        lo -= give
+                else:
+                    continue
+                need -= give
+            w = [max(original[i].end - original[i].start, 1e-3) for i in run]
+            t, total = lo, sum(w)
+            for i, wi in zip(run, w):
+                syl[i].start = t
+                t += (hi - lo) * wi / total
+                syl[i].end = t
+            given += sum(syl[i].end - syl[i].start >= min_slot - 1e-9 for i in run)
+        k = j
+    return given
