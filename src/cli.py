@@ -335,8 +335,9 @@ def main(argv=None) -> int:
             flagged = [r for r in rows if r["flag"]]
             print(f"audit: {len(rows)} songs, {len(flagged)} flagged; written: {path}")
             for r in flagged[:30]:
-                print(f"  {r['song'][:50]:50s} {r['split']:8s} outside {r['ours_outside']:.2f}  missed {r['chart_missed']:.2f}"
-                      f" (longest {r['longest_missed']:.0f} s)")
+                fit = f"{r['ref_fit']:.2f}" if r["ref_fit"] is not None else " –  "
+                print(f"  {r['song'][:50]:50s} {r['split']:8s} fit {fit}  outside {r['ours_outside']:.2f}  "
+                      f"missed {r['chart_missed']:.2f} (longest {r['longest_missed']:.0f} s)")
             return 0
         t = labels.table(plan)
         print(f"pool {t['pool']}\nlabels {t['labels']}")

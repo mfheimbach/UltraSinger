@@ -48,6 +48,7 @@ audit:                    # us songs --audit: reference charts that do not cover
   missed_s: 8.0           # a chart stretch at least this long without any of our notes counts as missed
   flag_outside: 0.15      # flagged: share of our note time where the chart has no singing above this
   flag_missed: 0.15       # or share of the chart's note time in missed stretches above this
+  flag_ref_fit: 0.5       # or the chart fits our pitch track of its vocal below this (runs with --steps)
 checks:
   soak: {songs: 3, max_gpu_growth_mb: 300, max_ram_growth_mb: 1000}   # songs computed fresh in a row; growth after song 1
 experiments:              # us exp <name>

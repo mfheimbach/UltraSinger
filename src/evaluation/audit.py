@@ -9,6 +9,8 @@ Per song:
   chart_missed   share of the chart's note time in stretches of >= missed_s where we have no note at all
   longest_missed the longest such stretch, s
   audio_cover    the chart's span (first to last note) / the audio's length
+  ref_fit        how well the chart's notes fit our pitch track of its vocal (pitch step, from runs with
+                 --steps; median over runs): low = bad timing, another version, or a voice the tracker loses
 Charts with #START/#END are judged on the played part only (as the metrics do since 2026-12-10).
 Thresholds: experiments.yaml audit:. Protected splits (holdout, test) are listed by these coverage numbers only, never by a score. Relabel by hand:
 us songs --label hard "Artist - Title" --note "why".
@@ -21,7 +23,8 @@ import os
 
 from evaluation import usdx
 
-DEFAULTS = {"near_s": 4.0, "pad_s": 1.5, "missed_s": 8.0, "flag_outside": 0.15, "flag_missed": 0.15}  # experiments.yaml audit:
+DEFAULTS = {"near_s": 4.0, "pad_s": 1.5, "missed_s": 8.0, "flag_outside": 0.15, "flag_missed": 0.15,
+            "flag_ref_fit": 0.5}  # experiments.yaml audit:
 
 
 def stretches(notes, near: float, pad: float) -> list[tuple[float, float]]:
@@ -77,6 +80,9 @@ def run(plan: dict) -> tuple[str, list[dict]]:
     cat, doc = labels.current(plan)
     known = {s.name: s for s, _ in cat.songs + cat.hard + cat.excluded}
     charts = _table(root, "charts", ["song", "gt_sha", "chart", "created"])
+    steps = _table(root, "steps", ["song", "gt_sha", "metric", "value"])
+    fits = (steps[steps.metric == "ref_fit"].groupby(["song", "gt_sha"]).value.median().to_dict()
+            if len(steps) else {})
     rows = []
     if len(charts):
         newest = charts.sort_values("created").groupby("song").tail(1)
@@ -92,21 +98,27 @@ def run(plan: dict) -> tuple[str, list[dict]]:
                 ref, ours = usdx.crop(ref, w), usdx.crop(ours, w)
             c = coverage(ref, ours, _audio_seconds(ref.audio_path()) if ref.audio_path() else None, p)
             split = doc["songs"].get(s.name, {}).get("split", "?")
-            flag = c["ours_outside"] > p["flag_outside"] or c["chart_missed"] > p["flag_missed"]
+            c["ref_fit"] = fits.get((s.name, s.gt_sha()))
+            flag = (c["ours_outside"] > p["flag_outside"] or c["chart_missed"] > p["flag_missed"]
+                    or (c["ref_fit"] is not None and c["ref_fit"] < p["flag_ref_fit"]))
             rows.append({"song": s.name, "split": split, "flag": flag, **c})
-    rows.sort(key=lambda x: -max(x["ours_outside"], x["chart_missed"]))
+    rows.sort(key=lambda x: (-x["flag"], x["ref_fit"] if x["ref_fit"] is not None else 1.0,
+                             -max(x["ours_outside"], x["chart_missed"])))
     out_dir = os.path.join(root, "audit")
     os.makedirs(out_dir, exist_ok=True)
     stem = os.path.join(out_dir, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
     pd.DataFrame(rows).to_csv(stem + ".csv", index=False)
     lines = ["# Reference audit", "",
-             f"{len(rows)} songs with a stored chart; flagged: ours_outside > {p['flag_outside']} or chart_missed > {p['flag_missed']}.",
+             f"{len(rows)} songs with a stored chart; flagged: ours_outside > {p['flag_outside']}, chart_missed > "
+             f"{p['flag_missed']} or ref_fit < {p['flag_ref_fit']}.",
              "Relabel by hand: `us songs --label hard \"Artist - Title\" --note \"why\"` (or exclude).", "",
-             "| song | split | ours_outside | chart_missed | longest_missed s | audio_cover |", "|---|---|---|---|---|---|"]
+             "| song | split | ref_fit | ours_outside | chart_missed | longest_missed s | audio_cover |",
+             "|---|---|---|---|---|---|---|"]
     for x in rows:
         if x["flag"]:
             cov = f"{x['audio_cover']:.2f}" if x["audio_cover"] else "–"
-            lines.append(f"| {x['song']} | {x['split']} | {x['ours_outside']:.2f} | {x['chart_missed']:.2f} | "
+            fit = f"{x['ref_fit']:.2f}" if x["ref_fit"] is not None else "–"
+            lines.append(f"| {x['song']} | {x['split']} | {fit} | {x['ours_outside']:.2f} | {x['chart_missed']:.2f} | "
                          f"{x['longest_missed']:.0f} | {cov} |")
     with open(stem + ".md", "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
