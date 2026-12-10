@@ -130,7 +130,7 @@ def notes_f1(notes, ref: np.ndarray) -> float:
 
 
 def train(data_dir: str = DEFAULT_DATA, out: str = DEFAULT_MODEL, epochs: int = 30, steps: int = 200, batch: int = 16,
-          seed: int = 0, val_fraction: float = 0.15, min_ref_fit: float = 0.5, min_songs: int = 20) -> dict:
+          seed: int = 0, val_fraction: float = 0.15, min_ref_fit: float = 0.5, min_songs: int = 20, exclude=None) -> dict:
     import torch
     import torch.nn.functional as F
 
@@ -141,7 +141,7 @@ def train(data_dir: str = DEFAULT_DATA, out: str = DEFAULT_MODEL, epochs: int = 
     for name in sorted(os.listdir(data_dir)) if os.path.isdir(data_dir) else []:
         if name.endswith(".npz"):
             song, a, notes, fit = _load(os.path.join(data_dir, name))
-            if fit >= min_ref_fit and len(notes):
+            if fit >= min_ref_fit and len(notes) and song not in (exclude or ()):
                 x = model_input(a)
                 cls, onset = frame_labels(notes, len(x))
                 items.append((song, x, cls, onset, a, notes))

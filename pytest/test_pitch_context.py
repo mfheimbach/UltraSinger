@@ -41,3 +41,13 @@ def test_rows_train_export_load_and_shift(tmp_path):
     assert res["strong"]["exact"] > res["off"]["exact"] + 0.1        # it learned to lift the flat notes
     with pytest.raises(ValueError):
         pc.load_model(tmp_path / "missing.npz")
+
+
+def test_the_stage_fails_without_a_model_instead_of_doing_nothing(tmp_path):
+    """A silent no-op looked like a measured effect of 0 (disabled_stages, 2026-12-10)."""
+    import pytest
+
+    from pipeline.stages.notes.notes_pitch_context import PitchContext
+    st = PitchContext({"model": str(tmp_path / "none.pt"), "strength": "medium"})
+    with pytest.raises(FileNotFoundError, match="us train pitch-context"):
+        st.run(None, [], None)

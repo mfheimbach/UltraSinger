@@ -9,7 +9,7 @@ Entries come from
     than tuning.best_min_songs songs never write)
   - us exp with `promote: true`: the best configuration whose paired 95% interval against the reference is
     above 0 and whose guard metrics are not significantly worse (all songs run)
-  - us best add --exp NAME LABEL (by hand)
+  - us best add --exp NAME LABEL, us best add --candidate results/tuning/<time>/candidate.yaml (by hand)
 Later entries win for the same setting. `--no-best` on us tune / us exp builds on the plain configuration
 (and writes nothing). config.yaml changes only with us adopt.
 """
@@ -68,6 +68,22 @@ def add(plan: dict, source: str, ovs: list[str], evidence: dict | None = None) -
          "date": datetime.datetime.now().isoformat(timespec="seconds")}
     _save(plan, entries(plan) + [e])
     return e
+
+
+def add_candidate(plan: dict, file: str, note: str = "") -> dict | None:
+    """A tuning result's candidate.yaml by hand (adopted provisionally): only its overrides the working best
+    does not already set this way, so dropping an earlier entry still drops that entry."""
+    with open(file, encoding="utf-8") as f:
+        doc = yaml.safe_load(f) or {}
+    if doc.get("max_trials"):
+        raise SystemExit(f"{file}: a quick check (us tune --trials), not a tuning result")
+    cur = overrides(plan)
+    new = [o for o in merge(doc.get("overrides") or []) if o not in cur]   # the candidate's last word per setting
+    if not new:
+        return None
+    ev = doc.get("evidence") or {}
+    return add(plan, f"candidate {os.path.basename(os.path.dirname(os.path.abspath(file)))} (by hand)", new,
+               {"note": note, "holdout_gain": ev.get("holdout_gain"), "holdout_ci": ev.get("holdout_ci")})
 
 
 def drop(plan: dict, which: str) -> list[dict]:

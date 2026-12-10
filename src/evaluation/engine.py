@@ -68,6 +68,20 @@ class Job:
     song: Song
     label: str
     overrides: list[str] = field(default_factory=list)
+    fresh: bool = False          # run once in this engine before the store may answer (a reference compared
+                                 # with configurations that run now: same stage cache on both sides)
+
+
+def _files(st) -> list:
+    """Model files a step reads (its class's model_params naming existing files): size and time, so a
+    retrained model under the same name is a new configuration and is not answered from the store."""
+    out = []
+    for k in getattr(st, "model_params", ()):
+        path = os.path.expanduser(str(getattr(st.params, k)))
+        if os.path.isfile(path):
+            stt = os.stat(path)
+            out.append([k, stt.st_size, stt.st_mtime_ns])
+    return out
 
 
 @dataclass
@@ -98,11 +112,16 @@ class Engine:
         self.steps = steps
         self._gt: dict = {}
         self._gt_lock = threading.Lock()
+        self._ran: set[tuple[str, str]] = set()   # (song, key) run by this engine: fresh jobs may use the store
 
     # --- configuration
     def pipeline(self, song: Song, overrides: list[str]):
         from pipeline.core import load_preset
         ov = list(self.plan["evaluation"]["overrides"]) + list(overrides)
+        if any("{fold}" in o for o in ov):          # cross-fitting: the model trained without this song's fold
+            from evaluation.songs import fold_of
+            f = str(fold_of(song.name, int(self.plan["evaluation"].get("folds", 2))))
+            ov = [o.replace("{fold}", f) for o in ov]
         if self.plan["evaluation"]["gt_language"]:
             p0 = load_preset(self.cfg, ov)
             ids = {st.id for st in p0.stages}
@@ -114,8 +133,14 @@ class Engine:
         """What produced a chart: every step's stage, version, values and code, plus the device."""
         from pipeline.core import code_fingerprint
         parts = [self.device] + [[st.id, st.name, st.version, dataclasses.asdict(st.params),
-                                  code_fingerprint(type(st), st.hash_modules)] for st in p.stages]
+                                  code_fingerprint(type(st), st.hash_modules)] + ([f] if (f := _files(st)) else [])
+                                 for st in p.stages]             # no model file: the key as before (store kept)
         return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:20]
+
+    def stored(self, job: Job) -> bool:
+        """The store has this job's metrics (it would not run)."""
+        key = self.key(self.pipeline(job.song, job.overrides))
+        return self.store.metric_values(job.song.name, job.song.gt_sha(), key, self.mversion) is not None
 
     def gt(self, song: Song):
         with self._gt_lock:
@@ -204,12 +229,13 @@ class Engine:
             p = self.pipeline(job.song, job.overrides)
             key = self.key(p)
             sha = job.song.gt_sha()
-            got = self.store.metric_values(job.song.name, sha, key, self.mversion)
+            force = job.fresh and (job.song.name, key) not in self._ran
+            got = None if force else self.store.metric_values(job.song.name, sha, key, self.mversion)
             need_steps = self.steps and (self.store.step_values(job.song.name, sha, key, self.mversion) is None
                                          or not self.store.has_views(job.song.name, sha, key))
             if got is not None and not need_steps:
                 return Result(job, key, got, "stored", seconds=time.time() - t)
-            chart = self.store.chart(job.song.name, sha, key)
+            chart = None if force else self.store.chart(job.song.name, sha, key)
             status = "rescored"
             views = self.store.views(job.song.name, sha, key) if need_steps and chart is not None else None
             if views:                                  # measured before: score what the steps wrote again, no run
@@ -227,6 +253,7 @@ class Engine:
             values = got if got is not None else chart_metrics(self.gt(job.song), chart, params=self.plan.get("metrics"))
             self.store.put(job.song.name, sha, key, job.label, json.dumps(job.overrides), self.device,
                            chart, time.time() - t, self.mversion, values)
+            self._ran.add((job.song.name, key))
             return Result(job, key, values, status, seconds=time.time() - t)
         except Cancelled:
             return None

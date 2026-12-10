@@ -1,0 +1,3 @@
+# us queue queues/two_words.yaml    (~15 min) then: us diff results/reports/two_words_look/<time>
+# Notes that carry two words at word slots 0 / tuned / larger, on the working best with the lyrics pick.
+- exp two_words_look --steps

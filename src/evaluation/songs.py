@@ -35,6 +35,18 @@ class Song:
             return hashlib.sha1(f.read()).hexdigest()[:16]
 
 
+def fold_of(name: str, k: int) -> int:
+    """A song's cross-fitting fold (stable across runs and machines): a model trained without fold f is used
+    for the songs of fold f, so no evaluated song was seen in training."""
+    return int(hashlib.sha1(name.encode("utf-8")).hexdigest(), 16) % k
+
+
+def fold_path(path: str, f: int) -> str:
+    """model.pt -> model.fold1.pt"""
+    root, ext = os.path.splitext(path)
+    return f"{root}.fold{f}{ext}"
+
+
 def slug(name: str) -> str:
     return re.sub(r"[^\w\-. ]", "_", name).strip()
 

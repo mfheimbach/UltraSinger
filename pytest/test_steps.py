@@ -109,3 +109,32 @@ def test_a_step_effect_carries_its_noise():
     assert half([0.1]) is None
     h = half([0.10, 0.12, 0.08, 0.11])                       # t(0.975, 3) * sd / 2
     assert abs(h - 3.182 * 0.017078 / 2) < 1e-3
+
+
+def test_a_fresh_job_runs_once_in_its_engine_before_the_store_answers(tmp_path, monkeypatch):
+    """A reference compared with configurations that run now runs again: a stored chart may come from an
+    older stage cache (expensive stages ignore module code), and the pairs would differ by that alone."""
+    import os
+    from evaluation import engine as eng_mod
+    from evaluation import plan as plan_mod
+    from evaluation.songs import Song
+    chart = os.path.join(os.path.dirname(__file__), "fixtures", "golden_tail.txt")
+    plan = plan_mod.load()
+    plan["evaluation"] = {**plan["evaluation"], "results": str(tmp_path)}
+    song = Song("Test - Song", chart)
+    text = open(chart, encoding="utf-8").read()
+    calls = []
+
+    def fake_run(self, s, p, measure=False, cancelled=None):
+        calls.append(1)
+        return text, [], []
+    monkeypatch.setattr(eng_mod.Engine, "_run", fake_run)
+    first = eng_mod.Engine(plan, "cpu")
+    job = eng_mod.Job(song, "current", [])
+    assert first._one(job).status == "computed"
+    first.store.flush()
+    again = eng_mod.Engine(plan, "cpu")
+    assert again.stored(job) and again._one(job).status == "stored" and len(calls) == 1
+    fresh = eng_mod.Job(song, "current", [], fresh=True)
+    assert again._one(fresh).status == "computed" and len(calls) == 2         # runs in this engine once
+    assert again._one(fresh).status == "stored" and len(calls) == 2           # then the store answers

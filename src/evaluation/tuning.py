@@ -233,7 +233,7 @@ class Tuner:
                 return ()
             d[pos[r.job.song.name]] = v - ref[pos[r.job.song.name]]
             return {r.job.label} if early_stop.worse(d, self.es) is not None else ()
-        res = self.eng.evaluate([Job(s, label, self.base + ov) for s in songs],
+        res = self.eng.evaluate([Job(s, label, self.base + ov, fresh=not ov) for s in songs],   # the base: run here
                                 stop=stop if ref is not None and self.es else None)
         self.jobs_done += len(res)
         failed = [r for r in res if r.status == "failed"]
@@ -932,6 +932,7 @@ def adopt(plan: dict, candidate: str, note: str) -> list[str]:
         doc = ry.load(f)
     changed = []
     for ov in cand["overrides"]:
+        ov = ov.replace(".fold{fold}", "")          # cross-fitted models in evaluation; the full model to keep
         key, value = ov.split("=", 1)
         step_id, attr = key.rsplit(".", 1)
         v = yaml.safe_load(value)

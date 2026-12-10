@@ -15,6 +15,7 @@ class PitchContext(Stage):
     write (modules.Pitcher.pitch_context, ported from MrDix's fork; model: `us train pitch-context`).
     Without a model file it changes nothing and says so."""
     name = "notes.pitch_context"
+    model_params = ("model",)           # trained files: part of the evaluation key (engine._files)
     inputs = {"notes": "notes", "pitch": "pitch"}
     outputs = {"notes": "notes"}
 
@@ -31,8 +32,7 @@ class PitchContext(Stage):
         log = logging.getLogger("ultrasinger.stages")
         path = os.path.expanduser(p.model)
         if not os.path.isfile(path):
-            log.warning(f"FALLBACK notes.pitch_context: no model at {path} (us train pitch-context): pitches unchanged")
-            return {"notes": notes}
+            raise FileNotFoundError(f"notes.pitch_context: no model at {path}: us train pitch-context")
         if p.strength not in pc.STRENGTHS:
             raise ValueError(f"notes.pitch_context.strength {p.strength!r}: {', '.join(pc.STRENGTHS)}")
         model = pc.load_model(path)

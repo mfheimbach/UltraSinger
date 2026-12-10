@@ -386,6 +386,9 @@ def test_an_experiment_fails_when_nothing_can_be_compared(tmp_path, monkeypatch)
 
         def gt(self, s):
             return NS(language="en")
+
+        def stored(self, j):
+            return False
     monkeypatch.setattr(ex, "Engine", Eng)
     dead.add("rosvot")
     ex.run(plan, "engines", "cpu", only=["rosvot"])                         # reported, no error
@@ -460,6 +463,9 @@ def test_an_experiment_stops_a_configuration_significantly_worse_than_its_refere
 
         def gt(self, s):
             return NS(language="en")
+
+        def stored(self, j):
+            return False
     monkeypatch.setattr(ex, "Engine", Eng)
     out = ex.run(plan, "engines", "cpu", only=["rosvot"])
     text = open(os.path.join(out, "summary.md"), encoding="utf-8").read()
@@ -498,6 +504,9 @@ def test_an_experiment_builds_on_the_working_best_and_promotes_its_winner(tmp_pa
 
         def gt(self, s):
             return NS(language="en")
+
+        def stored(self, j):
+            return False
     monkeypatch.setattr(ex, "Engine", Eng)
     out = ex.run(plan, "engines", "cpu", only=["rosvot"])
     text = open(os.path.join(out, "summary.md"), encoding="utf-8").read()
@@ -510,3 +519,107 @@ def test_an_experiment_builds_on_the_working_best_and_promotes_its_winner(tmp_pa
     assert best.entries(plan)[-1]["source"] == "exp engines rosvot"
     ex.run(plan, "engines", "cpu", only=["rosvot"], use_best=False)
     assert len(best.entries(plan)) == 2                      # --no-best writes nothing
+
+
+def test_an_experiment_runs_its_reference_again_where_other_configurations_run(tmp_path, monkeypatch):
+    """Pairs share one stage cache: the reference is fresh on songs where any other configuration is not
+    stored; where everything is stored nothing reruns."""
+    from types import SimpleNamespace as NS
+
+    from evaluation import experiments as ex
+    from evaluation import plan as plan_mod
+    plan = plan_mod.load()
+    plan["evaluation"] = {**plan["evaluation"], "results": str(tmp_path)}
+    songs = [NS(name=f"s{i:02d}", edition="x") for i in range(4)]
+    monkeypatch.setattr(ex, "select", lambda *a, **k: songs)
+    fresh: dict = {}
+
+    class Eng:
+        def __init__(self, *a, **k):
+            pass
+
+        def stored(self, j):
+            return j.song.name in ("s00", "s01")
+
+        def evaluate(self, jobs, stop=None):
+            fresh.update({(j.song.name, j.label): j.fresh for j in jobs})
+            v = {"note_score": 0.5, "usdx_medium": 0.5, "usdx_medium_precision": 0.5, "words_sound": 0.5}
+            return [NS(job=j, key="k", seconds=1.0, status="computed", error=None, values=v) for j in jobs]
+
+        def gt(self, s):
+            return NS(language="en")
+    monkeypatch.setattr(ex, "Engine", Eng)
+    ex.run(plan, "engines", "cpu", only=["rosvot"])
+    assert [fresh[(s, "current")] for s in ("s00", "s01", "s02", "s03")] == [False, False, True, True]
+    assert not any(v for (s, lb), v in fresh.items() if lb != "current")
+
+
+def test_us_best_add_candidate_adds_only_what_the_working_best_lacks(tmp_path):
+    import yaml
+
+    from evaluation import best
+    plan = {"evaluation": {"results": str(tmp_path)}}
+    best.add(plan, "earlier", ["a.x=1", "b.y=2"])
+    c = tmp_path / "tuning" / "20261210-020600"
+    c.mkdir(parents=True)
+    (c / "candidate.yaml").write_text(yaml.safe_dump({"overrides": ["a.x=1", "b.y=2", "b.y=3", "c.z=true"],
+                                                      "evidence": {"holdout_gain": 0.01, "holdout_ci": [-0.01, 0.03]}}))
+    e = best.add_candidate(plan, str(c / "candidate.yaml"), "provisional")
+    assert e["overrides"] == ["b.y=3", "c.z=true"] and e["source"] == "candidate 20261210-020600 (by hand)"
+    assert best.add_candidate(plan, str(c / "candidate.yaml")) is None             # nothing new now
+    (c / "candidate.yaml").write_text(yaml.safe_dump({"overrides": ["d=1"], "max_trials": 5}))
+    with pytest.raises(SystemExit):
+        best.add_candidate(plan, str(c / "candidate.yaml"))
+
+
+def test_chart_diff_puts_each_configurations_notes_under_the_reference_line_they_start_in():
+    from evaluation import chart_diff as cd
+    from evaluation.usdx import Note, Song
+
+    def song(notes):
+        return Song("x", notes=[Note(":", a, b, 60, t, ls) for a, b, t, ls in notes])
+    gt = song([(1.0, 1.4, "Hel", True), (1.4, 2.0, "lo ", False), (3.0, 3.5, "world ", True)])
+    a = song([(0.8, 1.5, "Hel", True), (1.5, 2.2, "lo world ", False)])
+    b = song([(1.0, 1.4, "Hel", True), (1.4, 2.0, "lo ", False), (2.9, 3.6, "world ", False)])
+    rs = cd.rows(gt, {"a": a, "b": b})
+    assert [cd.text(r["by"]["a"]) for r in rs] == ["Hel|[lo world ]", ""]
+    assert [cd.text(r["by"]["b"]) for r in rs] == ["Hel|lo ", "world "]           # 2.9: nearer line 2 (rows split at 2.5)
+    t = cd.write_text({"Song": (gt, {"a": a, "b": b})})
+    assert "a: 2 notes, 1 with two words" in t and "* 0:01.0" in t
+    assert 'class="two">lo world' in cd.write_html({"Song": (gt, {"a": a, "b": b})}, "t")
+
+
+def test_cross_fitting_gives_each_song_the_model_trained_without_its_fold(tmp_path, monkeypatch):
+    """{fold} in a model path becomes the song's fold; a retrained model file is a new evaluation key."""
+    from types import SimpleNamespace as NS
+
+    import cli
+    from evaluation import engine as eng_mod
+    from evaluation import plan as plan_mod
+    from evaluation.songs import fold_of, fold_path
+    assert fold_path("/m/segmentation.pt", 1) == "/m/segmentation.fold1.pt"
+    names = [f"Artist - Song {i}" for i in range(40)]
+    assert {fold_of(n, 2) for n in names} == {0, 1} and fold_of(names[0], 2) == fold_of(names[0], 2)
+    plan = plan_mod.load()
+    plan["evaluation"] = {**plan["evaluation"], "results": str(tmp_path), "gt_language": False}
+    e = eng_mod.Engine(plan, "cpu")
+    model = tmp_path / "pc.fold{fold}.npz"
+    ov = ["notes.pitch_context.enabled=true", f"notes.pitch_context.model={model}"]
+    by = {}
+    for n in names[:6]:
+        p = e.pipeline(NS(name=n), ov)
+        st = next(s for s in p.stages if s.name == "notes.pitch_context")
+        by[n] = st.params.model
+        assert st.params.model == str(tmp_path / f"pc.fold{fold_of(n, 2)}.npz")
+    song = NS(name=names[0])
+    k0 = e.key(e.pipeline(song, ov))
+    f = tmp_path / f"pc.fold{fold_of(names[0], 2)}.npz"
+    f.write_bytes(b"one")
+    k1 = e.key(e.pipeline(song, ov))
+    f.write_bytes(b"other model")
+    assert len({k0, k1, e.key(e.pipeline(song, ov))}) == 3
+    monkeypatch.setattr("evaluation.songs.songs", lambda plan, sel, **k: [NS(name=n) for n in names])
+    jobs = cli._folds(plan, "/m/pc.npz", True)
+    assert [p for p, _ in jobs] == ["/m/pc.npz", "/m/pc.fold0.npz", "/m/pc.fold1.npz"] and jobs[0][1] is None
+    assert jobs[1][1] | jobs[2][1] == set(names) and not jobs[1][1] & jobs[2][1]
+    assert all(fold_of(n, 2) == 0 for n in jobs[1][1])

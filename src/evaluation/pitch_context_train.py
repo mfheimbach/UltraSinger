@@ -180,9 +180,10 @@ def evaluate(model: pc.PitchContextModel, rows: SongRows) -> dict:
 
 
 def train(plan: dict, out: str = DEFAULT_MODEL, trees: int = 300, seed: int = 0, min_songs: int = 30,
-          validation: float = 0.2, min_ref_fit: float = 0.5) -> dict:
-    """Collect, check on a seeded fifth of the songs (fit on the rest), then fit on all and save."""
-    rows = collect(plan, min_ref_fit)
+          validation: float = 0.2, min_ref_fit: float = 0.5, exclude=None) -> dict:
+    """Collect, check on a seeded fifth of the songs (fit on the rest), then fit on all and save.
+    exclude: song names left out (cross-fitting: one fold)."""
+    rows = [r for r in collect(plan, min_ref_fit) if r.song not in (exclude or ())]
     if len(rows) < min_songs:
         raise SystemExit(f"pitch context: {len(rows)} train songs with a stored pitch track and a fitting chart, "
                          f"{min_songs} needed: measure more train songs with --steps (e.g. us exp word_placement --steps)")

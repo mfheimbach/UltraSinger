@@ -12,6 +12,7 @@
   us queue queues/overnight.yaml          several runs one after another, unattended (--dry-run: list them)
   us check [--values] [--soak 12]        tests, configuration, every search value once, a soak run
   us review [--songs "A - B,C - D"]      where the note score is lost, line by line (HTML; train songs)
+  us diff results/reports/<exp>/<time>   an experiment's charts side by side, line by line (HTML + text)
   us songs [--unburn] [--pool DIR]       the song labels (train/holdout/test/hard/exclude): new songs get labels
   us exp NAME --pick "A - B" --pick ...  an experiment on these train songs (picked in the workbench)
   us rescore engines [--variants a,b]    an experiment's stored charts under other metric parameters
@@ -139,6 +140,11 @@ def parser() -> argparse.ArgumentParser:
     rs.add_argument("--config", help="another configuration than the plan's (e.g. a candidate)")
     rs.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"],
                     help="the device the charts were made on (part of their key)")
+    df = sub.add_parser("diff", help="an experiment's charts side by side, line by line, for reading (HTML and text)")
+    df.add_argument("report", help="results/reports/<experiment>/<time>")
+    df.add_argument("--labels", default="", help="comma-separated configurations (default: all, in the experiment's order)")
+    df.add_argument("--changed", action="store_true", help="text: only the rows where the configurations differ")
+    df.add_argument("--plan", default=PLAN)
     v = sub.add_parser("review", help="where the note score is lost, line by line, for a few train songs (HTML)")
     v.add_argument("--songs", default="", help="comma-separated train song names (default: 3 in different languages)")
     v.add_argument("--n", type=int, default=3, help="songs picked when --songs is not given")
@@ -148,8 +154,9 @@ def parser() -> argparse.ArgumentParser:
     v.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     b = sub.add_parser("best", help="the working best (results/best.yaml): settings later runs build on")
     b.add_argument("action", nargs="?", default="list", choices=["list", "add", "drop"])
-    b.add_argument("what", nargs="*", help="add: --exp NAME LABEL; drop: an entry's number or 'all'")
+    b.add_argument("what", nargs="*", help="add: --exp NAME LABEL | --candidate PATH; drop: an entry's number or 'all'")
     b.add_argument("--exp", metavar="NAME", help="add: the configuration LABEL of this experiment")
+    b.add_argument("--candidate", metavar="PATH", help="add: a tuning result's candidate.yaml (what it changed on the working best)")
     b.add_argument("--note", default="")
     b.add_argument("--plan", default=PLAN)
     d = sub.add_parser("adopt", help="write a tuning candidate into config.yaml with a history entry")
@@ -172,6 +179,8 @@ def parser() -> argparse.ArgumentParser:
     tr.add_argument("--out", help="model file (default: ~/.cache/ultrasinger/models/<model>.npz; outside the repository)")
     tr.add_argument("--trees", type=int, default=300)
     tr.add_argument("--min-songs", type=int, default=30)
+    tr.add_argument("--cross-fit", action="store_true", help="pitch-context, segmentation: also one model per fold "
+                    "(evaluation.folds), each without that fold's songs: evaluation uses <model>.fold{fold}.<ext>")
     tr.add_argument("--plan", default=PLAN)
     u = sub.add_parser("setup", help="install an engine that runs outside this environment (rosvot)")
     u.add_argument("engine")
@@ -238,6 +247,19 @@ def cmd_run(a) -> int:
         shutil.rmtree(cache, ignore_errors=True)
     log.info(f"done: {store.get('file.txt')}")
     return 0
+
+
+def _folds(plan: dict, out: str, cross_fit: bool) -> list[tuple[str, set | None]]:
+    """(model file, songs left out): the full model, and with cross_fit one per fold without that fold's train
+    songs (evaluation reads <model>.fold{fold}.<ext>: no evaluated song was seen in training)."""
+    jobs = [(out, None)]
+    if cross_fit:
+        from evaluation.songs import fold_of, fold_path
+        from evaluation.songs import songs as select
+        k = int(plan["evaluation"].get("folds", 2))
+        names = [s.name for s in select(plan, {"split": "train"})]
+        jobs += [(fold_path(out, f), {n for n in names if fold_of(n, k) == f}) for f in range(k)]
+    return jobs
 
 
 def main(argv=None) -> int:
@@ -312,9 +334,11 @@ def main(argv=None) -> int:
         from evaluation import segmentation_train as st
         if a.extract:
             print(f"extracted {st.extract(plan, device=device(a.device))} train songs")
-        r = st.train(out=a.out or st.DEFAULT_MODEL, epochs=a.epochs, min_songs=a.min_songs)
-        print(f"segmentation model: {r['model']} ({r['train_songs']} train songs, {r['val_songs']} kept aside)")
-        print(f"validation F1 of the decoded notes against the charts: {r['val_f1']:.3f} (decoding {r['decode']})")
+        out = a.out or st.DEFAULT_MODEL
+        for path, ex in _folds(plan, out, a.cross_fit):
+            r = st.train(out=path, epochs=a.epochs, min_songs=a.min_songs, exclude=ex)
+            print(f"segmentation model: {r['model']} ({r['train_songs']} train songs, {r['val_songs']} kept aside)")
+            print(f"validation F1 of the decoded notes against the charts: {r['val_f1']:.3f} (decoding {r['decode']})")
         return 0
     if a.cmd == "queue":
         from evaluation import queue
@@ -334,12 +358,13 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "train":
         from evaluation import pitch_context_train as pct
-        r = pct.train(plan, a.out or pct.DEFAULT_MODEL, trees=a.trees, min_songs=a.min_songs)
-        print(f"pitch context model: {r['model']} ({r['songs']} train songs)")
-        print(f"checked on {r['validation_songs']} of them, fitted on the rest (share of note time):")
-        for strength, v in r["validation"].items():
-            print(f"  {'unchanged' if strength == 'off' else strength:10s} exact {100 * v['exact']:5.1f} %   "
-                  f"within one semitone {100 * v['within_one']:5.1f} %   notes moved {100 * v['moved']:4.1f} %")
+        for path, ex in _folds(plan, a.out or pct.DEFAULT_MODEL, a.cross_fit):
+            r = pct.train(plan, path, trees=a.trees, min_songs=a.min_songs, exclude=ex)
+            print(f"pitch context model: {r['model']} ({r['songs']} train songs)")
+            print(f"checked on {r['validation_songs']} of them, fitted on the rest (share of note time):")
+            for strength, v in r["validation"].items():
+                print(f"  {'unchanged' if strength == 'off' else strength:10s} exact {100 * v['exact']:5.1f} %   "
+                      f"within one semitone {100 * v['within_one']:5.1f} %   notes moved {100 * v['moved']:4.1f} %")
         return 0
     listing = getattr(a, "list", False) or (a.cmd == "exp" and not a.name)
     long_run = a.cmd in ("exp", "tune") and not listing or (a.cmd == "check" and (a.soak or a.values))
@@ -419,10 +444,13 @@ def _evaluation(a, plan) -> int:
                      promote=not a.no_promote).run(names)
     elif a.cmd == "best":
         from evaluation import best
-        if a.action == "add":
+        if a.action == "add" and a.candidate:
+            e = best.add_candidate(plan, a.candidate, a.note)
+            print(f"added {e['overrides']}" if e else "nothing new: the candidate is the working best already")
+        elif a.action == "add":
             from evaluation import experiments
             if not a.exp or len(a.what) != 1:
-                raise SystemExit("us best add --exp NAME LABEL")
+                raise SystemExit("us best add --exp NAME LABEL | us best add --candidate PATH")
             spec = plan["experiments"].get(a.exp) or {}
             labels = experiments.configs(plan, spec) if spec else {}
             if a.what[0] not in labels:
@@ -461,6 +489,10 @@ def _evaluation(a, plan) -> int:
         from evaluation import rescore
         names = [x.strip() for x in a.variants.split(",") if x.strip()] or None
         rescore.run(plan, a.name, device(a.device), names)
+    elif a.cmd == "diff":
+        from evaluation import chart_diff
+        h, t = chart_diff.run(plan, a.report, [x.strip() for x in a.labels.split(",") if x.strip()] or None, a.changed)
+        print(f"written: {h}\n         {t}")
     elif a.cmd == "review":
         from evaluation import review
         from pipeline import workers

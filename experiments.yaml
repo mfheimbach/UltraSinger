@@ -15,6 +15,7 @@ evaluation:               # how songs are scored and where results go (src/evalu
   bootstrap: 2000         # resamples for report CIs
   report_seed: 0
   report_metrics: all     # every metric, objective and note score first (or a list)
+  folds: 2                # cross-fitting of learned stages: {fold} in a model path = the song's fold (us train ... --cross-fit)
   early_stop:             # a configuration significantly worse than its reference stops (tuning trials, the
     level: 0.95           # tuner's confirm, us exp with a paired reference; an experiment's early_stop: false
     min_songs: 5          # switches it off): paired t interval below 0, looked at after every song from min_songs
@@ -138,6 +139,33 @@ experiments:              # us exp <name>
       claim_065: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, segment.game.claim_gap=0.65]
     reference: claim_03
     best: false
+    early_stop: false
+    report: [paired]
+  two_words_look:         # for reading (us diff): notes that carry two words, at word slots of 0 / tuned / larger;
+    songs: {split: train, n: 5}                  # on the working best with the lyrics pick (min_slot ~0.018 there)
+    configs:
+      current: []
+      slot_0: [segment.onto_notes.min_slot=0.0]
+      slot_008: [segment.onto_notes.min_slot=0.08]
+      slot_015: [segment.onto_notes.min_slot=0.15]
+    reference: current
+    early_stop: false
+    report: [paired]
+  train_steps:            # every train song measured with --steps (its pitch track kept): what us train pitch-context learns from
+    songs: {split: train}
+    configs:
+      current: []
+    report: []
+  revive:                 # the trained stages, cross-fitted (each song gets the model trained without its fold; us train ... --cross-fit),
+    songs: {split: train, n: 5}                  # and phoneme starts with eSpeak; a screening on the working best like disabled_stages
+    configs:
+      current: []
+      context: [notes.pitch_context.enabled=true, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
+      context_strong: [notes.pitch_context.enabled=true, notes.pitch_context.strength=strong, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
+      learned: [segment.game.use=segment.learned, 'segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt']
+      learned_tight: [segment.game.use=segment.learned, segment.game.max_shift=0.6, 'segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt']
+      phoneme_espeak: [segment.phoneme_starts.enabled=true, segment.phoneme_starts.backend=espeak]
+    reference: current
     early_stop: false
     report: [paired]
   disabled_stages:        # screening: each stage that is off, at a few settings across its range, on top of the working best;
@@ -295,7 +323,7 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   - name: word snapping           # syllables to the voicing before GAME (strategy 1 of word placement)
     params: [segment.snap_voicing.enabled, segment.snap_voicing.offset, segment.snap_voicing.max_shift, segment.snap_voicing.conf]
   - name: word starts from sounds  # a phoneme recognizer moves words sung on a held vowel (strategy 4)
-    gate: {experiment: disabled_stages, configs: [phoneme, phoneme_eager, phoneme_espeak]}   # tuned only if one beat current there
+    gate: {experiment: revive, configs: [phoneme_espeak]}   # gruut screened 2026-12-10 (no room); eSpeak now
     with: [segment.phoneme_starts.enabled=true]
     params: [segment.phoneme_starts.backend, segment.phoneme_starts.min_lead, segment.phoneme_starts.min_margin]
   - name: GAME gap notes          # notes in pauses join the neighbouring syllable (strategy 2)
@@ -330,11 +358,12 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     gate: {experiment: disabled_stages, configs: [contour, contour_loose, contour_strict]}
     params: [segment.game.conf_threshold, segment.game.smooth_frames, segment.game.min_duration]
   - name: learned segmentation settings   # segment.learned in place of GAME (us train segmentation first)
-    with: [segment.game.use=segment.learned]
-    gate: {experiment: disabled_stages, configs: [learned, learned_tight]}
+    with: [segment.game.use=segment.learned, 'segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt']   # cross-fitted
+    gate: {experiment: revive, configs: [learned, learned_tight]}
     params: [segment.game.max_shift, segment.game.skip_note, segment.game.no_note, segment.game.split]
   - name: pitch context           # learned pitch shifts (us train pitch-context first)
-    gate: {experiment: disabled_stages, configs: [context, context_strong]}   # tuned only if one beat current there
+    gate: {experiment: revive, configs: [context, context_strong]}   # tuned only if one beat current there
+    with: ['notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']   # cross-fitted
     params: [notes.pitch_context.enabled, notes.pitch_context.strength]
   - name: pitch fill              # fallback: notes without a sure pitch take their neighbours'
     gate: {experiment: disabled_stages, configs: [fill, fill_unsure, fill_near, fill_unsure_far]}   # tuned only if one beat current there

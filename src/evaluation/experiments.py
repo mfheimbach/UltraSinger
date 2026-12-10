@@ -153,11 +153,15 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
         labels = {ref: labels[ref], **{k: v for k, v in labels.items() if k != ref}}
     base = best.overrides(plan) if use_best and spec.get("best", True) else []
     jobs = [Job(s, label, best.merge(base, ov)) for s in songs for label, ov in labels.items()]
+    eng = Engine(plan, device, steps=steps)
+    if ref in labels:                             # the reference runs again where others run: same stage cache
+        new = {j.song.name for j in jobs if j.label != ref and not eng.stored(j)}
+        for j in jobs:
+            j.fresh = j.label == ref and j.song.name in new
     progress(f"experiment {name}: {len(songs)} songs x {len(labels)} configurations = {len(jobs)} jobs on {device}")
     from pipeline import bars
     bars.run(f"exp {name}", total=1, done=0, detail=f"{len(songs)} songs × {len(labels)} configurations")
     bars.expect(len(jobs))
-    eng = Engine(plan, device, steps=steps)
     t0 = time.time()
     obj: dict[str, dict[str, float]] = {}         # label -> song -> objective
     stops: dict[str, tuple] = {}                  # label -> (songs run, mean difference, upper bound)

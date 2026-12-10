@@ -1,0 +1,18 @@
+# us queue queues/revive.yaml --detach        (several hours: train songs never run before need separation and Whisper)
+# Revive the trained stages without leaking: every train song is measured once (pitch tracks for the pitch
+# context model), both models are trained per fold (cross-fitting: a song is scored with the model trained
+# without it), then a 5-song screening on the working best; a stage's tuning runs only if it beat current there.
+# phoneme_espeak needs the extra first: uv sync --extra pitch --extra separator --extra espeak (and espeak-ng).
+- exp train_steps --steps
+- train segmentation --extract --cross-fit
+- train pitch-context --cross-fit
+- exp revive --steps
+-
+  - tune --groups "pitch context" --with notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz --songs 2 --trials 2
+  - tune --groups "pitch context" --with notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz --songs 15
+-
+  - tune --groups "learned segmentation settings" --with segment.game.use=segment.learned segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt --songs 2 --trials 2
+  - tune --groups "learned segmentation settings" --with segment.game.use=segment.learned segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt --songs 15
+-
+  - tune --groups "word starts from sounds" --with segment.phoneme_starts.enabled=true --songs 2 --trials 2
+  - tune --groups "word starts from sounds" --with segment.phoneme_starts.enabled=true --songs 15

@@ -17,6 +17,7 @@ class SegmentLearned(Stage):
     `us train segmentation`), placed in order like segment.onto_notes; + the notes' pitches in aux.game,
     as segment.game gives them. A candidate in GAME's place (segment.game.use=segment.learned)."""
     name = "segment.learned"
+    model_params = ("model",)           # trained files: part of the evaluation key (engine._files)
     inputs = {"syllables": "syllables|words", "audio": "audio.lead|audio.vocals", "pitch": "pitch"}
     outputs = {"syllables": "@syllables", "game": "aux.game"}
 
