@@ -120,6 +120,8 @@ def parser() -> argparse.ArgumentParser:
     so.add_argument("--note", default=None, help="--label: why")
     so.add_argument("--intake", action="store_true", help="new and re-downloaded songs: labels, and the train songs to "
                     "measure before the audit (results/intake/latest.txt)")
+    so.add_argument("--missing", action="store_true", help="song folders without audio (incomplete downloads): "
+                    "their paths to results/intake/missing.txt; removes nothing")
     so.add_argument("--pick-file", metavar="FILE", help="--audit: only these songs (one per line), every row listed")
     so.add_argument("--plan", default=PLAN)
     t = sub.add_parser("tune", help="tune named groups of experiments.yaml (nothing by default)")
@@ -344,6 +346,11 @@ def main(argv=None) -> int:
             except ValueError as e:
                 raise SystemExit(f"us songs --label: {e}")
             print(f"labelled {a.label[0]}: {', '.join(names)}")
+        if a.missing:
+            from evaluation import intake
+            path, folders = intake.missing(plan)
+            print(f"{len(folders)} song folders without audio: {path}")
+            return 0
         if a.intake:
             from evaluation import intake
             path, x = intake.run(plan)

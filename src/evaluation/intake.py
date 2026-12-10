@@ -72,3 +72,25 @@ def run(plan: dict) -> tuple[str, dict]:
 def read_names(path: str) -> list[str]:
     with open(path, encoding="utf-8") as f:
         return [ln.strip() for ln in f if ln.strip() and not ln.startswith("#")]
+
+
+def missing(plan: dict) -> tuple[str, list[str]]:
+    """Song folders of the pool without audio (incomplete downloads): their real paths, one per line, to
+    results/intake/missing.txt. Nothing is removed."""
+    from evaluation.songs import _song_folders, pool_path
+    from evaluation import usdx
+    import yaml
+    with open(plan["songs"]["catalog"], encoding="utf-8") as f:
+        pool = pool_path(plan["songs"]["catalog"], (yaml.safe_load(f) or {})["pool"])
+    out = []
+    for folder in _song_folders(pool):
+        audio = usdx.read(usdx.find_song_txt(folder)).audio_path()
+        if not audio or not os.path.exists(audio):
+            out.append(os.path.realpath(folder))
+    out = sorted(set(out))
+    d = os.path.join(plan["evaluation"]["results"], "intake")
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, "missing.txt")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("".join(p + "\n" for p in out))
+    return path, out

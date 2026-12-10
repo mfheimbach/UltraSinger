@@ -702,3 +702,19 @@ def test_a_text_parameter_keeps_text_yaml_would_read_as_a_bool():
     from pipeline.core import load_preset
     p = load_preset(config.load("config.yaml"), ["transcribe.whisper.language=no"])
     assert next(st for st in p.stages if st.id == "transcribe.whisper").params.language == "no"
+
+
+def test_the_removal_list_names_song_folders_without_audio(tmp_path):
+    from evaluation import intake
+    pool = tmp_path / "pool"
+    for name, audio in (("A - Full", True), ("A - Half", False)):
+        d = pool / "E" / name
+        d.mkdir(parents=True)
+        (d / "s.txt").write_text(f"#TITLE:{name}\n#ARTIST:A\n#MP3:a.mp3\n#BPM:100\n#GAP:0\n: 0 4 60 la\nE\n", encoding="utf-8")
+        if audio:
+            (d / "a.mp3").write_bytes(b"x")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "catalog.yaml").write_text(f"pool: {pool}\n", encoding="utf-8")
+    path, folders = intake.missing({"songs": {"catalog": str(tmp_path / "data" / "catalog.yaml")},
+                                    "evaluation": {"results": str(tmp_path / "results")}})
+    assert folders == [str(pool / "E" / "A - Half")] and open(path, encoding="utf-8").read() == folders[0] + "\n"
