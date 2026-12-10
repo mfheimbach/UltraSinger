@@ -1,0 +1,22 @@
+# us queue queues/night2.yaml --detach   (about 10 h)
+# First, by hand: us best add --exp context_check strong --note "pitch context strong"
+# Nothing is written to the working best tonight (--no-promote): adoption by hand in the morning.
+# 1. the trained models again, from the train songs left after the audit (relabelled songs are no longer train)
+- train pitch-context --cross-fit
+# 2. the retrained pitch context on top of the working best: off / balanced / strong (~1 h)
+- exp context_check
+# 3. learned boundaries retrained, then with RMVPE's pitch instead of GAME's; the learned settings only if one beats current
+-
+  - train segmentation --cross-fit
+  - exp learned_pitch --songs 1 --configs learned_rmvpe,rmvpe
+  - exp learned_pitch
+  - tune --groups "learned segmentation settings" --with segment.game.use=segment.learned segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt --songs 2 --trials 2 --no-promote
+  - tune --groups "learned segmentation settings" --with segment.game.use=segment.learned segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt --songs 15 --no-promote
+# 4. key quantization with pitch context (both shift semitones; Hard weighs more now)
+-
+  - tune --groups "pitch shifts (joint)" --with notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz --songs 2 --trials 2 --no-promote
+  - tune --groups "pitch shifts (joint)" --with notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz --songs 15 --no-promote
+# 5. edge snapping with note timing (the precision terms weigh more now); the long one, last
+-
+  - tune --groups "edges and timing (joint)" --songs 2 --trials 2 --no-promote
+  - tune --groups "edges and timing (joint)" --songs 15 --no-promote

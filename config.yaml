@@ -908,7 +908,9 @@ pipeline:
           segment.contour:
             notes.game_pitch.enabled: [false]
     - notes.from_pitch
-    - notes.game_pitch
+    - use: notes.game_pitch     # GAME's own pitch per note; off: the notes keep RMVPE's (with segment.learned)
+      space:
+        enabled: [true, false]
     - use: notes.fill_pitch
       enabled: false
       space:

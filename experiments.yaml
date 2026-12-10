@@ -205,10 +205,20 @@ experiments:              # us exp <name>
     songs: {split: train, n: 15}
     configs:
       current: []
+      off: [notes.pitch_context.enabled=false]   # once strong is in the working best
       balanced: [notes.pitch_context.enabled=true, notes.pitch_context.strength=balanced, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
       strong: [notes.pitch_context.enabled=true, notes.pitch_context.strength=strong, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
     reference: current
     early_stop: false
+    report: [paired]
+  learned_pitch:          # learned boundaries keep good ends but GAME's pitch on them is worse (revive2): with RMVPE's pitch instead
+    songs: {split: train, n: 15}
+    configs:
+      current: []
+      learned: [segment.game.use=segment.learned, 'segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt']
+      learned_rmvpe: [segment.game.use=segment.learned, notes.game_pitch.enabled=false, 'segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt']
+      rmvpe: [notes.game_pitch.enabled=false]   # the same on GAME's boundaries
+    reference: current
     report: [paired]
   disabled_stages:        # screening: each stage that is off, at a few settings across its range, on top of the working best;
     songs: {split: train, n: 3}                  # 3 songs: a gradient, not a decision (is there room beyond its default?)
@@ -401,8 +411,8 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     params: [segment.game.conf_threshold, segment.game.smooth_frames, segment.game.min_duration]
   - name: learned segmentation settings   # segment.learned in place of GAME (us train segmentation first)
     with: [segment.game.use=segment.learned, 'segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt']   # cross-fitted
-    gate: {experiment: revive, configs: [learned, learned_tight]}
-    params: [segment.game.max_shift, segment.game.skip_note, segment.game.no_note, segment.game.split]
+    gate: {experiment: learned_pitch, configs: [learned, learned_rmvpe]}
+    params: [segment.game.max_shift, segment.game.skip_note, segment.game.no_note, segment.game.split, notes.game_pitch.enabled]
   - name: pitch context           # learned pitch shifts (us train pitch-context first)
     gate: {experiment: revive, configs: [context, context_strong]}   # tuned only if one beat current there
     with: ['notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']   # cross-fitted
@@ -424,6 +434,10 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   - name: key quantization
     trials: 20
     params: [notes.quantize_key.enabled, notes.quantize_key.min_offset]
+  - name: pitch shifts (joint)    # both move pitches by semitones: key quantization with pitch context (needs the context model --with)
+    with: ['notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
+    trials: 40
+    params: [notes.quantize_key.enabled, notes.quantize_key.min_offset, notes.pitch_context.enabled, notes.pitch_context.strength]
   - name: key analysis
     params: [key.analysis_seconds, key.method, key.silence_db]
   - name: edge snapping
@@ -434,6 +448,9 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   - name: note timing
     trials: 40
     params: [notes.calibrate.offset, notes.calibrate.end_extension]
+  - name: edges and timing (joint)   # both move note edges; the precision terms weigh more since 2026-12-10
+    trials: 100
+    params: [notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len, notes.calibrate.offset, notes.calibrate.end_extension, notes.calibrate.min_len]
   # line breaks: off until the objective scores line timing (note_score ignores breaks; 60 trials, gain 0)
   # - name: line breaks
   #   trials: 60
