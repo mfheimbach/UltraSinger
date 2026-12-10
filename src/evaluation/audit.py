@@ -21,10 +21,12 @@ from __future__ import annotations
 import datetime
 import os
 
+import numpy as np
+
 from evaluation import usdx
 
 DEFAULTS = {"near_s": 4.0, "pad_s": 1.5, "missed_s": 8.0, "flag_outside": 0.15, "flag_missed": 0.15,
-            "flag_ref_fit": 0.5}  # experiments.yaml audit:
+            "flag_ref_fit": 0.5, "wide_s": 20.0, "words_ok": 0.6}  # experiments.yaml audit:
 
 
 def stretches(notes, near: float, pad: float) -> list[tuple[float, float]]:
@@ -68,6 +70,56 @@ def coverage(ref: usdx.Song, ours: usdx.Song, audio_s: float | None = None, p: d
             "audio_cover": span / audio_s if audio_s else None}
 
 
+def wide_fit(ref: usdx.Song, t, m, wide_s: float, hop: float = 0.05) -> tuple[float, int, float]:
+    """The reference fit (voiced frames on the chart's pitched notes within one semitone, octaves folded) at the
+    best key shift (-5..+6 semitones) and start shift (within +-wide_s, hop s): (fit, semitones, seconds).
+    ref_fit searches +-1.2 s in the chart's own key; a chart of another version fits only further away."""
+    import numpy as np
+    t, m = np.asarray(t, float), np.asarray(m, float)
+    keep = ~np.isnan(m)
+    t, m = t[keep], m[keep]
+    step = max(1, int(round(hop / max(1e-3, float(np.median(np.diff(t))) if t.size > 1 else hop))))
+    t, m = t[::step], m[::step]                      # one frame per hop is enough to compare
+    if t.size < 50:
+        return float("nan"), 0, 0.0
+    end = max((n.end for n in ref.notes), default=0.0) + wide_s + 1.0
+    grid = np.full(int(end / hop) + 1, np.nan)
+    for n in ref.notes:
+        if n.pitched:
+            grid[int(n.start / hop): max(int(n.start / hop) + 1, int(n.end / hop))] = n.pitch
+    idx = np.round(t / hop).astype(int)
+    best = (-1.0, float("nan"), 0, 0.0)
+    for s_ in range(-int(wide_s / hop), int(wide_s / hop) + 1):
+        j = idx - s_
+        ok = (j >= 0) & (j < grid.size)
+        target = np.full(idx.size, np.nan)
+        target[ok] = grid[j[ok]]
+        inside = ~np.isnan(target)
+        if inside.sum() < 50:
+            continue
+        d = (m[inside] - target[inside]) % 12
+        for k in range(-5, 7):
+            dk = (d - k) % 12
+            dist = np.minimum(dk, 12 - dk)
+            exact = float(np.mean(dist <= 0.5)) * inside.sum()   # chooses the shift (the nearest semitone)
+            if exact > best[0]:
+                best = (exact, float(np.mean(dist <= 1)), k, s_ * hop)
+    return best[1], best[2], best[3]
+
+
+def diagnose(fit: float | None, wide: tuple | None, words: float | None, p: dict) -> str:
+    """exclude (the chart belongs to another version of the audio) or hard (our tracker loses the voice)."""
+    if fit is None or fit >= p["flag_ref_fit"]:
+        return ""
+    if wide and wide[0] == wide[0] and wide[0] >= p["flag_ref_fit"] and (wide[1] != 0 or abs(wide[2]) > 1.2):
+        what = ([f"{wide[1]:+d} semitones"] if wide[1] else []) + ([f"{wide[2]:+.1f} s"] if abs(wide[2]) > 1.2 else [])
+        return f"exclude: fits {wide[0]:.2f} at {', '.join(what)} (another version)"
+    if words is not None and words >= p["words_ok"]:
+        return f"hard: no shift helps but the words land (words_timing {words:.2f}): the tracker loses the voice"
+    return "exclude: no shift helps and the words miss too (another version, other tempo)" if words is not None \
+        else "exclude?: no shift helps (no words_timing stored)"
+
+
 def run(plan: dict) -> tuple[str, list[dict]]:
     import pandas as pd
 
@@ -83,6 +135,11 @@ def run(plan: dict) -> tuple[str, list[dict]]:
     steps = _table(root, "steps", ["song", "gt_sha", "metric", "value"])
     fits = (steps[steps.metric == "ref_fit"].groupby(["song", "gt_sha"]).value.median().to_dict()
             if len(steps) else {})
+    fit_keys = (_table(root, "steps", ["song", "gt_sha", "key", "metric"]).query("metric == 'ref_fit'")
+                .groupby(["song", "gt_sha"]).key.last().to_dict() if len(steps) else {})
+    metrics = _table(root, "metrics", ["song", "gt_sha", "metric", "value"])
+    words = (metrics[metrics.metric == "words_timing"].groupby(["song", "gt_sha"]).value.median().to_dict()
+             if len(metrics) else {})
     rows = []
     if len(charts):
         newest = charts.sort_values("created").groupby("song").tail(1)
@@ -99,6 +156,16 @@ def run(plan: dict) -> tuple[str, list[dict]]:
             c = coverage(ref, ours, _audio_seconds(ref.audio_path()) if ref.audio_path() else None, p)
             split = doc["songs"].get(s.name, {}).get("split", "?")
             c["ref_fit"] = fits.get((s.name, s.gt_sha()))
+            c["words_timing"] = words.get((s.name, s.gt_sha()))
+            c["wide"], c["diagnosis"] = None, ""
+            if c["ref_fit"] is not None and c["ref_fit"] < p["flag_ref_fit"]:
+                from evaluation.store import read_views
+                views = read_views(root, s.name, s.gt_sha(), fit_keys.get((s.name, s.gt_sha()), "")) or []
+                curve = next((v["data"] for v in views if v.get("artifact") == "pitch" and v.get("data")), None)
+                if curve:
+                    c["wide"] = wide_fit(usdx.read(s.txt), curve["t"], [np.nan if x is None else x for x in curve["m"]],
+                                         p["wide_s"])
+                c["diagnosis"] = diagnose(c["ref_fit"], c["wide"], c["words_timing"], p)
             flag = (c["ours_outside"] > p["flag_outside"] or c["chart_missed"] > p["flag_missed"]
                     or (c["ref_fit"] is not None and c["ref_fit"] < p["flag_ref_fit"]))
             rows.append({"song": s.name, "split": split, "flag": flag, **c})
@@ -112,14 +179,14 @@ def run(plan: dict) -> tuple[str, list[dict]]:
              f"{len(rows)} songs with a stored chart; flagged: ours_outside > {p['flag_outside']}, chart_missed > "
              f"{p['flag_missed']} or ref_fit < {p['flag_ref_fit']}.",
              "Relabel by hand: `us songs --label hard \"Artist - Title\" --note \"why\"` (or exclude).", "",
-             "| song | split | ref_fit | ours_outside | chart_missed | longest_missed s | audio_cover |",
-             "|---|---|---|---|---|---|---|"]
+             "| song | split | ref_fit | ours_outside | chart_missed | longest_missed s | audio_cover | diagnosis |",
+             "|---|---|---|---|---|---|---|---|"]
     for x in rows:
         if x["flag"]:
             cov = f"{x['audio_cover']:.2f}" if x["audio_cover"] else "–"
             fit = f"{x['ref_fit']:.2f}" if x["ref_fit"] is not None else "–"
             lines.append(f"| {x['song']} | {x['split']} | {fit} | {x['ours_outside']:.2f} | {x['chart_missed']:.2f} | "
-                         f"{x['longest_missed']:.0f} | {cov} |")
+                         f"{x['longest_missed']:.0f} | {cov} | {x['diagnosis']} |")
     with open(stem + ".md", "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     return stem + ".md", rows

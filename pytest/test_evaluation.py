@@ -639,3 +639,25 @@ def test_the_audit_finds_a_chart_covering_part_of_the_audio_and_long_stretches_w
     assert abs(c["audio_cover"] - 0.3) < 0.01
     ok = audit.coverage(ref, ref)
     assert ok["ours_outside"] == 0 and ok["chart_missed"] == 0
+
+
+def test_a_low_fit_is_explained_by_another_key_and_start_or_left_to_the_voice():
+    import numpy as np
+
+    from evaluation import audit
+    from evaluation.usdx import Note, Song
+    rng = np.random.default_rng(1)
+    pitches = rng.integers(0, 12, 60)
+    ref = Song("r", notes=[Note(":", 2.0 + k, 2.8 + k, int(p), "la ", k == 0) for k, p in enumerate(pitches)])
+    t = np.arange(0, 70, 0.01)
+    m = np.full(t.size, np.nan)
+    for k, p in enumerate(pitches):                  # sung 2 semitones higher and 5 s later (another version)
+        sel = (t >= 7.0 + k) & (t < 7.8 + k)
+        m[sel] = p + 62
+    f, semis, off = audit.wide_fit(ref, t, m, 20.0)
+    assert f > 0.95 and semis == 2 and abs(off - 5.0) < 0.06
+    p = dict(audit.DEFAULTS)
+    assert audit.diagnose(0.2, (f, semis, off), 0.3, p).startswith("exclude: fits")
+    assert audit.diagnose(0.2, (0.3, 0, 0.0), 0.8, p).startswith("hard")
+    assert audit.diagnose(0.2, (0.3, 0, 0.0), 0.3, p).startswith("exclude: no shift")
+    assert audit.diagnose(0.7, None, None, p) == ""

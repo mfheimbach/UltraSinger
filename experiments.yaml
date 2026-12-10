@@ -49,6 +49,8 @@ audit:                    # us songs --audit: reference charts that do not cover
   flag_outside: 0.15      # flagged: share of our note time where the chart has no singing above this
   flag_missed: 0.15       # or share of the chart's note time in missed stretches above this
   flag_ref_fit: 0.5       # or the chart fits our pitch track of its vocal below this (runs with --steps)
+  wide_s: 20.0            # low fit: also tried at every key and starts up to this far (another version of the audio)
+  words_ok: 0.6           # low fit, no shift helps, words_timing at least this: the tracker loses the voice (hard)
 checks:
   soak: {songs: 3, max_gpu_growth_mb: 300, max_ram_growth_mb: 1000}   # songs computed fresh in a row; growth after song 1
 experiments:              # us exp <name>

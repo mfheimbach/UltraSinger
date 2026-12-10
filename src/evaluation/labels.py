@@ -183,15 +183,24 @@ def _edit(plan: dict, change) -> dict:
     return doc
 
 
+def resolve(doc: dict, name: str) -> str:
+    """A song by its full name, or by a part of it that only one song's name contains (case ignored)."""
+    if name in doc["songs"]:
+        return name
+    hits = [n for n in doc["songs"] if name.casefold() in n.casefold()]
+    if len(hits) == 1:
+        return hits[0]
+    raise ValueError(f"no song matches {name!r}" if not hits else
+                     f"{name!r} matches {len(hits)} songs: {', '.join(hits[:5])}{' …' if len(hits) > 5 else ''}")
+
+
 def set_label(plan: dict, names: list[str], label: str, note: str | None = None) -> None:
     """Labels changed by hand (by: hand); a song needs a label first (it is in the pool)."""
     if label not in SETS:
-        raise ValueError(f"a label is one of {SETS}")
+        raise ValueError(f"{label!r} is no label; first comes one of {', '.join(SETS)}, then the songs")
 
     def change(doc):
-        unknown = [n for n in names if n not in doc["songs"]]
-        if unknown:
-            raise ValueError(f"no such songs: {unknown[:5]}")
+        names[:] = [resolve(doc, n) for n in names]
         for n in names:
             x = doc["songs"][n]
             x.update(split=label, by="hand", since=_today())

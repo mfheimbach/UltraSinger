@@ -113,7 +113,8 @@ def parser() -> argparse.ArgumentParser:
     so.add_argument("--audit", action="store_true", help="which reference charts cover their audio (from stored charts; "
                     "results/audit/); relabels nothing")
     so.add_argument("--label", nargs="+", metavar=("SET", "SONG"), help="SET \"Artist - Title\" ...: relabel by hand "
-                    "(train, holdout, test, hard, exclude); do all at once: subsets are drawn from what is left")
+                    "(train, holdout, test, hard, exclude); a song may be given by a unique part of its name; do all "
+                    "at once: subsets are drawn from what is left")
     so.add_argument("--note", default=None, help="--label: why")
     so.add_argument("--plan", default=PLAN)
     t = sub.add_parser("tune", help="tune named groups of experiments.yaml (nothing by default)")
@@ -327,8 +328,12 @@ def main(argv=None) -> int:
         if a.label:
             if len(a.label) < 2:
                 raise SystemExit('us songs --label SET "Artist - Title" ...')
-            labels.set_label(plan, a.label[1:], a.label[0], a.note)
-            print(f"labelled {a.label[0]}: {', '.join(a.label[1:])}")
+            names = list(a.label[1:])
+            try:
+                labels.set_label(plan, names, a.label[0], a.note)
+            except ValueError as e:
+                raise SystemExit(f"us songs --label: {e}")
+            print(f"labelled {a.label[0]}: {', '.join(names)}")
         if a.audit:
             from evaluation import audit
             path, rows = audit.run(plan)
@@ -338,6 +343,8 @@ def main(argv=None) -> int:
                 fit = f"{r['ref_fit']:.2f}" if r["ref_fit"] is not None else " –  "
                 print(f"  {r['song'][:50]:50s} {r['split']:8s} fit {fit}  outside {r['ours_outside']:.2f}  "
                       f"missed {r['chart_missed']:.2f} (longest {r['longest_missed']:.0f} s)")
+                if r["diagnosis"]:
+                    print(f"      -> {r['diagnosis']}")
             return 0
         t = labels.table(plan)
         print(f"pool {t['pool']}\nlabels {t['labels']}")
