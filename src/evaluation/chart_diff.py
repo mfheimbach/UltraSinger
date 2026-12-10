@@ -1,6 +1,7 @@
 """Charts of an experiment side by side, line by line, for reading: the reference chart's lines, and in each
 row the notes every configuration put in that time span ("Hel|lo |world "). A note that carries more than one
-word is in [brackets]; rows where the configurations differ are marked.
+word is in [brackets], "/" starts one of the configuration's own lines; rows where the configurations differ
+are marked.
 
     us diff results/reports/<experiment>/<time> [--labels a,b] [--changed]
 
@@ -45,8 +46,10 @@ def rows(gt: usdx.Song, charts: dict[str, usdx.Song]) -> list[dict]:
     return out
 
 
-def text(notes: list[usdx.Note]) -> str:
-    return "|".join(f"[{n.text}]" if two_words(n) else n.text for n in notes)
+def text(notes: list[usdx.Note], starts: bool = False) -> str:
+    """starts: "/" before a note that starts one of the configuration's own lines."""
+    return "|".join(("/" if starts and n.line_start else "") + (f"[{n.text}]" if two_words(n) else n.text)
+                    for n in notes)
 
 
 def counts(song: usdx.Song) -> tuple[int, int]:
@@ -96,7 +99,7 @@ def write_text(data: dict, changed_only: bool = False) -> str:
                 continue
             out.append(f"{'*' if diff else ' '} {_mmss(r['start'])}")
             out.append(f"    {'chart'.ljust(w)}  {text(r['chart'])}")
-            out += [f"    {k.ljust(w)}  {t}" for k, t in zip(charts, ours)]
+            out += [f"    {k.ljust(w)}  {text(r['by'][k], True)}" for k in charts]
         out.append("")
     return "\n".join(out)
 
@@ -119,12 +122,14 @@ td.ref { color:var(--muted) }
 tr.diff td.t { border-left:3px solid var(--diff); color:var(--diff) }
 span.two { background:var(--two); border-radius:3px; padding:0 2px }
 i { color:#b8bdc8; font-style:normal }
+b.ls { color:var(--diff); font-weight:600 }
 body.changed tr.same { display:none }
 """
 
 
-def _cell(notes: list[usdx.Note]) -> str:
-    return "<i>|</i>".join(f'<span class="two">{html.escape(n.text)}</span>' if two_words(n) else html.escape(n.text)
+def _cell(notes: list[usdx.Note], starts: bool = False) -> str:
+    return "<i>|</i>".join(('<b class="ls">/</b>' if starts and n.line_start else "")
+                           + (f'<span class="two">{html.escape(n.text)}</span>' if two_words(n) else html.escape(n.text))
                            for n in notes)
 
 
@@ -138,7 +143,7 @@ def write_html(data: dict, title: str) -> str:
             ours = [text(r["by"][k]) for k in charts]
             cls = "diff" if len(set(ours)) > 1 else "same"
             body.append(f'<tr class="{cls}"><td class="t">{_mmss(r["start"])}</td><td class="n ref">{_cell(r["chart"])}</td>'
-                        + "".join(f'<td class="n">{_cell(r["by"][k])}</td>' for k in charts) + "</tr>")
+                        + "".join(f'<td class="n">{_cell(r["by"][k], True)}</td>' for k in charts) + "</tr>")
         cnt = " · ".join(f"{html.escape(k)}: {counts(s)[0]} notes, {counts(s)[1]} with two words"
                          for k, s in [("chart", gt), *charts.items()])
         secs.append(f'<section id="s{i}"><h2>{html.escape(name)}</h2><p class="counts">{cnt}</p>'
@@ -147,7 +152,7 @@ def write_html(data: dict, title: str) -> str:
             f"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>{CSS}</style></head><body>"
             f"<header><h1>{html.escape(title)}</h1><p>One row per line of the reference chart. Notes are separated by "
             f"<i>|</i>; <span class=\"two\">highlighted</span> notes carry more than one word; a blue time marks rows "
-            f"where the configurations differ.</p></header>"
+            f"where the configurations differ; a blue <b class=\"ls\">/</b> starts one of that configuration's own lines (rows are the reference's lines, split halfway through its pauses).</p></header>"
             f"<nav><label><input type=\"checkbox\" onchange=\"document.body.classList.toggle('changed', this.checked)\"> "
             f"only rows that differ</label>{''.join(nav)}</nav>{''.join(secs)}</body></html>")
 
