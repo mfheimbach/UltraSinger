@@ -68,8 +68,9 @@ class Job:
     song: Song
     label: str
     overrides: list[str] = field(default_factory=list)
-    fresh: bool = False          # run once in this engine before the store may answer (a reference compared
-                                 # with configurations that run now: same stage cache on both sides)
+    fresh: bool = False          # run once in this engine before the store may answer (compared with
+                                 # configurations that run now: same stage cache on both sides); the store
+                                 # then holds the fresh result
 
 
 def _files(st) -> list:
@@ -252,7 +253,7 @@ class Engine:
                 status = "computed" if fresh else "measured"
             values = got if got is not None else chart_metrics(self.gt(job.song), chart, params=self.plan.get("metrics"))
             self.store.put(job.song.name, sha, key, job.label, json.dumps(job.overrides), self.device,
-                           chart, time.time() - t, self.mversion, values)
+                           chart, time.time() - t, self.mversion, values, replace=force)
             self._ran.add((job.song.name, key))
             return Result(job, key, values, status, seconds=time.time() - t)
         except Cancelled:

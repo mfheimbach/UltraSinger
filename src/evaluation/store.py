@@ -107,8 +107,13 @@ class Store:
                                  "step": step, "artifact": art, "metric": m, "value": _num(v)} for pos, step, art, m, v in rows]
 
     def put(self, song: str, gt_sha: str, key: str, label: str, config: str, device: str, chart: str | None,
-            seconds: float | None, version: str, values: dict) -> None:
+            seconds: float | None, version: str, values: dict, replace: bool = False) -> None:
+        """replace: a fresh run of a stored configuration; its chart and values take the stored ones' place
+        (later rows win when the store is read)."""
         with self._lock:
+            if replace:
+                self._chart_index.pop((song, gt_sha, key), None)
+                self._metric_index.pop((song, gt_sha, key, version), None)
             if chart is not None and (song, gt_sha, key) not in self._chart_index:
                 self._chart_index[(song, gt_sha, key)] = chart
                 self._new_charts.append({"song": song, "gt_sha": gt_sha, "key": key, "label": label,

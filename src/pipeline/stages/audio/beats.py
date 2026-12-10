@@ -12,7 +12,7 @@ class Beats(Stage):
     """mix -> beat times and the tempo they imply. The chart is then written on the song's own beat grid
     (BPM and GAP from the beats: an editor's beat lines fall on the music), and later steps can use them."""
     name = "beats"
-    inputs = {"audio": "audio.processed"}
+    inputs = {"audio": "audio.mix"}           # the whole band: drums carry the beat (audio.processed is the vocals)
     outputs = {"beats": "beats"}
 
     @dataclass

@@ -138,3 +138,6 @@ def test_a_fresh_job_runs_once_in_its_engine_before_the_store_answers(tmp_path, 
     fresh = eng_mod.Job(song, "current", [], fresh=True)
     assert again._one(fresh).status == "computed" and len(calls) == 2         # runs in this engine once
     assert again._one(fresh).status == "stored" and len(calls) == 2           # then the store answers
+    again.store.flush()
+    later = eng_mod.Engine(plan, "cpu")
+    assert later._one(job).status == "stored" and len(later.store.charts) == 2   # the fresh row is the one read

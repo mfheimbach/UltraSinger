@@ -611,3 +611,23 @@ def test_beats_contract():
     from pipeline.contracts import check
     assert check("beats", {"tempo": 120.0, "times": [0.5, 1.0, 1.5]}) == []
     assert check("beats", {"tempo": 120.0, "times": [1.0, 0.5]}) and check("beats", [1, 2])
+
+
+def test_beat_snap_reads_the_grid_from_the_starts_and_leaves_rubato_alone():
+    from types import SimpleNamespace as NS
+
+    import numpy as np
+
+    from modules.Midi.beat_snap import choose_div, snap
+    beats = [0.5 * k for k in range(41)]                       # 120 BPM
+    rng = np.random.default_rng(0)
+    eighths = sorted(rng.choice(np.arange(4, 76) * 0.25, 30, replace=False))
+    items = [NS(start=t + rng.normal(0, 0.02), end=t + 0.2) for t in eighths]
+    assert choose_div(np.array([x.start for x in items]), np.array(beats), [1, 2, 3, 4])[0] == 2
+    moved, div, r = snap(items, beats, [1, 2, 3, 4], 0.5, 0.3, 0.05)
+    assert div == 2 and r > 0.8 and moved >= 25
+    assert all(abs(x.start - t) < 0.02 for x, t in zip(items, eighths))         # on the grid, at our phase
+    assert all(a.end <= b.start + 1e-9 for a, b in zip(items, items[1:]))
+    loose = [NS(start=t, end=t + 0.1) for t in sorted(rng.uniform(1, 19, 30))]
+    before = [x.start for x in loose]
+    assert snap(loose, beats, [1, 2, 3, 4], 0.5, 0.3, 0.05)[0] == 0 and [x.start for x in loose] == before

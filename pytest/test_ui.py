@@ -100,7 +100,8 @@ def test_pipeline_view(ui):
     assert steps["separate"]["gaps"][0]["status"] == "here"
     assert {g["status"] for g in steps["separate"]["gaps"][1:]} == {"no", "stuck"}   # nothing runs without stems
     groups = {g["family"]: g for g in out["groups"]}                             # families stick together
-    assert groups["syllables"]["members"] == ["syllables.hyphenate", "syllables.silence_split", "syllables.trim_overlaps"]
+    assert groups["syllables"]["members"] == ["syllables.hyphenate", "syllables.silence_split", "syllables.trim_overlaps",
+                                              "syllables.snap_beats"]
     assert groups["separate"]["members"] == ["separate", "separate.lead"]        # a disabled member still belongs
     notes = steps["notes.calibrate"]["gaps"]
     assert all(g["status"] == "stuck" for g in notes[:12]) and "stays with the notes group" in notes[0]["why"]

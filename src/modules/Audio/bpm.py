@@ -33,9 +33,7 @@ def get_beats_from_file(wav_file: str, start_bpm: float, tightness: float) -> di
     """Beat times of the song (librosa's dynamic-programming beat tracker on the onset strength) and the
     tempo they imply (the median beat interval): {"tempo": BPM, "times": [s, ...]}."""
     import numpy as np
-    data, sampling_rate = sf.read(wav_file, dtype='float32')
-    if data.ndim > 1:
-        data = librosa.to_mono(data.T)
+    data, sampling_rate = librosa.load(wav_file, sr=None, mono=True)     # any format the mix comes in
     onset_env = librosa.onset.onset_strength(y=data, sr=sampling_rate)
     _, frames = librosa.beat.beat_track(onset_envelope=onset_env, sr=sampling_rate, start_bpm=start_bpm,
                                         tightness=tightness)

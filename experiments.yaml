@@ -155,6 +155,19 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  beat_snap:              # starts onto the song's beat grid: late (notes, after calibrate) or early (syllables, before placement)
+    songs: {split: train, n: 15}
+    configs:
+      current: []
+      beats: [beats.enabled=true]
+      notes: [beats.enabled=true, notes.snap_beats.enabled=true]
+      notes_near: [beats.enabled=true, notes.snap_beats.enabled=true, notes.snap_beats.max_shift=0.25]
+      notes_even: [beats.enabled=true, notes.snap_beats.enabled=true, "notes.snap_beats.divs=2,4"]
+      notes_strict: [beats.enabled=true, notes.snap_beats.enabled=true, notes.snap_beats.min_r=0.5]
+      syllables: [beats.enabled=true, syllables.snap_beats.enabled=true]
+      both: [beats.enabled=true, syllables.snap_beats.enabled=true, notes.snap_beats.enabled=true]
+    reference: current
+    report: [paired]
   two_words_look:         # for reading (us diff): notes that carry two words, at word slots of 0 / tuned / larger;
     songs: {split: train, n: 5}                  # on the working best with the lyrics pick (min_slot ~0.018 there)
     configs:

@@ -521,9 +521,9 @@ def test_an_experiment_builds_on_the_working_best_and_promotes_its_winner(tmp_pa
     assert len(best.entries(plan)) == 2                      # --no-best writes nothing
 
 
-def test_an_experiment_runs_its_reference_again_where_other_configurations_run(tmp_path, monkeypatch):
-    """Pairs share one stage cache: the reference is fresh on songs where any other configuration is not
-    stored; where everything is stored nothing reruns."""
+def test_an_experiment_runs_everything_again_where_anything_runs(tmp_path, monkeypatch):
+    """Pairs share one stage cache: every configuration is fresh on songs where any one is not stored;
+    where everything is stored nothing reruns."""
     from types import SimpleNamespace as NS
 
     from evaluation import experiments as ex
@@ -539,7 +539,7 @@ def test_an_experiment_runs_its_reference_again_where_other_configurations_run(t
             pass
 
         def stored(self, j):
-            return j.song.name in ("s00", "s01")
+            return j.song.name in ("s00", "s01") or (j.song.name == "s02" and j.label == "current")
 
         def evaluate(self, jobs, stop=None):
             fresh.update({(j.song.name, j.label): j.fresh for j in jobs})
@@ -551,7 +551,7 @@ def test_an_experiment_runs_its_reference_again_where_other_configurations_run(t
     monkeypatch.setattr(ex, "Engine", Eng)
     ex.run(plan, "engines", "cpu", only=["rosvot"])
     assert [fresh[(s, "current")] for s in ("s00", "s01", "s02", "s03")] == [False, False, True, True]
-    assert not any(v for (s, lb), v in fresh.items() if lb != "current")
+    assert [fresh[(s, "rosvot")] for s in ("s00", "s01", "s02", "s03")] == [False, False, True, True]
 
 
 def test_us_best_add_candidate_adds_only_what_the_working_best_lacks(tmp_path):

@@ -698,6 +698,44 @@ stages:
         value: 0.07
         doc: peak picking threshold on the onset strength
         space: {low: 0.02, high: 0.2}
+  notes.snap_beats:
+    cache: false
+    resources: {device: cpu}
+    params:
+      divs:
+        value: "1,2,3,4"
+        doc: grid subdivisions per beat to choose from (per song, the one our starts sit on most; 3 = triplets)
+        space: ["1,2,3,4", "2,4", "1,2,4"]
+      max_shift:
+        value: 0.5
+        doc: grid steps; a start moves at most this far to its grid point (0.5 = always to the nearest)
+        space: {low: 0.1, high: 0.5}
+      min_r:
+        value: 0.3
+        doc: a song whose starts concentrate less than this on the grid (0..1) is left alone (rubato, lost beat)
+        space: {low: 0.0, high: 0.8}
+      min_len:
+        value: 0.05
+        doc: s; a moved item keeps at least this length
+  syllables.snap_beats:
+    cache: false
+    resources: {device: cpu}
+    params:
+      divs:
+        value: "1,2,3,4"
+        doc: grid subdivisions per beat to choose from (per song, the one our starts sit on most; 3 = triplets)
+        space: ["1,2,3,4", "2,4", "1,2,4"]
+      max_shift:
+        value: 0.5
+        doc: grid steps; a start moves at most this far to its grid point (0.5 = always to the nearest)
+        space: {low: 0.1, high: 0.5}
+      min_r:
+        value: 0.3
+        doc: a song whose starts concentrate less than this on the grid (0..1) is left alone (rubato, lost beat)
+        space: {low: 0.0, high: 0.8}
+      min_len:
+        value: 0.05
+        doc: s; a moved item keeps at least this length
   notes.calibrate:
     cache: false
     resources: {device: cpu}
@@ -845,6 +883,10 @@ pipeline:
     - syllables.hyphenate
     - syllables.silence_split
     - syllables.trim_overlaps
+    - use: syllables.snap_beats  # early: syllable starts on the beat grid before placement (needs beats); off
+      enabled: false
+      space:
+        enabled: [false, true]
     - pitch.rmvpe
     - use: segment.phoneme_starts
       enabled: false
@@ -898,6 +940,10 @@ pipeline:
       space:
         enabled: [false, true]
     - notes.calibrate
+    - use: notes.snap_beats  # note starts on the song's beat grid (needs beats); off until measured
+      enabled: false
+      space:
+        enabled: [false, true]
     - notes.line_breaks
     - write.ultrastar
     - write.conventions
