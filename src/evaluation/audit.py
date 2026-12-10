@@ -6,11 +6,11 @@ reverse. Read from our newest stored chart per song (any configuration), so it c
 
 Per song:
   ours_outside   share of our note time where the chart has no singing nearby (chart covers part of the audio)
-  chart_missed   share of the chart's note time in stretches of >= MISSED_S where we have no note at all
+  chart_missed   share of the chart's note time in stretches of >= missed_s where we have no note at all
   longest_missed the longest such stretch, s
   audio_cover    the chart's span (first to last note) / the audio's length
 Charts with #START/#END are judged on the played part only (as the metrics do since 2026-12-10).
-Protected splits (holdout, test) are listed by these coverage numbers only, never by a score. Relabel by hand:
+Thresholds: experiments.yaml audit:. Protected splits (holdout, test) are listed by these coverage numbers only, never by a score. Relabel by hand:
 us songs --label hard "Artist - Title" --note "why".
 """
 
@@ -21,14 +21,10 @@ import os
 
 from evaluation import usdx
 
-NEAR_S = 4.0          # chart notes closer than this form one sung stretch
-PAD_S = 1.5           # a stretch reaches this far beyond its first and last note
-MISSED_S = 8.0        # a chart stretch at least this long without any of our notes counts as missed
-OURS_OUTSIDE = 0.15   # flags
-CHART_MISSED = 0.15
+DEFAULTS = {"near_s": 4.0, "pad_s": 1.5, "missed_s": 8.0, "flag_outside": 0.15, "flag_missed": 0.15}  # experiments.yaml audit:
 
 
-def stretches(notes, near: float = NEAR_S, pad: float = PAD_S) -> list[tuple[float, float]]:
+def stretches(notes, near: float, pad: float) -> list[tuple[float, float]]:
     out: list[list[float]] = []
     for n in sorted(notes, key=lambda n: n.start):
         if out and n.start - out[-1][1] < near:
@@ -42,13 +38,14 @@ def _inside(t0: float, t1: float, spans) -> float:
     return sum(max(0.0, min(t1, b) - max(t0, a)) for a, b in spans)
 
 
-def coverage(ref: usdx.Song, ours: usdx.Song, audio_s: float | None = None) -> dict:
-    ref_sp = stretches(ref.notes)
+def coverage(ref: usdx.Song, ours: usdx.Song, audio_s: float | None = None, p: dict | None = None) -> dict:
+    p = {**DEFAULTS, **(p or {})}
+    ref_sp = stretches(ref.notes, p["near_s"], p["pad_s"])
     total = sum(n.end - n.start for n in ours.notes) or 1e-9
     outside = sum((n.end - n.start) - _inside(n.start, n.end, ref_sp) for n in ours.notes) / total
     ours_sp = stretches(ours.notes, near=0.0, pad=0.0)
     missed, longest = 0.0, 0.0
-    for a, b in stretches(ref.notes, pad=0.0):
+    for a, b in stretches(ref.notes, p["near_s"], 0.0):
         gaps, t = [], a                             # parts of this chart stretch without any of our notes
         for x, y in ours_sp:
             if y <= a or x >= b:
@@ -59,7 +56,7 @@ def coverage(ref: usdx.Song, ours: usdx.Song, audio_s: float | None = None) -> d
         if t < b:
             gaps.append((t, b))
         for g0, g1 in gaps:
-            if g1 - g0 >= MISSED_S:
+            if g1 - g0 >= p["missed_s"]:
                 longest = max(longest, g1 - g0)
                 missed += sum(max(0.0, min(g1, n.end) - max(g0, n.start)) for n in ref.notes)
     ref_total = sum(n.end - n.start for n in ref.notes) or 1e-9
@@ -76,6 +73,7 @@ def run(plan: dict) -> tuple[str, list[dict]]:
     from evaluation.songs import _audio_seconds
     from evaluation.steps_report import _table
     root = plan["evaluation"]["results"]
+    p = {**DEFAULTS, **(plan.get("audit") or {})}
     cat, doc = labels.current(plan)
     known = {s.name: s for s, _ in cat.songs + cat.hard + cat.excluded}
     charts = _table(root, "charts", ["song", "gt_sha", "chart", "created"])
@@ -92,9 +90,9 @@ def run(plan: dict) -> tuple[str, list[dict]]:
             ours, w = _parse(r.chart), usdx.played_window(ref)
             if w is not None:                       # only the played part counts, as in the metrics
                 ref, ours = usdx.crop(ref, w), usdx.crop(ours, w)
-            c = coverage(ref, ours, _audio_seconds(ref.audio_path()) if ref.audio_path() else None)
+            c = coverage(ref, ours, _audio_seconds(ref.audio_path()) if ref.audio_path() else None, p)
             split = doc["songs"].get(s.name, {}).get("split", "?")
-            flag = c["ours_outside"] > OURS_OUTSIDE or c["chart_missed"] > CHART_MISSED
+            flag = c["ours_outside"] > p["flag_outside"] or c["chart_missed"] > p["flag_missed"]
             rows.append({"song": s.name, "split": split, "flag": flag, **c})
     rows.sort(key=lambda x: -max(x["ours_outside"], x["chart_missed"]))
     out_dir = os.path.join(root, "audit")
@@ -102,7 +100,7 @@ def run(plan: dict) -> tuple[str, list[dict]]:
     stem = os.path.join(out_dir, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
     pd.DataFrame(rows).to_csv(stem + ".csv", index=False)
     lines = ["# Reference audit", "",
-             f"{len(rows)} songs with a stored chart; flagged: ours_outside > {OURS_OUTSIDE} or chart_missed > {CHART_MISSED}.",
+             f"{len(rows)} songs with a stored chart; flagged: ours_outside > {p['flag_outside']} or chart_missed > {p['flag_missed']}.",
              "Relabel by hand: `us songs --label hard \"Artist - Title\" --note \"why\"` (or exclude).", "",
              "| song | split | ours_outside | chart_missed | longest_missed s | audio_cover |", "|---|---|---|---|---|---|"]
     for x in rows:

@@ -107,6 +107,17 @@ stages:
       scale:
         value: 1.0
         doc: multiply (BPM jitter for evaluation)
+  beats:
+    cache: true
+    resources: {device: cpu}
+    params:
+      start_bpm:
+        value: 120.0
+        doc: the tracker's tempo prior (librosa beat_track)
+      tightness:
+        value: 100.0
+        doc: how strictly the beats keep one tempo (librosa beat_track; higher = steadier)
+        space: {low: 20.0, high: 400.0}
   key:
     cache: true
     resources: {device: cpu}
@@ -817,6 +828,10 @@ pipeline:
         enabled: [false, true]
     - prepare
     - tempo
+    - use: beats            # the song's beat grid: the chart's BPM and GAP, for later steps; off until measured
+      enabled: false
+      space:
+        enabled: [false, true]
     - key
     - transcribe.whisper
     - use: lyrics.lrclib

@@ -81,6 +81,13 @@ def check_tempo(t) -> list[str]:
     return [] if _finite(t) and float(t) > 0 else [f"tempo: {t!r} is not a positive number"]
 
 
+def check_beats(b) -> list[str]:
+    if not isinstance(b, dict) or "times" not in b or "tempo" not in b:
+        return [f"beats: {type(b).__name__} without tempo and times"]
+    t = b["times"]
+    return check_tempo(b["tempo"]) + ([] if all(x < y for x, y in zip(t, t[1:])) else ["beats: times not increasing"])
+
+
 def check_file(path) -> list[str]:
     return [] if isinstance(path, str) and os.path.isfile(path) else [f"file {path!r} does not exist"]
 
@@ -103,6 +110,8 @@ def check(artifact: str, value) -> list[str]:
         return check_pitch(value)
     if kind == "tempo":
         return check_tempo(value)
+    if kind == "beats":
+        return check_beats(value)
     if kind in ("audio", "file"):
         return check_file(value)
     return []

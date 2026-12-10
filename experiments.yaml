@@ -42,6 +42,12 @@ objective:                # per song: weighted sum (x floor + (1 - floor) x each
     usdx_medium_precision: 0.3333333333333333   # ours sung by the chart: our note time on a chart note within 1 semitone
     words_sound: 0.3333333333333333             # metrics/text on the final chart: words in both directions, sound-alikes
 guard: [note_score]       # tuning adopts nothing that makes these significantly worse (paired 95% interval below 0)
+audit:                    # us songs --audit: reference charts that do not cover their audio (evaluation/audit.py)
+  near_s: 4.0             # chart notes closer than this form one sung stretch
+  pad_s: 1.5              # a stretch reaches this far beyond its first and last note
+  missed_s: 8.0           # a chart stretch at least this long without any of our notes counts as missed
+  flag_outside: 0.15      # flagged: share of our note time where the chart has no singing above this
+  flag_missed: 0.15       # or share of the chart's note time in missed stretches above this
 checks:
   soak: {songs: 3, max_gpu_growth_mb: 300, max_ram_growth_mb: 1000}   # songs computed fresh in a row; growth after song 1
 experiments:              # us exp <name>
@@ -139,6 +145,14 @@ experiments:              # us exp <name>
       claim_065: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, segment.game.claim_gap=0.65]
     reference: claim_03
     best: false
+    early_stop: false
+    report: [paired]
+  beat_grid:              # the chart written on the song's beat grid (stage beats: BPM and GAP from the beats)
+    songs: {split: train, n: 5}                  # against the BPM-only grid; then scripts/beat_grid.py on this report
+    configs:
+      current: []
+      beats: [beats.enabled=true]
+    reference: current
     early_stop: false
     report: [paired]
   two_words_look:         # for reading (us diff): notes that carry two words, at word slots of 0 / tuned / larger;

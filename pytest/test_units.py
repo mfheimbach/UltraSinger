@@ -596,3 +596,18 @@ def test_room_of_its_own_does_not_fill_a_pause_next_to_the_syllable():
     assert own_slots(syl, orig, [(0, 0), None, (1, 1)], 0.1) == 1
     assert syl[1].start == pytest.approx(0.93) and syl[1].end == pytest.approx(1.03)
     assert syl[0].end == 0.5 and syl[2].start == 2.0                            # neighbours untouched
+
+
+def test_the_chart_grid_sits_on_the_songs_beats():
+    """GAP on the beats' grid (an editor's beat lines fall on the music), never after the first note."""
+    from modules.Ultrastar.writer import beat_gap
+    beats = [0.37 + 0.5 * k + (0.004 if k % 3 else -0.003) for k in range(200)]    # 120 BPM, jittered
+    g = beat_gap(10.2, beats, 0.5)
+    assert g <= 10.2 and 10.2 - g < 0.5 and abs((g - 0.37) / 0.5 - round((g - 0.37) / 0.5)) < 0.01
+    assert beat_gap(0.1, beats, 0.5) == 0.1                                        # no grid point before it
+
+
+def test_beats_contract():
+    from pipeline.contracts import check
+    assert check("beats", {"tempo": 120.0, "times": [0.5, 1.0, 1.5]}) == []
+    assert check("beats", {"tempo": 120.0, "times": [1.0, 0.5]}) and check("beats", [1, 2])

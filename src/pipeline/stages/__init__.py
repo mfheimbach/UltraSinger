@@ -5,7 +5,7 @@ notes), and neighbouring steps of one family stick together on the workbench.
 
 Artifact names used by the default presets:
   audio.mix, audio.vocals, audio.instrumental, audio.lead, audio.processed
-  words, syllables, pitch, aux.game, notes, tempo, key, language, lyrics, media, file.txt, file.midi
+  words, syllables, pitch, aux.game, notes, tempo, beats, key, language, lyrics, media, file.txt, file.midi
   (chart: the reference chart, in oracle runs only)
 
 A new stage: a module in its domain's package (stage notes.merge: notes/notes_merge.py) plus its entry

@@ -28,6 +28,17 @@ def second_to_beat(seconds: float, real_bpm: float) -> float:
     return seconds * real_bpm / 60
 
 
+def beat_gap(first: float, beats: list[float], period: float) -> float:
+    """The last point of the beats' grid at or before the first note: the grid's phase is the circular mean
+    of the beat times modulo the period. A first note before the first grid point keeps GAP on it."""
+    import cmath
+    import math
+    z = sum(cmath.exp(2j * math.pi * t / period) for t in beats) / len(beats)
+    phase = cmath.phase(z) / (2 * math.pi) % 1.0 * period
+    gap = phase + math.floor((first - phase) / period + 1e-9) * period
+    return gap if gap >= 0 else first
+
+
 def get_multiplier(ultrastar_bpm: float, max_bpm: float) -> int:
     """Largest integer multiplier keeping the chart BPM below max_bpm (finer beat grid), at least 1."""
     if ultrastar_bpm == 0:
@@ -43,7 +54,8 @@ def get_language_name(language: str) -> str:
 
 
 def write_chart(basename: str, song_folder_output_path: str, midi_segments: list[MidiSegment],
-                media_info: MediaInfo, format_version: FormatVersion, app_version: str, max_bpm: float) -> str:
+                media_info: MediaInfo, format_version: FormatVersion, app_version: str, max_bpm: float,
+                beats: list[float] | None = None) -> str:
     """Notes + media info -> <basename>.txt in song_folder_output_path. Returns the chart's path."""
     log.info(f"Using UltraStar {blue_highlighted(f'Format Version {format_version.value}')}")
     if media_info.audio_extension is None:
@@ -62,21 +74,22 @@ def write_chart(basename: str, song_folder_output_path: str, midi_segments: list
         tags=f"key: {media_info.music_key}" if media_info.music_key is not None else None,
         creator=f"UltraSinger-ng {app_version}", comment=f"UltraSinger-ng {app_version}")
     path = os.path.join(song_folder_output_path, basename + ".txt")
-    create_ultrastar_txt(midi_segments, path, txt, media_info.bpm, max_bpm)
+    create_ultrastar_txt(midi_segments, path, txt, media_info.bpm, max_bpm, beats)
     return path
 
 
 def create_ultrastar_txt(midi_segments: list[MidiSegment], ultrastar_file_output: str, txt: UltrastarTxtValue,
-                         real_bpm: float, max_bpm: float) -> None:
+                         real_bpm: float, max_bpm: float, beats: list[float] | None = None) -> None:
     """Header and notes. Line breaks come from the notes' line_start flags (a line-break step decides
-    them); without flags the chart has one line."""
+    them); without flags the chart has one line. beats: the song's beat times; GAP then sits on their grid
+    (beat 0 on a beat of the song) instead of on the first note."""
     log.info(f"Creating UltraStar file {ultrastar_file_output}")
     ultrastar_bpm = real_bpm / BEATS_PER_QUARTER
     multiplication = get_multiplier(ultrastar_bpm, max_bpm)
     ultrastar_bpm = ultrastar_bpm * multiplication
     v = version.parse(txt.version)
     T = UltrastarTxtTag
-    gap = midi_segments[0].start
+    gap = midi_segments[0].start if not beats else beat_gap(midi_segments[0].start, beats, 60.0 / real_bpm)
     header = [(T.VERSION, txt.version, v >= version.parse("1.0.0")), (T.ARTIST, txt.artist, True),
               (T.TITLE, txt.title, True), (T.YEAR, txt.year, txt.year is not None),
               (T.LANGUAGE, txt.language and get_language_name(txt.language), txt.language is not None),
