@@ -156,7 +156,7 @@ def run(plan: dict, name: str, device: str, allow_protected: bool = False, progr
     eng = Engine(plan, device, steps=steps)
     new = {j.song.name for j in jobs if not eng.stored(j)}  # where anything runs, everything runs: every pair
     for j in jobs:                                # from one stage cache (a stored chart may come from an older one)
-        j.fresh = j.song.name in new
+        j.fresh = j.song.name in new or bool(spec.get("fresh"))   # fresh: true (intake): replace what is stored
     progress(f"experiment {name}: {len(songs)} songs x {len(labels)} configurations = {len(jobs)} jobs on {device}")
     from pipeline import bars
     bars.run(f"exp {name}", total=1, done=0, detail=f"{len(songs)} songs × {len(labels)} configurations")

@@ -15,6 +15,7 @@
   us diff results/reports/<exp>/<time>   an experiment's charts side by side, line by line (HTML + text)
   us songs [--unburn] [--pool DIR]       the song labels (train/holdout/test/hard/exclude): new songs get labels
   us songs --audit | --label hard "A - B" --note why   reference charts that do not cover their audio; relabel
+  us songs --intake                      new/re-downloaded songs: what to measure (us exp intake --pick-file ...)
   us exp NAME --pick "A - B" --pick ...  an experiment on these train songs (picked in the workbench)
   us rescore engines [--variants a,b]    an experiment's stored charts under other metric parameters
   us ui [--open]                         the workbench in the browser: start and watch runs, results, metrics
@@ -107,6 +108,7 @@ def parser() -> argparse.ArgumentParser:
     x.add_argument("--steps", action="store_true", help="measure every step's result against the chart too (checkpoints)")
     x.add_argument("--pick", action="append", default=[], metavar="SONG",
                    help="run on this train song (repeat for more; replaces the experiment's songs; never adoptable)")
+    x.add_argument("--pick-file", metavar="FILE", help="--pick for every name in FILE (one per line; us songs --intake)")
     so = sub.add_parser("songs", help="the song labels: every song's set; new songs in the pool get labels")
     so.add_argument("--unburn", action="store_true", help="unburn every song (the objective changed: no decision holds)")
     so.add_argument("--pool", metavar="DIR", help="point the catalog at another song folder")
@@ -116,6 +118,9 @@ def parser() -> argparse.ArgumentParser:
                     "(train, holdout, test, hard, exclude); a song may be given by a unique part of its name; do all "
                     "at once: subsets are drawn from what is left")
     so.add_argument("--note", default=None, help="--label: why")
+    so.add_argument("--intake", action="store_true", help="new and re-downloaded songs: labels, and the train songs to "
+                    "measure before the audit (results/intake/latest.txt)")
+    so.add_argument("--pick-file", metavar="FILE", help="--audit: only these songs (one per line), every row listed")
     so.add_argument("--plan", default=PLAN)
     t = sub.add_parser("tune", help="tune named groups of experiments.yaml (nothing by default)")
     t.add_argument("--groups", default="", help="comma-separated group names")
@@ -317,6 +322,11 @@ def main(argv=None) -> int:
         plan["tuning"]["max_trials"] = a.trials
     if getattr(a, "songs", 0) and a.cmd in ("exp", "tune", "rescore"):
         plan_mod.fewer_songs(plan, a.songs, getattr(a, "name", None))
+    if a.cmd == "exp" and getattr(a, "pick_file", None):
+        from evaluation.intake import read_names
+        a.pick = list(a.pick or []) + read_names(a.pick_file)
+        if not a.pick:
+            raise SystemExit(f"{a.pick_file}: no songs (nothing to measure)")
     if getattr(a, "pick", None) and a.cmd == "exp":
         plan_mod.pick_songs(plan, a.pick, a.name)
     if a.cmd == "songs":
@@ -334,14 +344,30 @@ def main(argv=None) -> int:
             except ValueError as e:
                 raise SystemExit(f"us songs --label: {e}")
             print(f"labelled {a.label[0]}: {', '.join(names)}")
+        if a.intake:
+            from evaluation import intake
+            path, x = intake.run(plan)
+            print(f"intake: {x['new_labels']} new labels; {len(x['measure'])} train songs to measure: {path}")
+            for n in x["measure"]:
+                print(f"  {n}")
+            if x["protected"]:
+                print(f"holdout/test, not measured (decisions only): {', '.join(x['protected'])}")
+            if x["measure"]:
+                print(f"next: us exp intake --pick-file {path} --steps\n      us songs --audit --pick-file {path}")
+            return 0
         if a.audit:
             from evaluation import audit
-            path, rows = audit.run(plan)
+            only = None
+            if a.pick_file:
+                from evaluation.intake import read_names
+                only = read_names(a.pick_file)
+            path, rows = audit.run(plan, only)
             flagged = [r for r in rows if r["flag"]]
             print(f"audit: {len(rows)} songs, {len(flagged)} flagged; written: {path}")
-            for r in flagged[:30]:
+            for r in (rows if only is not None else flagged)[:60]:
                 fit = f"{r['ref_fit']:.2f}" if r["ref_fit"] is not None else " –  "
-                print(f"  {r['song'][:50]:50s} {r['split']:8s} fit {fit}  outside {r['ours_outside']:.2f}  "
+                mark = "!" if r["flag"] else " "
+                print(f"{mark} {r['song'][:50]:50s} {r['split']:8s} fit {fit}  outside {r['ours_outside']:.2f}  "
                       f"missed {r['chart_missed']:.2f} (longest {r['longest_missed']:.0f} s)")
                 if r["diagnosis"]:
                     print(f"      -> {r['diagnosis']}")

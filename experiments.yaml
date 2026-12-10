@@ -184,6 +184,12 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  intake:                 # new and re-downloaded songs (us songs --intake): our chart and step values for the audit and the trainers
+    songs: {split: train}                        # run with --pick-file results/intake/latest.txt --steps
+    configs:
+      current: []
+    fresh: true                                  # a re-download keeps its chart file: replace the stored results
+    report: []
   train_steps:            # every train song measured with --steps (its pitch track kept): what us train pitch-context learns from
     songs: {split: train}
     configs:

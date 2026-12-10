@@ -120,7 +120,8 @@ def diagnose(fit: float | None, wide: tuple | None, words: float | None, p: dict
         else "exclude?: no shift helps (no words_timing stored)"
 
 
-def run(plan: dict) -> tuple[str, list[dict]]:
+def run(plan: dict, only: list[str] | None = None) -> tuple[str, list[dict]]:
+    """only: these songs (us songs --audit --pick-file), every row listed, not only the flagged ones."""
     import pandas as pd
 
     from evaluation import labels
@@ -145,6 +146,8 @@ def run(plan: dict) -> tuple[str, list[dict]]:
         shas = {name: s.gt_sha() for name, s in known.items()}
         charts = charts[charts.chart.notna() & (charts.chart != "")]
         charts = charts[[shas.get(n) == g for n, g in zip(charts.song, charts.gt_sha)]]   # the chart file as it is now
+        if only is not None:
+            charts = charts[charts.song.isin(set(only))]
         newest = charts.sort_values("created").groupby("song").tail(1)
         for r in newest.itertuples():
             s = known.get(r.song)
@@ -184,8 +187,13 @@ def run(plan: dict) -> tuple[str, list[dict]]:
              "Relabel by hand: `us songs --label hard \"Artist - Title\" --note \"why\"` (or exclude).", "",
              "| song | split | ref_fit | ours_outside | chart_missed | longest_missed s | audio_cover | diagnosis |",
              "|---|---|---|---|---|---|---|---|"]
+    if only is not None:
+        missing = sorted(set(only) - {x["song"] for x in rows})
+        lines[2] = f"{len(rows)} of {len(only)} listed songs with a stored chart; " + lines[2].split("; ", 1)[1]
+        if missing:
+            lines[4:4] = [f"Not measured yet ({len(missing)}): " + ", ".join(missing), ""]
     for x in rows:
-        if x["flag"]:
+        if x["flag"] or only is not None:
             cov = f"{x['audio_cover']:.2f}" if x["audio_cover"] else "–"
             fit = f"{x['ref_fit']:.2f}" if x["ref_fit"] is not None else "–"
             lines.append(f"| {x['song']} | {x['split']} | {fit} | {x['ours_outside']:.2f} | {x['chart_missed']:.2f} | "

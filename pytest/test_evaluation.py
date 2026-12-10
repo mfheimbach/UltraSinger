@@ -661,3 +661,36 @@ def test_a_low_fit_is_explained_by_another_key_and_start_or_left_to_the_voice():
     assert audit.diagnose(0.2, (0.3, 0, 0.0), 0.8, p).startswith("hard")
     assert audit.diagnose(0.2, (0.3, 0, 0.0), 0.3, p).startswith("exclude: no shift")
     assert audit.diagnose(0.7, None, None, p) == ""
+
+
+def test_intake_lists_new_and_redownloaded_train_songs_and_only_names_protected_ones(tmp_path, monkeypatch):
+    import datetime
+    import time
+
+    import pandas as pd
+
+    from evaluation import intake, labels
+    from evaluation import steps_report
+    from evaluation.songs import Song
+
+    def song(name):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "s.txt").write_text(f"#TITLE:{name}\n#ARTIST:A\n#BPM:100\n#GAP:0\n: 0 4 60 la\nE\n", encoding="utf-8")
+        return Song(name, str(d / "s.txt"))
+    old, new, redl, edited, hold = (song(n) for n in ("A - Old", "A - New", "A - Redl", "A - Edited", "A - Hold"))
+    cat = type("C", (), {"songs": [(s, "E") for s in (old, new, redl, edited, hold)]})()
+    doc = {"songs": {s.name: {"split": "train"} for s in (old, new, redl, edited)} | {hold.name: {"split": "holdout", "since": datetime.date.today().isoformat()}},
+           "burned": {}}
+    monkeypatch.setattr(labels, "current", lambda plan: (cat, doc))
+    monkeypatch.setattr(labels, "load", lambda path: {"songs": {}, "burned": {}})
+    monkeypatch.setattr(labels, "path_of", lambda plan: "x")
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() + 3600))   # stored after the files
+    rows = [(old.name, old.gt_sha(), "c", stamp), (edited.name, "othersha", "c", stamp),
+            (redl.name, redl.gt_sha(), "c", time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 3600)))]
+    monkeypatch.setattr(steps_report, "_table", lambda root, t, cols: pd.DataFrame(rows, columns=cols))
+    x = intake.find({"evaluation": {"results": str(tmp_path / "results")}})
+    assert sorted(x["measure"]) == ["A - Edited", "A - New", "A - Redl"]
+    assert x["protected"] == ["A - Hold (holdout)"]
+    path, _ = intake.run({"evaluation": {"results": str(tmp_path / "results")}})
+    assert sorted(intake.read_names(path)) == ["A - Edited", "A - New", "A - Redl"]
