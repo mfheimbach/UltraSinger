@@ -14,6 +14,7 @@
   us review [--songs "A - B,C - D"]      where the note score is lost, line by line (HTML; train songs)
   us diff results/reports/<exp>/<time>   an experiment's charts side by side, line by line (HTML + text)
   us songs [--unburn] [--pool DIR]       the song labels (train/holdout/test/hard/exclude): new songs get labels
+  us songs --audit | --label hard "A - B" --note why   reference charts that do not cover their audio; relabel
   us exp NAME --pick "A - B" --pick ...  an experiment on these train songs (picked in the workbench)
   us rescore engines [--variants a,b]    an experiment's stored charts under other metric parameters
   us ui [--open]                         the workbench in the browser: start and watch runs, results, metrics
@@ -109,6 +110,11 @@ def parser() -> argparse.ArgumentParser:
     so = sub.add_parser("songs", help="the song labels: every song's set; new songs in the pool get labels")
     so.add_argument("--unburn", action="store_true", help="unburn every song (the objective changed: no decision holds)")
     so.add_argument("--pool", metavar="DIR", help="point the catalog at another song folder")
+    so.add_argument("--audit", action="store_true", help="which reference charts cover their audio (from stored charts; "
+                    "results/audit/); relabels nothing")
+    so.add_argument("--label", nargs="+", metavar=("SET", "SONG"), help="SET \"Artist - Title\" ...: relabel by hand "
+                    "(train, holdout, test, hard, exclude); do all at once: subsets are drawn from what is left")
+    so.add_argument("--note", default=None, help="--label: why")
     so.add_argument("--plan", default=PLAN)
     t = sub.add_parser("tune", help="tune named groups of experiments.yaml (nothing by default)")
     t.add_argument("--groups", default="", help="comma-separated group names")
@@ -318,6 +324,20 @@ def main(argv=None) -> int:
             print(f"pool: {labels.set_pool(plan, a.pool)}")
         if a.unburn:
             print(f"unburned {labels.unburn(plan)} songs")
+        if a.label:
+            if len(a.label) < 2:
+                raise SystemExit('us songs --label SET "Artist - Title" ...')
+            labels.set_label(plan, a.label[1:], a.label[0], a.note)
+            print(f"labelled {a.label[0]}: {', '.join(a.label[1:])}")
+        if a.audit:
+            from evaluation import audit
+            path, rows = audit.run(plan)
+            flagged = [r for r in rows if r["flag"]]
+            print(f"audit: {len(rows)} songs, {len(flagged)} flagged; written: {path}")
+            for r in flagged[:30]:
+                print(f"  {r['song'][:50]:50s} {r['split']:8s} outside {r['ours_outside']:.2f}  missed {r['chart_missed']:.2f}"
+                      f" (longest {r['longest_missed']:.0f} s)")
+            return 0
         t = labels.table(plan)
         print(f"pool {t['pool']}\nlabels {t['labels']}")
         for k, n in t["counts"].items():

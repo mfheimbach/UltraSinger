@@ -91,6 +91,26 @@ def shift_ends(song: Song, seconds: float, min_len: float = 0.02) -> Song:
     return song
 
 
+def played_window(song: Song) -> tuple[float, float] | None:
+    """The part of the audio the game plays for this chart: #START (s) to #END (ms), or None (all of it).
+    A chart of an edit of the song (SingStar's start into the album version) only judges this part."""
+    try:
+        start = _num(song.headers.get("START") or "0")
+        end = _num(song.headers["END"]) / 1000 if song.headers.get("END") else float("inf")
+    except ValueError:
+        return None
+    return (start, end) if start > 0 or end < float("inf") else None
+
+
+def crop(song: Song, window: tuple[float, float]) -> Song:
+    """The song's notes inside the window (a note counts if it overlaps it); the first kept note starts a line."""
+    a, b = window
+    kept = [n for n in song.notes if n.end > a and n.start < b]
+    if kept:
+        kept[0] = Note(kept[0].kind, kept[0].start, kept[0].end, kept[0].pitch, kept[0].text, True)
+    return Song(song.path, dict(song.headers), kept, [t for t in song.line_breaks if a < t < b], song.is_duet)
+
+
 def _num(value: str) -> float:
     return float(value.strip().replace(",", "."))
 

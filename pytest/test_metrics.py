@@ -315,3 +315,16 @@ def test_the_objective_drops_for_wrong_pitch_wrong_words_and_shifted_time():
         return s
     assert obj(lambda s: s) == pytest.approx(1.0)
     assert all(obj(f) < 0.99 for f in (pitch, words, late))
+
+
+def test_only_the_part_the_game_plays_is_judged():
+    """#START 154 s (SingStar's edit of a 6:40 album version): our notes before it are not extra notes."""
+    from evaluation import metrics
+    from evaluation.usdx import Note, Song, crop, played_window
+    gt = Song("g", {"START": "154,0"}, [Note(":", 160.0 + k, 160.5 + k, 60, "la ", k == 0) for k in range(10)])
+    ours = Song("o", {}, [Note(":", 10.0 + k, 10.5 + k, 60, "la ", k == 0) for k in range(10)] + gt.notes)
+    assert played_window(gt) == (154.0, float("inf")) and played_window(ours) is None
+    assert len(crop(ours, (154.0, float("inf"))).notes) == 10
+    m = metrics.evaluate(gt, ours)
+    assert m["voicing_precision"] > 0.99 and m["note_extra"] == 0
+    assert played_window(Song("e", {"END": "217000"})) == (0.0, 217.0)

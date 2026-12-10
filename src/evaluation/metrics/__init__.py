@@ -35,6 +35,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def evaluate(gt: Song, pred: Song, params: dict | None = None) -> dict:
     """Every family's metrics; params: {family: {param: value}} over the defaults."""
     p = resolve(params)
+    from evaluation.usdx import crop, played_window
+    w = played_window(gt)
+    if w is not None:                                 # only the part the game plays (#START/#END) is judged
+        gt, pred = crop(gt, w), crop(pred, w)
     out: dict = {}
     for fam in sorted(FAMILIES.values(), key=lambda f: f.order):
         out.update(fam.fn(gt, pred, **p[fam.name]))

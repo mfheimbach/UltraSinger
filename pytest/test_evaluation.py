@@ -623,3 +623,19 @@ def test_cross_fitting_gives_each_song_the_model_trained_without_its_fold(tmp_pa
     assert [p for p, _ in jobs] == ["/m/pc.npz", "/m/pc.fold0.npz", "/m/pc.fold1.npz"] and jobs[0][1] is None
     assert jobs[1][1] | jobs[2][1] == set(names) and not jobs[1][1] & jobs[2][1]
     assert all(fold_of(n, 2) == 0 for n in jobs[1][1])
+
+
+def test_the_audit_finds_a_chart_covering_part_of_the_audio_and_long_stretches_we_miss():
+    from evaluation import audit
+    from evaluation.usdx import Note, Song
+
+    def song(spans):
+        return Song("x", notes=[Note(":", a, a + 0.4, 60, "la ", False) for s, e in spans for a in
+                                [s + 0.5 * k for k in range(int((e - s) / 0.5))]])
+    ref = song([(100, 160)])                        # the chart sings from 100 s on
+    ours = song([(0, 60), (100, 120), (140, 160)])  # we sing the whole song, and miss 120-140
+    c = audit.coverage(ref, ours, audio_s=200)
+    assert 0.55 < c["ours_outside"] < 0.65 and 0.3 < c["chart_missed"] < 0.36 and c["longest_missed"] >= 19
+    assert abs(c["audio_cover"] - 0.3) < 0.01
+    ok = audit.coverage(ref, ref)
+    assert ok["ours_outside"] == 0 and ok["chart_missed"] == 0
