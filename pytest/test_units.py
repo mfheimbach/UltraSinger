@@ -583,3 +583,16 @@ def test_room_of_its_own_never_leaves_a_neighbour_shorter_than_the_slot():
     assert syl[0].end == pytest.approx(syl[1].start) and syl[1].end == pytest.approx(syl[2].start)
     assert syl[2].end == pytest.approx(syl[3].start)
     assert syl[1].end - syl[1].start > syl[2].end - syl[2].start                # in proportion to their lengths
+
+
+def test_room_of_its_own_does_not_fill_a_pause_next_to_the_syllable():
+    """Only what the slot needs: the run grows from its own span (two_words_look 2026-12-10: laid over the whole
+    gap between its neighbours it stretched into pauses, time_ratio +0.29 and usdx_medium_precision -0.04)."""
+    from types import SimpleNamespace as NS
+
+    from modules.Midi.place_on_notes import own_slots
+    syl = [NS(start=0.0, end=0.5), NS(start=1.0, end=1.03), NS(start=2.0, end=2.5)]
+    orig = [NS(start=0.0, end=0.5), NS(start=1.0, end=1.03), NS(start=2.0, end=2.5)]
+    assert own_slots(syl, orig, [(0, 0), None, (1, 1)], 0.1) == 1
+    assert syl[1].start == pytest.approx(0.93) and syl[1].end == pytest.approx(1.03)
+    assert syl[0].end == 0.5 and syl[2].start == 2.0                            # neighbours untouched

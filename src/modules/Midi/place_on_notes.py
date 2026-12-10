@@ -187,7 +187,8 @@ def own_slots(syl: list, original: list, take: list, min_slot: float) -> int:
     """Runs of syllables without a note in which one is shorter than min_slot (squeezed between neighbours
     that took notes): room of min_slot s per syllable, taken from the end of the syllable before (ends are the
     less reliable edge) and then from the start of the one after, neither left shorter than min_slot; the
-    run laid out over that span in proportion to its original lengths. In place; returns the syllables
+    run laid out over its own span grown by what it needs (free time next to it, then the neighbours), in
+    proportion to its original lengths: a pause next to it is not filled. In place; returns the syllables
     given room. Without room enough (short neighbours) a syllable stays short and merges later as before."""
     n, given, k = len(syl), 0, 0
     while k < n:
@@ -201,17 +202,22 @@ def own_slots(syl: list, original: list, take: list, min_slot: float) -> int:
         if any(syl[i].end - syl[i].start < min_slot for i in run):
             prev = syl[k - 1] if k > 0 else None
             nxt = syl[j] if j < n else None
-            lo = prev.end if prev is not None else syl[k].start
-            hi = nxt.start if nxt is not None else max(syl[j - 1].end, lo)
+            lo = max(syl[k].start, prev.end) if prev is not None else syl[k].start       # the run's own span,
+            hi = min(syl[j - 1].end, nxt.start) if nxt is not None else syl[j - 1].end   # never the whole gap
+            hi = max(hi, lo)                                                              # (a pause stays one)
             need = len(run) * min_slot - (hi - lo)
             for side in ("prev", "next", "free"):
                 if need <= 0:
                     break
                 if side == "prev" and prev is not None:
+                    gap = min(need, max(0.0, lo - prev.end))                  # free time next to it first, then
+                    lo, need = lo - gap, need - gap                           # the neighbour's end
                     give = min(need, max(0.0, prev.end - prev.start - min_slot))
                     prev.end -= give
                     lo -= give
                 elif side == "next" and nxt is not None:
+                    gap = min(need, max(0.0, nxt.start - hi))
+                    hi, need = hi + gap, need - gap
                     give = min(need, max(0.0, nxt.end - nxt.start - min_slot))
                     nxt.start += give
                     hi += give
