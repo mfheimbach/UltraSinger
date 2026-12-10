@@ -60,6 +60,8 @@ def frame_metrics(gt: Song, pred: Song) -> dict:
         "pitch_mae": float(dist[have].mean()) if have.any() else float("nan"),
         # USDX hard: exact pitch class required
         "usdx_hard": _safe(((gp & (dist == 0)) * weight).sum(), usdx_total.sum()),
+        # mirrored hard: our note time on a chart note with exactly its pitch class (golden x2 on our side)
+        "usdx_hard_precision": _safe(((pred_pitched & (pdist == 0)) * pweight).sum(), (pred_pitched * pweight).sum()),
     }
 
 

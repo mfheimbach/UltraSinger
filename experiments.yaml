@@ -32,14 +32,17 @@ metrics:                  # parameters of the metric families (src/evaluation/me
   lines: {tol: 0.5}       # s: line starts matched within
 metric_variants:          # us rescore <experiment>: the stored charts under other parameters (over `metrics:`) or objectives
   note_score: {objective: {sum: {note_score: 1.0}}}        # the guard; the objective until 2026-12-06
+  medium_only: {objective: {sum: {usdx_medium: 0.3333333333333333, usdx_medium_precision: 0.3333333333333333, words_sound: 0.3333333333333333}}}   # the objective 2026-12-06 .. 12-10
   game_only: {objective: {sum: {usdx_medium: 0.5, usdx_medium_precision: 0.5}}}   # words left out
   words_half: {objective: {sum: {usdx_medium: 0.25, usdx_medium_precision: 0.25, words_sound: 0.5}}}   # words weigh as both game directions
   letters: {objective: {sum: {usdx_medium: 0.3333333333333333, usdx_medium_precision: 0.3333333333333333, words_text: 0.3333333333333333}}}   # spelling only, no sound-alikes
   forward_only: {objective: {sum: {usdx_medium: 0.5, words_sound: 0.5}}}   # without the mirrored direction
 objective:                # per song: weighted sum (x floor + (1 - floor) x each `multiply` metric)
-  sum:                    # (2026-12-06, Mo) mirrored game score and words, a third each
-    usdx_medium: 0.3333333333333333             # the chart sung by ours: chart note time hit within 1 semitone (golden x2)
-    usdx_medium_precision: 0.3333333333333333   # ours sung by the chart: our note time on a chart note within 1 semitone
+  sum:                    # (2026-12-10, Mo) Medium and Hard, both directions, a sixth each; words a third
+    usdx_medium: 0.16666666666666666            # the chart sung by ours: chart note time hit within 1 semitone (golden x2)
+    usdx_medium_precision: 0.16666666666666666  # ours sung by the chart: our note time on a chart note within 1 semitone
+    usdx_hard: 0.16666666666666666              # the same with exact pitch (the game's Hard): pitch context and the like count
+    usdx_hard_precision: 0.16666666666666666    # ours sung by the chart, exact pitch
     words_sound: 0.3333333333333333             # metrics/text on the final chart: words in both directions, sound-alikes
 guard: [note_score]       # tuning adopts nothing that makes these significantly worse (paired 95% interval below 0)
 audit:                    # us songs --audit: reference charts that do not cover their audio (evaluation/audit.py)

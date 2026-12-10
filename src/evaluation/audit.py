@@ -142,6 +142,9 @@ def run(plan: dict) -> tuple[str, list[dict]]:
              if len(metrics) else {})
     rows = []
     if len(charts):
+        shas = {name: s.gt_sha() for name, s in known.items()}
+        charts = charts[charts.chart.notna() & (charts.chart != "")]
+        charts = charts[[shas.get(n) == g for n, g in zip(charts.song, charts.gt_sha)]]   # the chart file as it is now
         newest = charts.sort_values("created").groupby("song").tail(1)
         for r in newest.itertuples():
             s = known.get(r.song)

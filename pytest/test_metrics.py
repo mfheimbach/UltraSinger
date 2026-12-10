@@ -328,3 +328,15 @@ def test_only_the_part_the_game_plays_is_judged():
     m = metrics.evaluate(gt, ours)
     assert m["voicing_precision"] > 0.99 and m["note_extra"] == 0
     assert played_window(Song("e", {"END": "217000"})) == (0.0, 217.0)
+
+
+def test_hard_precision_mirrors_hard():
+    """Our note time on a chart note with exactly its pitch class (the objective since 2026-12-10)."""
+    from evaluation import metrics
+    from evaluation.usdx import Note, Song
+    gt = Song("g", {}, [Note(":", 1.0, 2.0, 0, "a ", True), Note(":", 2.0, 3.0, 2, "b ", False)])
+    ours = Song("o", {}, [Note(":", 1.0, 2.0, 0, "a ", True), Note(":", 2.0, 3.0, 3, "b ", False),
+                          Note(":", 4.0, 5.0, 0, "c ", False)])
+    m = metrics.evaluate(gt, ours)
+    assert abs(m["usdx_hard"] - 0.5) < 0.05 and abs(m["usdx_hard_precision"] - 1 / 3) < 0.05
+    assert m["usdx_medium_precision"] > m["usdx_hard_precision"]
