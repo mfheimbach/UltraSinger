@@ -198,6 +198,15 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  context_check:          # pitch context on 15 songs: exact pitch (usdx_hard, chroma) vs the objective (Medium: +-1 semitone)
+    songs: {split: train, n: 15}
+    configs:
+      current: []
+      balanced: [notes.pitch_context.enabled=true, notes.pitch_context.strength=balanced, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
+      strong: [notes.pitch_context.enabled=true, notes.pitch_context.strength=strong, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
+    reference: current
+    early_stop: false
+    report: [paired]
   disabled_stages:        # screening: each stage that is off, at a few settings across its range, on top of the working best;
     songs: {split: train, n: 3}                  # 3 songs: a gradient, not a decision (is there room beyond its default?)
     configs:                                     # octave_repair, golden, freestyle later (Mo, 2026-12-09)

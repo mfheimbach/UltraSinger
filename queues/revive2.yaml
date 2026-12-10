@@ -1,0 +1,7 @@
+# us queue queues/revive2.yaml     (~30 min) after revive: learned again (zero-length pieces fixed), pitch context on 15 songs
+-
+  - exp revive --songs 1 --configs learned
+  - exp revive --configs current,learned,learned_tight --steps
+  - tune --groups "learned segmentation settings" --with segment.game.use=segment.learned segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt --songs 2 --trials 2
+  - tune --groups "learned segmentation settings" --with segment.game.use=segment.learned segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt --songs 15
+- exp context_check

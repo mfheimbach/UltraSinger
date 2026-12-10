@@ -631,3 +631,18 @@ def test_beat_snap_reads_the_grid_from_the_starts_and_leaves_rubato_alone():
     loose = [NS(start=t, end=t + 0.1) for t in sorted(rng.uniform(1, 19, 30))]
     before = [x.start for x in loose]
     assert snap(loose, beats, [1, 2, 3, 4], 0.5, 0.3, 0.05)[0] == 0 and [x.start for x in loose] == before
+
+
+def test_trim_overlaps_carries_attributes_through_merges():
+    """segment.learned keeps each piece's pitch on the piece through trim_overlaps (zero-length pieces merge
+    into the next, which keeps its own pitch)."""
+    from modules.Midi.note_ops import trim_overlaps
+    from modules.Speech_Recognition.TranscribedData import TranscribedData
+    out = []
+    for w, a, b, p in [("a", 0.0, 0.5, 60.0), ("b", 0.5, 0.5, 61.0), ("c", 0.5, 1.0, 62.0)]:
+        x = TranscribedData()
+        x.word, x.start, x.end, x.learned_pitch = w, a, b, p
+        out.append(x)
+    t = trim_overlaps(out)
+    assert [x.word for x in t] == ["a", "b c"] and [x.learned_pitch for x in t] == [60.0, 62.0]
+    assert all(x.end - x.start > 0 for x in t)

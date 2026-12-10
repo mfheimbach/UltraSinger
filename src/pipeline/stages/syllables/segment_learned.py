@@ -67,6 +67,13 @@ class SegmentLearned(Stage):
             if len(mine) > 1 and space:
                 out[-1].word += " "
                 out[-1].is_word_end = True
+        for seg, pitch_ in zip(out, pitches):             # no overlaps, no zero-length pieces (their text joins
+            seg.learned_pitch = pitch_                     # the next): the notes after this need a length
+        out = trim_overlaps(sorted(out, key=lambda x: x.start))
+        pitches = [getattr(seg, "learned_pitch", None) for seg in out]
+        for seg in out:
+            if hasattr(seg, "learned_pitch"):
+                del seg.learned_pitch
         logging.getLogger("ultrasinger.stages").info(
             f"learned segmentation: {len(notes)} notes heard, {c['placed']} of {len(placed)} syllables placed on them, "
             f"{c['skipped_notes']} notes without a syllable")
