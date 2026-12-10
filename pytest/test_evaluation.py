@@ -694,3 +694,11 @@ def test_intake_lists_new_and_redownloaded_train_songs_and_only_names_protected_
     assert x["protected"] == ["A - Hold (holdout)"]
     path, _ = intake.run({"evaluation": {"results": str(tmp_path / "results")}})
     assert sorted(intake.read_names(path)) == ["A - Edited", "A - New", "A - Redl"]
+
+
+def test_a_text_parameter_keeps_text_yaml_would_read_as_a_bool():
+    import pipeline.stages  # noqa: F401
+    from pipeline import config
+    from pipeline.core import load_preset
+    p = load_preset(config.load("config.yaml"), ["transcribe.whisper.language=no"])
+    assert next(st for st in p.stages if st.id == "transcribe.whisper").params.language == "no"

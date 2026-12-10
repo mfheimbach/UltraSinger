@@ -858,8 +858,12 @@ def load_preset(path_or_dict, overrides: list[str] | None = None) -> Pipeline:
             by_id[step_id].params, by_id[step_id].sources = {}, {}
         else:
             stage_cls = REGISTRY.get(by_id[step_id].use)
-            if stage_cls and key not in {f.name for f in dataclasses.fields(stage_cls.Params)}:
+            fields = {f.name: f for f in dataclasses.fields(stage_cls.Params)} if stage_cls else {}
+            if stage_cls and key not in fields:
                 raise ValueError(f"override '{ov}': stage {by_id[step_id].use} has no parameter '{key}'")
+            kind = str(fields[key].type).replace(" ", "").replace("|None", "").replace("None|", "") if key in fields else ""
+            if kind == "str" and isinstance(parsed, (bool, int, float)):
+                parsed = value          # text YAML reads as a bool or number: Norwegian 'no', 'on', '1.0'
             by_id[step_id].params[key] = parsed
             by_id[step_id].sources[key] = origin
     return Pipeline(steps, r["name"], r["params"], r["sources"], r.get("resources"), r.get("runner"))
