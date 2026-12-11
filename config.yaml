@@ -747,6 +747,39 @@ stages:
       min_len:
         value: 0.05
         doc: s; a moved item keeps at least this length
+  notes.trim_ends:          # ends (and starts) to where the vocal stem is loud; after calibrate; off until measured
+    cache: false
+    resources: {device: cpu}
+    params:
+      share:
+        value: 0.1
+        doc: share of the note's peak RMS that still counts as singing
+        space: {low: 0.01, high: 0.5}
+      release:
+        value: 0.03
+        doc: s kept after the last loud frame
+        space: {low: 0.0, high: 0.15}
+      max_trim:
+        value: 0.2
+        doc: s an edge may move at most
+        space: {low: 0.02, high: 0.5}
+      min_gap:
+        value: 0.3
+        doc: s; only edges next to a gap at least this long (our own pauses; 0 = every note)
+        space: {low: 0.0, high: 1.0}
+      min_len:
+        value: 0.05
+        doc: s a trimmed note keeps at least
+        space: {low: 0.02, high: 0.2}
+      starts:
+        value: false
+        doc: also move starts forward to the first loud frame (our starts run ~50 ms early)
+        space: [false, true]
+      attack:
+        value: 0.02
+        doc: 'only with starts: s kept before the first loud frame'
+        space: {low: 0.0, high: 0.1}
+        when: {starts: true}
   notes.calibrate:
     cache: false
     resources: {device: cpu}
@@ -954,6 +987,10 @@ pipeline:
       space:
         enabled: [false, true]
     - notes.calibrate
+    - use: notes.trim_ends    # 2026-12-11: our ends run late before pauses; off until measured
+      enabled: false
+      space:
+        enabled: [false, true]
     - use: notes.snap_beats  # note starts on the song's beat grid (needs beats); off until measured
       enabled: false
       space:

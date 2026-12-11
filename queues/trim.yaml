@@ -1,0 +1,10 @@
+# us queue queues/trim.yaml --detach   (about 1 h; downstream steps only, GPU steps cached)
+# 1. the end trim at its first values (1-song check first), then tuned jointly with note timing
+-
+  - exp trim_check --songs 1
+  - exp trim_check
+  - tune --groups "end trim (joint)" --songs 2 --trials 2 --no-promote
+  - tune --groups "end trim (joint)" --songs 15 --no-promote
+# 2. the long-notes question: the same charts under the harmonic-mean objective variant (no GPU)
+- rescore trim_check --variants f1,medium_only
+- rescore best_audit2 --variants f1,medium_only

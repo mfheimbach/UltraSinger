@@ -656,3 +656,29 @@ def test_trim_overlaps_carries_attributes_through_merges():
     t = trim_overlaps(out)
     assert [x.word for x in t] == ["a", "b c"] and [x.learned_pitch for x in t] == [60.0, 62.0]
     assert all(x.end - x.start > 0 for x in t)
+
+
+def test_trim_ends_cuts_a_note_end_back_to_where_the_voice_falls_silent(tmp_path):
+    import numpy as np
+    import soundfile as sf
+
+    from modules.Midi import trim_ends as te
+    sr = 16000
+    t = np.arange(int(sr * 2.0)) / sr
+    y = np.where((t >= 0.5) & (t < 1.0), 0.5 * np.sin(2 * np.pi * 220 * t), 0.0)   # sung 0.5..1.0 s
+    path = tmp_path / "v.wav"
+    sf.write(path, y, sr)
+    times, rms = te.envelope(str(path), sr)
+    notes = [seg("A3", 0.4, 1.3, "la "), seg("A3", 1.35, 1.6, "lo ")]
+    e, s = te.trim(notes, times, rms, share=0.1, release=0.0, max_trim=0.5, min_gap=0.0, min_len=0.05,
+                   starts=True, attack=0.0)
+    assert abs(notes[0].end - 1.0) < 0.03 and abs(notes[0].start - 0.5) < 0.03 and e >= 1 and s >= 1
+    # the silent second note: nothing louder than its own peak share is missing, it keeps min_len at least
+    assert notes[1].end - notes[1].start >= 0.05 - 1e-9
+    # min_gap keeps an edge that touches the next note; max_trim caps the move
+    n2 = [seg("A3", 0.4, 1.3, "la "), seg("A3", 1.3, 1.6, "lo ")]
+    te.trim(n2, times, rms, share=0.1, release=0.0, max_trim=0.1, min_gap=0.2, min_len=0.05, starts=False, attack=0.0)
+    assert n2[0].end == 1.3 and n2[1].end == 1.6               # touching edge kept; a silent note is left alone
+    n3 = [seg("A3", 0.4, 1.3, "la ")]
+    te.trim(n3, times, rms, share=0.1, release=0.0, max_trim=0.1, min_gap=0.2, min_len=0.05, starts=False, attack=0.0)
+    assert abs(n3[0].end - 1.2) < 1e-9
