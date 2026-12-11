@@ -190,6 +190,8 @@ def parser() -> argparse.ArgumentParser:
     tr.add_argument("--extract", action="store_true", help="segmentation: first run the audio steps on every train song "
                     "and keep its frames and labels (GPU; resumable)")
     tr.add_argument("--epochs", type=int, default=30)
+    tr.add_argument("--curve", action="store_true", help="segmentation: validation F1 on a quarter, half and all of the "
+                    "train songs (same songs kept aside): does the model want more songs? Writes no model")
     tr.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     tr.add_argument("--out", help="model file (default: ~/.cache/ultrasinger/models/<model>.npz; outside the repository)")
     tr.add_argument("--trees", type=int, default=300)
@@ -396,9 +398,16 @@ def main(argv=None) -> int:
         from evaluation import segmentation_train as st
         if a.extract:
             print(f"extracted {st.extract(plan, device=device(a.device))} train songs")
+        from evaluation.songs import songs as select
+        only = {x.name for x in select(plan, {"split": "train"})}       # relabelled songs teach nothing
+        if a.curve:
+            print("| train songs | kept aside | validation F1 |\n|---|---|---|")
+            for r in st.curve(only, epochs=a.epochs):
+                print(f"| {r['train_songs']} | {r['val_songs']} | {r['val_f1']:.3f} |")
+            return 0
         out = a.out or st.DEFAULT_MODEL
         for path, ex in _folds(plan, out, a.cross_fit):
-            r = st.train(out=path, epochs=a.epochs, min_songs=a.min_songs, exclude=ex)
+            r = st.train(out=path, epochs=a.epochs, min_songs=a.min_songs, exclude=ex, only=only)
             print(f"segmentation model: {r['model']} ({r['train_songs']} train songs, {r['val_songs']} kept aside)")
             print(f"validation F1 of the decoded notes against the charts: {r['val_f1']:.3f} (decoding {r['decode']})")
         return 0

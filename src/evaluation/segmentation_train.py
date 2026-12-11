@@ -39,6 +39,11 @@ def _audio_pipeline(engine, song):
     return load_preset(engine.cfg, ov)
 
 
+def _song_mtime(s) -> float:
+    from evaluation.intake import _mtime
+    return _mtime(s)
+
+
 def extract(plan: dict, data_dir: str = DEFAULT_DATA, device: str = "cuda", limit: int = 0) -> int:
     """One example per train song (resumable: songs already extracted for this chart are skipped)."""
     from evaluation.engine import Engine
@@ -52,8 +57,8 @@ def extract(plan: dict, data_dir: str = DEFAULT_DATA, device: str = "cuda", limi
     done = 0
     for s in select(plan, {"split": "train"})[: limit or None]:
         path = os.path.join(data_dir, f"{slug(s.name)}-{s.gt_sha()}.npz")
-        if os.path.isfile(path):
-            continue
+        if os.path.isfile(path) and os.path.getmtime(path) >= _song_mtime(s):
+            continue                    # extracted after the song's files last changed (a re-download extracts again)
         gt = engine.gt(s)
         if not gt.audio_path():
             continue
@@ -130,7 +135,10 @@ def notes_f1(notes, ref: np.ndarray) -> float:
 
 
 def train(data_dir: str = DEFAULT_DATA, out: str = DEFAULT_MODEL, epochs: int = 30, steps: int = 200, batch: int = 16,
-          seed: int = 0, val_fraction: float = 0.15, min_ref_fit: float = 0.5, min_songs: int = 20, exclude=None) -> dict:
+          seed: int = 0, val_fraction: float = 0.15, min_ref_fit: float = 0.5, min_songs: int = 20, exclude=None,
+          only=None, fraction: float = 1.0) -> dict:
+    """only: the songs that may teach (the current train songs; extracted songs relabelled since are left out).
+    fraction: a seeded share of the training songs (the validation songs stay the same): a learning curve."""
     import torch
     import torch.nn.functional as F
 
@@ -141,7 +149,7 @@ def train(data_dir: str = DEFAULT_DATA, out: str = DEFAULT_MODEL, epochs: int = 
     for name in sorted(os.listdir(data_dir)) if os.path.isdir(data_dir) else []:
         if name.endswith(".npz"):
             song, a, notes, fit = _load(os.path.join(data_dir, name))
-            if fit >= min_ref_fit and len(notes) and song not in (exclude or ()):
+            if fit >= min_ref_fit and len(notes) and song not in (exclude or ()) and (only is None or song in only):
                 x = model_input(a)
                 cls, onset = frame_labels(notes, len(x))
                 items.append((song, x, cls, onset, a, notes))
@@ -152,6 +160,8 @@ def train(data_dir: str = DEFAULT_DATA, out: str = DEFAULT_MODEL, epochs: int = 
     ids = sorted(i[0] for i in items)
     val_ids = set(random.Random(seed).sample(ids, max(1, round(len(ids) * val_fraction))))
     tr, val = [i for i in items if i[0] not in val_ids], [i for i in items if i[0] in val_ids]
+    if fraction < 1.0:
+        tr = random.Random(seed + 1).sample(tr, max(1, round(len(tr) * fraction)))
     rng = random.Random(seed)
     torch.manual_seed(seed)
     model = SegNet().to(device)
@@ -210,3 +220,16 @@ def train(data_dir: str = DEFAULT_DATA, out: str = DEFAULT_MODEL, epochs: int = 
     save_model(out, model.cpu(), tuned, {"train_songs": len(tr), "val_songs": len(val), "val_f1": tuned_f1})
     return {"model": out, "train_songs": len(tr), "val_songs": len(val), "val_f1": tuned_f1, "decode": tuned,
             "history": history}
+
+
+def curve(only: set, fractions=(0.25, 0.5, 1.0), epochs: int = 30, out_dir: str | None = None) -> list[dict]:
+    """Validation F1 of models trained on growing shares of the train songs, the same songs kept aside:
+    still rising at the full share -> more songs would help."""
+    import tempfile
+    rows = []
+    with tempfile.TemporaryDirectory(dir=out_dir) as tmp:
+        for f in fractions:
+            r = train(out=os.path.join(tmp, f"curve-{f}.pt"), epochs=epochs, only=only, fraction=f)
+            rows.append({"fraction": f, "train_songs": r["train_songs"], "val_songs": r["val_songs"], "val_f1": r["val_f1"]})
+            log.info(f"learning curve: {r['train_songs']} songs -> validation F1 {r['val_f1']:.3f}")
+    return rows

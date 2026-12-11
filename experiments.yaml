@@ -217,6 +217,13 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  edges_check:            # edge snapping off (config since 2026-12-11) vs on, at the current note timing: equal expected
+    songs: {split: train, n: 15}
+    configs:
+      current: []
+      snap_on: [notes.snap_edges.enabled=true]
+    reference: current
+    report: [paired]
   learned_tuned:          # learned boundaries with their settings tuned vs GAME as it is (tuned): on songs the tuning did not see
     songs: {split: train, n: 15, skip: 15}
     configs:

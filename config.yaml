@@ -54,6 +54,9 @@ history:                  # what changed in the effective configuration, and the
     evidence: holdout gain +0.037 (95% CI +0.018 .. +0.059)
   - date: 2026-11-27
     change: syllables.hyphenate.backend pyphen added (pyhyphen's French dictionary is broken)
+  - date: 2026-12-11
+    change: edge snapping off (no effect, adds cost; Mo's rule)
+    evidence: joint edges and timing tuning, 15 songs, on the working best - best candidate snap_edges off with calibrate retuned +0.0001 (within threshold); off alone not separately measured
 stages:
   separate:
     cache: true
@@ -943,6 +946,7 @@ pipeline:
       space:
         enabled: [false, true]
     - use: notes.snap_edges
+      enabled: false        # 2026-12-11: no measurable effect at a cost (Mo: then it is out); module stays in git
       space:
         enabled: [true, false]
     - use: notes.snap_onsets
