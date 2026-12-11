@@ -123,6 +123,8 @@ def with_steps(data: dict, overrides: list[str] | None) -> dict:
                 if attr == "use" and "id" not in s:
                     s["id"] = step_id
                 s[attr] = value if attr == "use" else yaml.safe_load(value)
+                if attr == "enabled" and not isinstance(s[attr], bool):
+                    raise ValueError(f"config: {ov}: enabled takes true or false")
                 steps[i] = s
                 break
         else:

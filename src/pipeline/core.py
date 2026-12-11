@@ -852,7 +852,9 @@ def load_preset(path_or_dict, overrides: list[str] | None = None) -> Pipeline:
         if key in ("after", "before"):  # move the step
             place(by_id[step_id], key, str(parsed), ov)
         elif key == "enabled":
-            by_id[step_id].enabled = bool(parsed)
+            if not isinstance(parsed, bool):
+                raise ValueError(f"override '{ov}': enabled takes true or false")
+            by_id[step_id].enabled = parsed
         elif key == "use":  # swap the stage; its values come from the params table
             by_id[step_id].use = parsed
             by_id[step_id].params, by_id[step_id].sources = {}, {}

@@ -457,14 +457,18 @@ def load_model(path: str | Path) -> PitchContextModel:
 # Decision
 # ---------------------------------------------------------------------------
 
-def choose_shifts(within_one: np.ndarray, exact: np.ndarray, strength: str) -> np.ndarray:
+def choose_shifts(within_one: np.ndarray, exact: np.ndarray, strength: str, weight: float | None = None,
+                  margin: float | None = None) -> np.ndarray:
     """The shift of each note in semitones (0: it stays).
 
     ``within_one`` and ``exact`` are the predictions of a model (notes x
     shifts). A note takes the shift that promises most, when that is more
-    than staying promises by more than the margin of ``strength``.
+    than staying promises by more than the margin of ``strength``. ``weight`` and ``margin``, when given,
+    replace the strength's (the strengths are two points of this continuous space).
     """
-    weight, margin = STRENGTHS[strength]
+    w0, m0 = STRENGTHS[strength]
+    weight = w0 if weight is None else weight
+    margin = m0 if margin is None else margin
     promise = np.asarray(within_one, dtype=float) + weight * np.asarray(exact, dtype=float)
     best = np.argmax(promise, axis=1)
     rows = np.arange(len(promise))
@@ -473,7 +477,8 @@ def choose_shifts(within_one: np.ndarray, exact: np.ndarray, strength: str) -> n
 
 
 def predict_shifts(model: PitchContextModel, starts_ms, ends_ms, pitches, track: PitchTrack,
-                   strength: str, set_by_another_step=None) -> np.ndarray:
+                   strength: str, set_by_another_step=None, weight: float | None = None,
+                   margin: float | None = None) -> np.ndarray:
     """The shift (semitones) of each pitched note of a song; see ``note_features``
     for the notes. A note without enough confident pitch frames stays (and is
     no neighbour of the notes around it), and so does a note that is not at
@@ -492,4 +497,4 @@ def predict_shifts(model: PitchContextModel, starts_ms, ends_ms, pitches, track:
     if set_by_another_step is not None:
         judged &= ~np.asarray(set_by_another_step, dtype=bool)
     within_one, exact = model.predict(features)
-    return np.where(judged, choose_shifts(within_one, exact, strength), 0)
+    return np.where(judged, choose_shifts(within_one, exact, strength, weight, margin), 0)

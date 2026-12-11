@@ -23,6 +23,8 @@ class PitchContext(Stage):
     class Params:
         model: str
         strength: str
+        weight: float | None            # replaces the strength's weight on exact pitch
+        margin: float | None            # replaces the strength's margin a shift must beat staying by
 
     def run(self, ctx, notes, pitch):
         import librosa
@@ -39,12 +41,13 @@ class PitchContext(Stage):
         pitched = sorted((n for n in notes if getattr(n, "kind", ":") in pc.PITCHED_TYPES), key=lambda n: n.start)
         pitches = [int(librosa.note_to_midi(n.note)) for n in pitched]
         shifts = pc.predict_shifts(model, [n.start * 1000 for n in pitched], [n.end * 1000 for n in pitched], pitches,
-                                   pc.PitchTrack.from_pitched_data(pitch), p.strength)
+                                   pc.PitchTrack.from_pitched_data(pitch), p.strength,
+                                   weight=p.weight, margin=p.margin)
         moved = 0
         for n, base, d in zip(pitched, pitches, shifts):
             if d:
                 n.note = librosa.midi_to_note(base + int(d), unicode=False)
                 n.pitch = float(base + int(d))
                 moved += 1
-        log.info(f"pitch context ({p.strength}): {moved} of {len(pitched)} note pitches moved")
+        log.info(f"pitch context ({p.strength}, weight {p.weight}, margin {p.margin}): {moved} of {len(pitched)} note pitches moved")
         return {"notes": notes}

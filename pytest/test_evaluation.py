@@ -718,3 +718,25 @@ def test_the_removal_list_names_song_folders_without_audio(tmp_path):
     path, folders = intake.missing({"songs": {"catalog": str(tmp_path / "data" / "catalog.yaml")},
                                     "evaluation": {"results": str(tmp_path / "results")}})
     assert folders == [str(pool / "E" / "A - Half")] and open(path, encoding="utf-8").read() == folders[0] + "\n"
+
+
+def test_pitch_context_weight_and_margin_replace_the_strengths_and_span_them():
+    import numpy as np
+
+    from modules.Pitcher import pitch_context as pc
+    within = np.array([[0.1, 0.2, 0.50, 0.1, 0.0], [0.0, 0.0, 0.50, 0.55, 0.0]])
+    exact = np.array([[0.0, 0.3, 0.10, 0.0, 0.0], [0.0, 0.0, 0.40, 0.10, 0.0]])
+    for name, (w, m) in pc.STRENGTHS.items():
+        assert (pc.choose_shifts(within, exact, name) == pc.choose_shifts(within, exact, "balanced", w, m)).all()
+    assert list(pc.choose_shifts(within, exact, "strong", weight=0.0, margin=0.0)) == [0, 1]
+    assert list(pc.choose_shifts(within, exact, "strong", weight=2.0, margin=0.0)) == [-1, 0]
+
+
+def test_enabled_takes_only_true_or_false():
+    import pytest as _pt
+
+    import pipeline.stages  # noqa: F401
+    from pipeline import config
+    from pipeline.core import load_preset
+    with _pt.raises(ValueError):
+        load_preset(config.load("config.yaml"), ["notes.snap_edges.enabled=flase"])

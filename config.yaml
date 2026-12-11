@@ -579,6 +579,14 @@ stages:
         value: balanced
         doc: 'balanced: moves about one note in eighteen, keeps "within one semitone" | strong: about one in nine, most exact pitches'
         space: [balanced, strong]
+      weight:
+        value: null
+        doc: 'how much exactly on the charted pitch counts next to within one semitone (balanced 0.3, strong 1.0); null: the strength''s'
+        space: [0.0, 4.0]
+      margin:
+        value: null
+        doc: 'by how much a shift must promise more than staying (balanced 0.1, strong 0.0); null: the strength''s'
+        space: [0.0, 0.3]
   notes.quantize_key:
     cache: false
     resources: {device: cpu}

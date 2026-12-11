@@ -171,6 +171,7 @@ def parser() -> argparse.ArgumentParser:
     b.add_argument("what", nargs="*", help="add: --exp NAME LABEL | --candidate PATH; drop: an entry's number or 'all'")
     b.add_argument("--exp", metavar="NAME", help="add: the configuration LABEL of this experiment")
     b.add_argument("--candidate", metavar="PATH", help="add: a tuning result's candidate.yaml (what it changed on the working best)")
+    b.add_argument("--set", nargs="+", metavar="STEP.PARAM=VALUE", help="add: these overrides, a decision by hand (--note why)")
     b.add_argument("--note", default="")
     b.add_argument("--plan", default=PLAN)
     d = sub.add_parser("adopt", help="write a tuning candidate into config.yaml with a history entry")
@@ -505,13 +506,18 @@ def _evaluation(a, plan) -> int:
                      promote=not a.no_promote).run(names)
     elif a.cmd == "best":
         from evaluation import best
-        if a.action == "add" and a.candidate:
+        if a.action == "add" and a.set:
+            from pipeline.core import load_preset
+            load_preset(plan["config"], best.overrides(plan) + a.set)      # a typo fails here, not in the night run
+            e = best.add(plan, "by hand", list(a.set), {"note": a.note})
+            print(f"added {e['overrides']}")
+        elif a.action == "add" and a.candidate:
             e = best.add_candidate(plan, a.candidate, a.note)
             print(f"added {e['overrides']}" if e else "nothing new: the candidate is the working best already")
         elif a.action == "add":
             from evaluation import experiments
             if not a.exp or len(a.what) != 1:
-                raise SystemExit("us best add --exp NAME LABEL | us best add --candidate PATH")
+                raise SystemExit("us best add --exp NAME LABEL | --candidate PATH | --set STEP.PARAM=VALUE ...")
             spec = plan["experiments"].get(a.exp) or {}
             labels = experiments.configs(plan, spec) if spec else {}
             if a.what[0] not in labels:

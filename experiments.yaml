@@ -217,6 +217,15 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  learned_tuned:          # learned boundaries with their settings tuned vs GAME as it is (tuned): on songs the tuning did not see
+    songs: {split: train, n: 15, skip: 15}
+    configs:
+      current: []
+      learned: [segment.game.use=segment.learned, 'segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt']
+      learned_tuned: {candidate: learned segmentation settings, pick: true}
+    reference: current
+    early_stop: false                            # both learned configurations on every song: the tuned-vs-tuned decision
+    report: [paired]
   learned_pitch:          # learned boundaries keep good ends but GAME's pitch on them is worse (revive2): with RMVPE's pitch instead
     songs: {split: train, n: 15}
     configs:
@@ -417,8 +426,8 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     params: [segment.game.conf_threshold, segment.game.smooth_frames, segment.game.min_duration]
   - name: learned segmentation settings   # segment.learned in place of GAME (us train segmentation first)
     with: [segment.game.use=segment.learned, 'segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt']   # cross-fitted
-    gate: {experiment: learned_pitch, configs: [learned, learned_rmvpe]}
-    params: [segment.game.max_shift, segment.game.skip_note, segment.game.no_note, segment.game.split, notes.game_pitch.enabled]
+    # no gate: a module swap is judged tuned against tuned (GAME's settings are tuned); its ends differ, so note timing too
+    params: [segment.game.max_shift, segment.game.skip_note, segment.game.no_note, segment.game.split, notes.game_pitch.enabled, notes.calibrate.offset, notes.calibrate.end_extension]
   - name: pitch context           # learned pitch shifts (us train pitch-context first)
     gate: {experiment: revive, configs: [context, context_strong]}   # tuned only if one beat current there
     with: ['notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']   # cross-fitted
@@ -443,7 +452,7 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   - name: pitch shifts (joint)    # both move pitches by semitones: key quantization with pitch context (needs the context model --with)
     with: ['notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
     trials: 40
-    params: [notes.quantize_key.enabled, notes.quantize_key.min_offset, notes.pitch_context.enabled, notes.pitch_context.strength]
+    params: [notes.quantize_key.enabled, notes.quantize_key.min_offset, notes.pitch_context.enabled, notes.pitch_context.weight, notes.pitch_context.margin]   # strong sat on the edge of the two presets
   - name: key analysis
     params: [key.analysis_seconds, key.method, key.silence_db]
   - name: edge snapping

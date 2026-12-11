@@ -1,0 +1,11 @@
+# us queue queues/tuned_vs_tuned.yaml --detach   (about 1-2 h, from the night of 2026-12-11)
+# First, by hand: us best add --set notes.snap_edges.enabled=false --note "edge snapping: no effect (edges and timing tuning)"
+# 1. learned boundaries tuned (its settings, GAME's pitch step on/off, note timing), then judged against GAME on fresh songs
+-
+  - tune --groups "learned segmentation settings" --with segment.game.use=segment.learned segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt --songs 2 --trials 2 --no-promote
+  - tune --groups "learned segmentation settings" --with segment.game.use=segment.learned segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt --songs 15 --no-promote
+  - exp learned_tuned
+# 2. pitch context weight and margin continuous (strong sat on the edge of the presets), with key quantization
+-
+  - tune --groups "pitch shifts (joint)" --with notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz --songs 2 --trials 2 --no-promote
+  - tune --groups "pitch shifts (joint)" --with notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz --songs 15 --no-promote

@@ -48,6 +48,6 @@ def test_the_stage_fails_without_a_model_instead_of_doing_nothing(tmp_path):
     import pytest
 
     from pipeline.stages.notes.notes_pitch_context import PitchContext
-    st = PitchContext({"model": str(tmp_path / "none.pt"), "strength": "medium"})
+    st = PitchContext({"model": str(tmp_path / "none.pt"), "strength": "medium", "weight": None, "margin": None})
     with pytest.raises(FileNotFoundError, match="us train pitch-context"):
         st.run(None, [], None)
