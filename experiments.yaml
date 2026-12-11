@@ -145,7 +145,7 @@ experiments:              # us exp <name>
     early_stop: false
     report: [paired]
   best_audit2:            # the working best of 2026-12-11 on fresh songs: new songs (intake 2026-12-10) beyond every
-    songs: {split: train, skip: 80, among: results/intake/latest.txt, n: 30}   # search/confirm range, run only in the intake;
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # search/confirm range, run only in the intake;
     configs:                                     # against plain config.yaml, each piece left out once (spelled out, best: false)
       plain: []
       best: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, lyrics.lrclib.enabled=true, words.lyrics_first.enabled=true, words.lyrics_first.synced=false, words.lyrics_first.lead=0.6976311959272649, segment.onto_notes.min_slot=0.01806764148878095, segment.onto_notes.pause=1.433503416257635, segment.onto_notes.max_shift=2.1107222479690306, segment.onto_notes.skip_note=0.24986343302014885, segment.onto_notes.no_note=0.43206733577873596, segment.onto_notes.split=0.15771417546209193, segment.game.claim_gap=0.3637107709426226, notes.pitch_context.enabled=true, notes.pitch_context.strength=strong, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
@@ -161,7 +161,7 @@ experiments:              # us exp <name>
     early_stop: false
     report: [paired]
   snap_why:               # snap_voicing gained +0.0027 when picked (best of 11, 2026-12-09) but nothing since: noise, or did
-    songs: {split: train, skip: 80, among: results/intake/latest.txt, n: 30}   # lyrics/slots take its job? Same fresh songs as
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # lyrics/slots take its job? Same fresh songs as
     configs:                                     # best_audit2, on the working best of 2026-12-09 (no lyrics pick, no slots)
       before: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, segment.game.claim_gap=0.3637107709426226, notes.pitch_context.enabled=true, notes.pitch_context.strength=strong, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
       before_no_snap: [segment.onto_notes.enabled=true, segment.game.claim_gap=0.3637107709426226, notes.pitch_context.enabled=true, notes.pitch_context.strength=strong, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
