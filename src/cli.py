@@ -185,6 +185,10 @@ def parser() -> argparse.ArgumentParser:
     g.add_argument("--keep", nargs="*", default=["separation_"], help="folder name prefixes never touched")
     g.add_argument("--delete", action="store_true", help="actually delete (default: list only)")
     g.add_argument("--plan", default=PLAN)
+    ar = sub.add_parser("archive", help="move report, tuning and run-log folders older than a day to results/archive")
+    ar.add_argument("--before", required=True, metavar="YYYYMMDD", help="folders written before this day")
+    ar.add_argument("--move", action="store_true", help="actually move (default: list only)")
+    ar.add_argument("--plan", default=PLAN)
     tr = sub.add_parser("train", help="train a model from the measured train songs (stored with --steps)")
     tr.add_argument("model", choices=["pitch-context", "chart-confidence", "segmentation"])
     tr.add_argument("--extract", action="store_true", help="segmentation: first run the audio steps on every train song "
@@ -548,6 +552,12 @@ def _evaluation(a, plan) -> int:
         from pipeline.cache_gc import clean
         n, gb = clean(os.path.join(plan["evaluation"]["work"], "cache"), a.older_than_hours, tuple(a.keep), a.delete)
         print(f"{n} files, {gb:.2f} GB older than {a.older_than_hours:g} h" + ("" if a.delete else " (dry run: --delete)"))
+    elif a.cmd == "archive":
+        from evaluation import archive
+        paths = archive.run(plan["evaluation"]["results"], a.before, a.move)
+        for p in paths:
+            print(f"  {os.path.relpath(p, plan['evaluation']['results'])}")
+        print(f"{len(paths)} folders/files before {a.before}" + (" moved to results/archive" if a.move else " (list only: --move)"))
     elif a.cmd == "check":
         from evaluation import checks
         return checks.run(plan, a.soak, device(a.device), a.values)

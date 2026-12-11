@@ -776,3 +776,18 @@ def test_subset_among_takes_listed_songs_beyond_skip_in_the_same_order():
     listed = {f"A - {i:02d}" for i in range(0, 40, 2)}
     got = subset(pool, 5, 7, skip=10, among=listed)
     assert len(got) == 5 and all(s.name in listed and s in later for s in got) and len(full) == 40
+
+
+def test_archive_moves_only_dated_results_before_the_day(tmp_path):
+    from evaluation import archive
+    r = tmp_path
+    for p in ("reports/exp_a/20261209-101010", "reports/exp_a/20261211-090000", "tuning/20261210-120000-15songs",
+              "runs/20261209-111111-exp-a.log", "store/x.parquet", "queue/queue.lock"):
+        f = r / p
+        f.parent.mkdir(parents=True, exist_ok=True)
+        (f.mkdir() if "." not in f.name else f.write_text("x"))
+    listed = archive.run(str(r), "20261211", move=False)
+    assert len(listed) == 3 and (r / "reports/exp_a/20261209-101010").exists()
+    archive.run(str(r), "20261211", move=True)
+    assert (r / "archive/reports/exp_a/20261209-101010").exists() and (r / "reports/exp_a/20261211-090000").exists()
+    assert (r / "store/x.parquet").exists() and (r / "queue/queue.lock").exists()

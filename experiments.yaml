@@ -159,6 +159,15 @@ experiments:              # us exp <name>
     best: false
     early_stop: false
     report: [paired]
+  snap_why:               # snap_voicing gained +0.0027 when picked (best of 11, 2026-12-09) but nothing since: noise, or did
+    songs: {split: train, skip: 80, among: results/intake/latest.txt, n: 30}   # lyrics/slots take its job? Same fresh songs as
+    configs:                                     # best_audit2, on the working best of 2026-12-09 (no lyrics pick, no slots)
+      before: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, segment.game.claim_gap=0.3637107709426226, notes.pitch_context.enabled=true, notes.pitch_context.strength=strong, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
+      before_no_snap: [segment.onto_notes.enabled=true, segment.game.claim_gap=0.3637107709426226, notes.pitch_context.enabled=true, notes.pitch_context.strength=strong, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
+    reference: before
+    best: false
+    early_stop: false
+    report: [paired]
   two_words_retest:       # word slots again after the min_slot fix, under the 2026-12-10 objective and the played window
     songs: {split: train, n: 15}                 # (5 songs: 0.08 removed two-word notes, objective -0.002 n.s., Yes pulled it down)
     configs:
