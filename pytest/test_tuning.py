@@ -396,7 +396,7 @@ def test_a_run_starts_from_the_working_best(tmp_path, monkeypatch):
     monkeypatch.setattr(tuning, "select", lambda *a, **k: [])
     best.add(plan, "exp x y", ["segment.onto_notes.enabled=true", "segment.game.claim_gap=0.3"])
     t = tuning.Tuner(plan, "cpu", with_=["segment.game.claim_gap=0.5"])
-    assert t.base == ["segment.onto_notes.enabled=true", "segment.game.claim_gap=0.3", "segment.game.claim_gap=0.5"]
+    assert t.base == ["segment.onto_notes.enabled=true", "segment.game.claim_gap=0.5"]   # --with replaces the best value
     assert tuning.Tuner(plan, "cpu", use_best=False).base == []
 
 

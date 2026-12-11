@@ -209,7 +209,8 @@ class Tuner:
             if both:
                 raise SystemExit(f"tuning: confirm songs overlap the search songs ({len(both)}, e.g. {sorted(both)[0]}): "
                                  f"raise tuning.confirm.skip")
-        self.base: list[str] = self.best + self.with_   # the run's configuration + overrides adopted so far
+        self.base: list[str] = best.merge(self.best, self.with_)   # the run's configuration + overrides adopted so far
+        self.start = list(self.base)               # what the groups start from (--with included)
         self.lines: list[str] = []
         self.obj = plan["objective"]               # the group's objective while it is searched (score)
         self.jobs_done = 0                         # jobs evaluated so far (the run's estimate, bars.expect)
@@ -757,7 +758,7 @@ class Tuner:
             bars.run(f"tune · {n}", total=len(names) + 1, done=k, detail="")
             results.append(self.group(groups[n]))
         self.jobs_ahead = 0
-        if self.base == self.best:                     # nothing changed: current against itself tells nothing
+        if self.base == self.start:                    # nothing adopted: current against itself tells nothing
             self.lines += ["## Holdout", "", "nothing adopted beyond what the run started from: holdout not run", ""]
             self.expect(0)                             # the bar counted the holdout's jobs: done now
             bars.run("tune · done", total=len(names) + 1, done=len(names) + 1, detail="holdout not needed")
