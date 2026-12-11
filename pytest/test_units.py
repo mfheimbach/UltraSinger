@@ -71,6 +71,16 @@ def test_merge_same_pitch_pieces_of_a_syllable():
     assert [(n.note, n.start, n.end) for n in out] == [("C4", 0.0, 0.4), ("E4", 0.5, 0.7)]
 
 
+def test_merge_never_shortens_the_note_it_merges_into():
+    # a same-pitch "~" piece inside the note before (upstream 0.0.13 fix): the merged note keeps its end
+    notes = [seg("C4", 0.0, 0.6, "la"), seg("C4", 0.2, 0.4, "~ "), seg("E4", 0.7, 0.9, "lo ")]
+    syls = [syl("la", 0.0, 0.6), syl("~ ", 0.2, 0.4), syl("lo ", 0.7, 0.9)]
+    out, _ = note_ops.merge_syllable_segments(notes, syls, 120.0, slides=False, same_pitch_syllables=True,
+                                              slide_max_semitones=2, slide_max_sixteenths=2.0,
+                                              breath_pause_sixteenths=1.0)
+    assert [(n.note, n.start, n.end) for n in out] == [("C4", 0.0, 0.6), ("E4", 0.7, 0.9)]
+
+
 # ----------------------------------------------------------------------------- line breaks
 
 def test_pause_threshold():
