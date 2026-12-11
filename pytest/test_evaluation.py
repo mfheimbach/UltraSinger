@@ -762,6 +762,10 @@ def test_note_ends_script_contexts_pairs_and_shifted_scoring():
     same = chart_metrics(gt, chart, params=plan["metrics"])
     short = chart_metrics(gt, chart, transform=lambda s: usdx.shift_ends(s, -0.1), params=plan["metrics"])
     assert same["end_bias_ms"] == 0 and short["end_bias_ms"] < 0
+    import copy as _copy
+    some = ne.shift_some(_copy.deepcopy(gt), -0.05, 0.3)
+    moved = [a.end != b.end for a, b in zip(gt.notes, some.notes)]
+    assert any(moved) and not all(moved)                       # only ends before pauses / line ends
 
 
 def test_subset_among_takes_listed_songs_beyond_skip_in_the_same_order():

@@ -1,6 +1,6 @@
 """Where our note ends sit against the hand-made chart's, and whether the objective pays for long notes.
 
-    python scripts/note_ends.py results/reports/<experiment>/<time> [--label current] [--shifts -0.2,-0.15,-0.1,-0.05,0,0.05]
+    python scripts/note_ends.py results/reports/<experiment>/<time> [--label current] [--shifts ...] [--where all|pauses]
 
 Part 1, by context: every chart note is paired with the our note that overlaps it most (one each way); the
 end error (ours - chart, ms) is split by what follows the chart note: the next chart note touching (gap
@@ -8,7 +8,9 @@ under --touch s), a short gap, a pause, the line's end. Also what the chart leav
 next note (a breath the charter leaves before the next syllable).
 Part 2, counterfactual: our charts with every note end moved by each shift (never past the next note,
 never shorter than 20 ms), scored again: if shorter ends lose objective while they cut the end error,
-the objective rewards long notes. Played window as in the metrics. Markdown on stdout.
+the objective rewards long notes. --where pauses moves only the ends before one of our own pauses (our
+next note at least --pause s later, or the next line): what a step could do without the chart. Played
+window as in the metrics. Markdown on stdout.
 """
 
 from __future__ import annotations
@@ -31,6 +33,20 @@ def context(gt_notes, i: int, touch: float, pause: float) -> tuple[str, float]:
         return "line end", (gt_notes[i + 1].start - n.end) if i + 1 < len(gt_notes) else float("nan")
     gap = gt_notes[i + 1].start - n.end
     return ("touching" if gap < touch else "short gap" if gap < pause else "pause"), gap
+
+
+def shift_some(song, d: float, pause: float, min_len: float = 0.02):
+    """Every note's end before one of its own pauses (next note >= pause later, or a new line) moved by d."""
+    ns = song.notes
+    for i, n in enumerate(ns):
+        last = i + 1 >= len(ns)
+        if not (last or ns[i + 1].line_start or ns[i + 1].start - n.end >= pause):
+            continue
+        end = max(n.end + d, n.start + min_len)
+        if not last:
+            end = min(end, max(n.start + min_len, ns[i + 1].start))
+        n.end = end
+    return song
 
 
 def pairs(gt_notes, ours) -> list[tuple[int, object]]:
@@ -65,6 +81,7 @@ def main() -> None:
     ap.add_argument("--shifts", default="-0.2,-0.15,-0.1,-0.05,0,0.05")
     ap.add_argument("--touch", type=float, default=0.03, help="gap below this (s): the next note touches")
     ap.add_argument("--pause", type=float, default=0.3, help="gap from this (s): a pause")
+    ap.add_argument("--where", choices=("all", "pauses"), default="all", help="pauses: only ends before our own pauses")
     a = ap.parse_args()
     plan = plan_mod.load()
     cat, _ = labels.current(plan)
@@ -95,7 +112,11 @@ def main() -> None:
                 gaps[ctx].append(gap * 1000)
             start_err.append((o.start - g[i].start) * 1000)
         for d in shifts:
-            m = chart_metrics(ref, c, transform=lambda song, d=d: usdx.shift_ends(song, d), params=plan.get("metrics"))
+            if a.where == "all":
+                tf = lambda song, d=d: usdx.shift_ends(song, d)                     # noqa: E731
+            else:
+                tf = lambda song, d=d: shift_some(song, d, a.pause)                 # noqa: E731
+            m = chart_metrics(ref, c, transform=tf, params=plan.get("metrics"))
             rows.append({"song": s.name, "shift": d, **m})
     print(f"# Note ends ({len(jobs)} songs, label {a.label})\n")
     print(f"start error, median: {statistics.median(start_err):+.0f} ms (for comparison)\n")
@@ -110,10 +131,12 @@ def main() -> None:
         print(f"| {c} | {len(e)} | {statistics.median(e):+.0f} | {q1:+.0f} .. {q3:+.0f} | {gm} |")
     df = pd.DataFrame(rows)
     df["objective"] = objective(df, spec)
-    cols = ["objective"] + list(spec["sum"]) + ["note_score", "note_score_end", "end_bias_ms", "end_mae_ms"]
+    cols = ["objective"] + list(spec["sum"]) + ["usdx_medium_f1", "time_ratio", "note_score", "note_score_end",
+                                                 "end_bias_ms", "end_mae_ms"]
     cols = [k for k in dict.fromkeys(cols) if k in df]
     base = df[df["shift"] == 0].set_index("song")
-    print("\n## Every end moved (paired difference to unmoved, mean over songs)\n")
+    what = "Every end" if a.where == "all" else f"Ends before our own pauses (>= {a.pause} s, line ends)"
+    print(f"\n## {what} moved (paired difference to unmoved, mean over songs)\n")
     print("| shift s | " + " | ".join(cols) + " |\n|---|" + "---|" * len(cols))
     for d in shifts:
         cur = df[df["shift"] == d].set_index("song")
