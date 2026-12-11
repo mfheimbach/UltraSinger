@@ -1,0 +1,8 @@
+# us queue queues/audit.yaml --detach   (about 1-2 h)
+# 1. the working best on 30 fresh songs (new, beyond every search/confirm range), each piece left out once
+-
+  - exp best_audit2 --songs 1
+  - exp best_audit2
+# 2. word slots again under the current objective and the played window (15 songs)
+- exp two_words_retest
+# afterwards, no GPU: python scripts/note_ends.py on the best_audit2 report with --label best

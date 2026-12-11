@@ -740,3 +740,35 @@ def test_enabled_takes_only_true_or_false():
     from pipeline.core import load_preset
     with _pt.raises(ValueError):
         load_preset(config.load("config.yaml"), ["notes.snap_edges.enabled=flase"])
+
+
+def test_note_ends_script_contexts_pairs_and_shifted_scoring():
+    import importlib.util
+    import os
+
+    from evaluation import usdx
+    from evaluation.engine import chart_metrics
+    from evaluation.plan import load
+    spec = importlib.util.spec_from_file_location("note_ends", os.path.join("scripts", "note_ends.py"))
+    ne = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ne)
+    chart = os.path.join("pytest", "fixtures", "golden_tail.txt")
+    gt = usdx.read(chart)
+    g = [n for n in gt.notes if n.kind != "freestyle"]
+    ctx = [ne.context(g, i, 0.03, 0.3)[0] for i in range(len(g))]
+    assert ctx[-1] == "line end" and set(ctx) <= set(ne.CONTEXTS)
+    assert len(ne.pairs(g, g)) == len(g)                       # a chart pairs with itself one to one
+    plan = load()
+    same = chart_metrics(gt, chart, params=plan["metrics"])
+    short = chart_metrics(gt, chart, transform=lambda s: usdx.shift_ends(s, -0.1), params=plan["metrics"])
+    assert same["end_bias_ms"] == 0 and short["end_bias_ms"] < 0
+
+
+def test_subset_among_takes_listed_songs_beyond_skip_in_the_same_order():
+    from evaluation.songs import Song, subset
+    pool = [(Song(f"A - {i:02d}", "x.txt"), "E") for i in range(40)]
+    full = subset(pool, 40, 7)
+    later = set(subset(pool, 30, 7, skip=10))                  # songs beyond the first 10 of the order
+    listed = {f"A - {i:02d}" for i in range(0, 40, 2)}
+    got = subset(pool, 5, 7, skip=10, among=listed)
+    assert len(got) == 5 and all(s.name in listed and s in later for s in got) and len(full) == 40

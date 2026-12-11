@@ -143,6 +143,32 @@ experiments:              # us exp <name>
     best: false
     early_stop: false
     report: [paired]
+  best_audit2:            # the working best of 2026-12-11 on fresh songs: new songs (intake 2026-12-10) beyond every
+    songs: {split: train, skip: 80, among: results/intake/latest.txt, n: 30}   # search/confirm range, run only in the intake;
+    configs:                                     # against plain config.yaml, each piece left out once (spelled out, best: false)
+      plain: []
+      best: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, lyrics.lrclib.enabled=true, words.lyrics_first.enabled=true, words.lyrics_first.synced=false, words.lyrics_first.lead=0.6976311959272649, segment.onto_notes.min_slot=0.01806764148878095, segment.onto_notes.pause=1.433503416257635, segment.onto_notes.max_shift=2.1107222479690306, segment.onto_notes.skip_note=0.24986343302014885, segment.onto_notes.no_note=0.43206733577873596, segment.onto_notes.split=0.15771417546209193, segment.game.claim_gap=0.3637107709426226, notes.pitch_context.enabled=true, notes.pitch_context.strength=strong, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
+      without_context: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, lyrics.lrclib.enabled=true, words.lyrics_first.enabled=true, words.lyrics_first.synced=false, words.lyrics_first.lead=0.6976311959272649, segment.onto_notes.min_slot=0.01806764148878095, segment.onto_notes.pause=1.433503416257635, segment.onto_notes.max_shift=2.1107222479690306, segment.onto_notes.skip_note=0.24986343302014885, segment.onto_notes.no_note=0.43206733577873596, segment.onto_notes.split=0.15771417546209193, segment.game.claim_gap=0.3637107709426226]
+      without_lyrics: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, segment.onto_notes.min_slot=0.01806764148878095, segment.onto_notes.pause=1.433503416257635, segment.onto_notes.max_shift=2.1107222479690306, segment.onto_notes.skip_note=0.24986343302014885, segment.onto_notes.no_note=0.43206733577873596, segment.onto_notes.split=0.15771417546209193, segment.game.claim_gap=0.3637107709426226, notes.pitch_context.enabled=true, notes.pitch_context.strength=strong, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
+      without_slots: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, lyrics.lrclib.enabled=true, words.lyrics_first.enabled=true, words.lyrics_first.synced=false, words.lyrics_first.lead=0.6976311959272649, segment.game.claim_gap=0.3637107709426226, notes.pitch_context.enabled=true, notes.pitch_context.strength=strong, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
+      without_lyrics_slots: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, segment.game.claim_gap=0.3637107709426226, notes.pitch_context.enabled=true, notes.pitch_context.strength=strong, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
+      without_claim: [segment.onto_notes.enabled=true, segment.snap_voicing.enabled=true, segment.snap_voicing.after=segment.onto_notes, lyrics.lrclib.enabled=true, words.lyrics_first.enabled=true, words.lyrics_first.synced=false, words.lyrics_first.lead=0.6976311959272649, segment.onto_notes.min_slot=0.01806764148878095, segment.onto_notes.pause=1.433503416257635, segment.onto_notes.max_shift=2.1107222479690306, segment.onto_notes.skip_note=0.24986343302014885, segment.onto_notes.no_note=0.43206733577873596, segment.onto_notes.split=0.15771417546209193, notes.pitch_context.enabled=true, notes.pitch_context.strength=strong, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
+      without_snap: [segment.onto_notes.enabled=true, lyrics.lrclib.enabled=true, words.lyrics_first.enabled=true, words.lyrics_first.synced=false, words.lyrics_first.lead=0.6976311959272649, segment.onto_notes.min_slot=0.01806764148878095, segment.onto_notes.pause=1.433503416257635, segment.onto_notes.max_shift=2.1107222479690306, segment.onto_notes.skip_note=0.24986343302014885, segment.onto_notes.no_note=0.43206733577873596, segment.onto_notes.split=0.15771417546209193, segment.game.claim_gap=0.3637107709426226, notes.pitch_context.enabled=true, notes.pitch_context.strength=strong, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
+      without_onto: [segment.snap_voicing.enabled=true, lyrics.lrclib.enabled=true, words.lyrics_first.enabled=true, words.lyrics_first.synced=false, words.lyrics_first.lead=0.6976311959272649, segment.game.claim_gap=0.3637107709426226, notes.pitch_context.enabled=true, notes.pitch_context.strength=strong, 'notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz']
+    reference: best
+    best: false
+    early_stop: false
+    report: [paired]
+  two_words_retest:       # word slots again after the min_slot fix, under the 2026-12-10 objective and the played window
+    songs: {split: train, n: 15}                 # (5 songs: 0.08 removed two-word notes, objective -0.002 n.s., Yes pulled it down)
+    configs:
+      current: []
+      slot_005: [segment.onto_notes.min_slot=0.05]
+      slot_008: [segment.onto_notes.min_slot=0.08]
+      slot_012: [segment.onto_notes.min_slot=0.12]
+    reference: current
+    early_stop: false
+    report: [paired]
   claim_gap_look:         # for looking at the charts (lines view): does a high claim_gap fragment notes? run with --steps
     songs: {split: train, n: 5}
     configs:                                     # the working best spelled out (best: false), so the Bench's configuration list finds them
