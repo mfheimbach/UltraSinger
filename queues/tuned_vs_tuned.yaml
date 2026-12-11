@@ -1,17 +1,9 @@
-# us queue queues/tuned_vs_tuned.yaml --detach   (2-4 h; the extract runs the audio steps of new train songs, mostly cached)
+# us queue queues/tuned_vs_tuned.yaml --detach   (about 1 h)
+# The learned segmentation waits for more songs (Mo, 2026-12-11).
 # 1. edge snapping off (now the config) vs on: confirms "no effect"
 - exp edges_check
-# 2. both trained models again, from every current train song (the 141 new ones included; relabelled ones left out)
-- train pitch-context --cross-fit
+# 2. pitch context model from every current train song, then weight and margin continuous with key quantization
 -
-  - train segmentation --extract --cross-fit
-  # 3. learned boundaries tuned (its settings, GAME's pitch step on/off, note timing), then judged against GAME on unseen songs
-  - tune --groups "learned segmentation settings" --with segment.game.use=segment.learned segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt --songs 2 --trials 2 --no-promote
-  - tune --groups "learned segmentation settings" --with segment.game.use=segment.learned segment.game.model=~/.cache/ultrasinger/models/segmentation.fold{fold}.pt --songs 15 --no-promote
-  - exp learned_tuned
-# 4. pitch context weight and margin continuous (strong sat on the edge of the presets), with key quantization
--
+  - train pitch-context --cross-fit
   - tune --groups "pitch shifts (joint)" --with notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz --songs 2 --trials 2 --no-promote
   - tune --groups "pitch shifts (joint)" --with notes.pitch_context.model=~/.cache/ultrasinger/models/pitch_context.fold{fold}.npz --songs 15 --no-promote
-# 5. does the learned segmentation want more songs? validation F1 on a quarter, half and all train songs (no model written)
-- train segmentation --curve
