@@ -567,8 +567,8 @@ class Tuner:
                        f"pick {pick[1]:.4f} {overrides(pick[0], dims)}",
                        f"gain {gain:+.4f} -> " + (f"**adopted** {adopted}" if adopted else "not adopted" + why),
                        stability(cand, pick, base_y, self.songs, int(self.t["seed"])),
-                       "candidates: " + "; ".join(f"{' '.join(overrides(c[0], dims)) or 'base'} {c[1]:.4f}"
-                                                  for c in sorted(cand, key=lambda c: -c[1])[:12]), ""]
+                       "candidates: " + "; ".join(f"{t} {y:.4f}" + (f" (x{k})" if k > 1 else "")
+                                                  for t, y, k in _distinct(cand, dims)[:12]), ""]
         self.progress("\n".join(self.lines[-6:]))
         prior = list(self.base)
         self.base += adopted
@@ -907,6 +907,18 @@ def changed_groups(plan: dict) -> list[str]:
         if any(last["code"].get(s) != code_fingerprint(REGISTRY[s], True) for s in stages):
             out.append(g["name"])
     return out
+
+
+def _distinct(cand, dims) -> list[tuple[str, float, int]]:
+    """Candidates best first, each setting once (a sampler at a bound proposes the same point again): (text, score, times)."""
+    seen: dict = {}
+    for c in sorted(cand, key=lambda c: -c[1]):
+        t = " ".join(overrides(c[0], dims)) or "base"
+        if t in seen:
+            seen[t][2] += 1
+        else:
+            seen[t] = [t, c[1], 1]
+    return [tuple(v) for v in seen.values()]
 
 
 def adopt(plan: dict, candidate: str, note: str) -> list[str]:
