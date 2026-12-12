@@ -1,0 +1,18 @@
+# us queue queues/today.yaml --detach   (about 2-3 h): rmvpe_fresh, then the timing trees
+# First, by hand: the end trim and the beat grid into the working best (see the chat / roadmap).
+- exp rmvpe_fresh --songs 1
+- exp rmvpe_fresh
+# 1. both trees, cross-fitted, from the stored step views of the train songs
+- train timing --tap notes.game_pitch --cross-fit
+- train timing --tap notes.calibrate --cross-fit
+# 2. both positions at full and half strength (1-song check first)
+-
+  - exp timing_check --songs 1
+  - exp timing_check
+# 3. each position tuned with what it interacts with (smoke first); decided on fresh songs afterwards
+-
+  - tune --groups "timing tree after GAME (joint)" --with notes.timing_tree.enabled=true notes.timing_tree.model=~/.cache/ultrasinger/models/timing_tree.game_pitch.fold{fold}.npz --songs 2 --trials 2 --no-promote
+  - tune --groups "timing tree after GAME (joint)" --with notes.timing_tree.enabled=true notes.timing_tree.model=~/.cache/ultrasinger/models/timing_tree.game_pitch.fold{fold}.npz --songs 15 --no-promote
+-
+  - tune --groups "timing tree after calibrate (joint)" --with notes.timing_tree_late.enabled=true notes.trim_ends.enabled=false notes.timing_tree_late.model=~/.cache/ultrasinger/models/timing_tree.calibrate.fold{fold}.npz --songs 2 --trials 2 --no-promote
+  - tune --groups "timing tree after calibrate (joint)" --with notes.timing_tree_late.enabled=true notes.trim_ends.enabled=false notes.timing_tree_late.model=~/.cache/ultrasinger/models/timing_tree.calibrate.fold{fold}.npz --songs 15 --no-promote
