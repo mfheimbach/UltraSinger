@@ -225,7 +225,9 @@ def merge_syllable_segments(midi_segments: list[MidiSegment],
         # Check if current segment should be merged with previous due to same pitch
         should_merge_same_pitch = False
         # upstream 0.0.13 (#326 follow-up): merge only into a note this one reaches past the start of, never shorter
-        can_extend_previous = bool(new_midi_notes) and data.end > new_midi_notes[-1].start
+        # the note's own times, not the syllable's: a step before (notes.timing_tree) may have moved the notes only
+        note_end = midi_segments[i].end
+        can_extend_previous = bool(new_midi_notes) and note_end > new_midi_notes[-1].start
         if (same_pitch_syllables and can_extend_previous and
             i > 0 and
             previous_data is not None and
@@ -242,7 +244,7 @@ def merge_syllable_segments(midi_segments: list[MidiSegment],
                              can_extend_previous)
 
         if should_merge_tilde:
-            merged_end = max(new_data[-1].end, data.end)
+            merged_end = max(new_midi_notes[-1].end, note_end)
             new_data[-1].end = merged_end
             new_midi_notes[-1].end = merged_end
 
@@ -261,7 +263,7 @@ def merge_syllable_segments(midi_segments: list[MidiSegment],
 
         elif should_merge_same_pitch:
             # Merge regular syllable with previous syllable (same pitch)
-            merged_end = max(new_data[-1].end, data.end)
+            merged_end = max(new_midi_notes[-1].end, note_end)
             new_data[-1].end = merged_end
             new_midi_notes[-1].end = merged_end
 

@@ -81,6 +81,17 @@ def test_merge_never_shortens_the_note_it_merges_into():
     assert [(n.note, n.start, n.end) for n in out] == [("C4", 0.0, 0.6), ("E4", 0.7, 0.9)]
 
 
+def test_merge_uses_the_notes_own_times():
+    # a step before merge (notes.timing_tree) moved the notes but not the syllables: the merged note must end
+    # where its last piece ends, not where the old syllable did, or it overlaps the next note
+    notes = [seg("C4", 0.0, 0.2, "la"), seg("C4", 0.2, 0.35, "~ "), seg("E4", 0.36, 0.6, "lo ")]
+    syls = [syl("la", 0.0, 0.2), syl("~ ", 0.2, 0.4), syl("lo ", 0.5, 0.7)]
+    out, _ = note_ops.merge_syllable_segments(notes, syls, 120.0, slides=False, same_pitch_syllables=True,
+                                              slide_max_semitones=2, slide_max_sixteenths=2.0,
+                                              breath_pause_sixteenths=1.0)
+    assert [(n.note, n.start, n.end) for n in out] == [("C4", 0.0, 0.35), ("E4", 0.36, 0.6)]
+
+
 # ----------------------------------------------------------------------------- line breaks
 
 def test_pause_threshold():
