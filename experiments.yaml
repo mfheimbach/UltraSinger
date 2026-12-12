@@ -531,11 +531,12 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     trials: 200                   # (slides: short pieces 1-2 semitones off); on top of the working best (order included)
     patience: 50
     params: [segment.phoneme_starts.enabled, segment.phoneme_starts.min_lead, segment.phoneme_starts.min_margin, segment.snap_voicing.enabled, segment.snap_voicing.offset, segment.snap_voicing.max_shift, segment.snap_voicing.conf, segment.onto_notes.pause, segment.onto_notes.max_shift, segment.onto_notes.skip_note, segment.onto_notes.no_note, segment.onto_notes.split, segment.game.claim_gap, notes.merge.slides, notes.merge.slide_max_semitones, notes.merge.slide_max_sixteenths, notes.merge.breath_pause_sixteenths, notes.merge.same_pitch_syllables]
-  - name: lyrics first and word slots (joint)   # lyrics instead of Whisper's words, and room for words without a note
+  - name: lyrics first and word slots (joint)   # lyrics instead of Whisper's words, and room for words without a note;
+    # since 2026-12-12 also the free GAME pass's own thresholds (two differently set GAME passes, Mo)
     with: [lyrics.lrclib.enabled=true, words.lyrics_first.enabled=true]   # (onto_notes min_slot: no more two words on one
     trials: 200                   # note); the placement settings that decide which words get no note; on the working best
     patience: 50
-    params: [words.lyrics_first.min_match, words.lyrics_first.synced, words.lyrics_first.plain, words.lyrics_first.lead, lyrics.lrclib.beyond_duration, segment.onto_notes.min_slot, segment.onto_notes.pause, segment.onto_notes.max_shift, segment.onto_notes.skip_note, segment.onto_notes.no_note, segment.onto_notes.split, segment.game.claim_gap]
+    params: [words.lyrics_first.min_match, words.lyrics_first.synced, words.lyrics_first.plain, words.lyrics_first.lead, lyrics.lrclib.beyond_duration, segment.onto_notes.boundary_threshold, segment.onto_notes.presence_threshold, segment.onto_notes.min_slot, segment.onto_notes.pause, segment.onto_notes.max_shift, segment.onto_notes.skip_note, segment.onto_notes.no_note, segment.onto_notes.split, segment.game.claim_gap]
   - name: words onto free notes   # GAME without windows, syllables placed onto its notes (strategy 3)
     with: [segment.onto_notes.enabled=true]
     trials: 40

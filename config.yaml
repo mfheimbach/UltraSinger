@@ -444,13 +444,15 @@ stages:
       model_dir: ~/.cache/game/GAME-1.0.3-small-onnx
       boundary_threshold:
         value: 0.2
-        space: [0.1, 0.2, 0.3]
+        doc: GAME's boundary threshold for this free pass, independent of "Notes by GAME" (lower = more notes)
+        space: {low: 0.05, high: 0.5}
       steps: 8
       chunk_seconds: 30.0
       radius: 2
       presence_threshold:
         value: 0.2
-        space: [0.1, 0.2, 0.3]
+        doc: note presence probability for this free pass (lower = more notes to place syllables on)
+        space: {low: 0.05, high: 0.6}
       seed:
         value: 0
         doc: GAME samples noise; other seeds = alternative candidates
