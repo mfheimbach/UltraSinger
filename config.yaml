@@ -435,6 +435,22 @@ stages:
       min_len:
         value: 0.05
         doc: shortest syllable after snapping
+  syllables.drop_unsung:
+    title: Unsung syllables without a note removed
+    cache: false
+    params:
+      min_voiced:
+        value: 0.2
+        doc: a syllable without a GAME note goes when less than this share of the pitch frames under it is voiced
+        space: {low: 0.0, high: 0.8}
+      pad:
+        value: 0.05
+        doc: seconds around the syllable that count too
+        space: {low: 0.0, high: 0.3}
+      action:
+        value: merge
+        doc: "drop: syllable and text go; merge: its text moves to the nearest syllable (the word stays in the chart)"
+        space: [drop, merge]
   segment.onto_notes:
     title: Syllables onto GAME's notes
     cache: true
@@ -1024,6 +1040,10 @@ pipeline:
       space:
         enabled: [false, true]
     - use: segment.onto_notes
+      enabled: false
+      space:
+        enabled: [false, true]
+    - use: syllables.drop_unsung    # (2026-12-12) after the placement: 86 % of its syllables without a note were "glaring"
       enabled: false
       space:
         enabled: [false, true]

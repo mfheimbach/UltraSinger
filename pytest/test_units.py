@@ -750,3 +750,24 @@ def test_timing_pairs_are_mutual_best_overlaps():
     ours = [(0.0, 1.0), (1.0, 1.2), (2.0, 3.0)]
     ref = [(0.1, 1.1), (2.2, 2.9), (5.0, 6.0)]
     assert ttr.pairs(ours, ref) == [(0, 0), (2, 1)]
+
+
+def test_unsung_syllables_without_a_note_go_or_give_their_text_to_the_nearest():
+    import numpy as np
+    from types import SimpleNamespace as NS
+
+    from modules.Midi.unsung import remove_unsung
+    t = np.arange(0, 4, 0.01)
+    voiced = (t < 1.0) | ((t > 2.0) & (t < 2.5))          # voice at 0-1 s and 2-2.5 s
+    syl = [NS(start=0.1, end=0.5, word="hel", is_word_end=False, placement="note"),
+           NS(start=0.5, end=0.9, word="lo ", is_word_end=True, placement="note"),
+           NS(start=1.4, end=1.6, word="la ", is_word_end=True, placement="kept"),        # silence: goes
+           NS(start=2.1, end=2.4, word="yeah ", is_word_end=True, placement="room"),      # voiced: stays
+           NS(start=3.0, end=3.2, word="oh ", is_word_end=True, placement="note")]        # silent but placed: stays
+    out, n = remove_unsung(syl, t, voiced, 0.2, 0.0, "drop")
+    assert n == 1 and [s.word for s in out] == ["hel", "lo ", "yeah ", "oh "]
+    out, n = remove_unsung(syl, t, voiced, 0.2, 0.0, "merge")
+    assert n == 1 and [s.word for s in out] == ["hel", "lo la ", "yeah ", "oh "]       # nearest in time: before
+    assert syl[1].word == "lo "                                                          # the input is not changed
+    out, n = remove_unsung(syl, t, voiced, 0.0, 0.0, "drop")
+    assert n == 0

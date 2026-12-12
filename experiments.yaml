@@ -318,6 +318,25 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  unsung_check:           # "Unsung syllables without a note removed" on audit4's songs (current stored): settings by hand
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}
+    configs:
+      current: []
+      merge_02: [syllables.drop_unsung.enabled=true]
+      merge_04: [syllables.drop_unsung.enabled=true, syllables.drop_unsung.min_voiced=0.4]
+      drop_02: [syllables.drop_unsung.enabled=true, syllables.drop_unsung.action=drop]
+      drop_04: [syllables.drop_unsung.enabled=true, syllables.drop_unsung.action=drop, syllables.drop_unsung.min_voiced=0.4]
+    reference: current
+    early_stop: false
+    report: [paired]
+  unsung_fresh:           # the tuned pick of "unsung syllables (joint)" on the second fresh batch
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}
+    configs:
+      current: []
+      unsung_tuned: {candidate: unsung syllables (joint), pick: true}
+    reference: current
+    early_stop: false
+    report: [paired]
   f1_confirm:             # the F1 tunings on the second fresh batch (search songs are the tuner's; holdout after this)
     songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}
     configs:
@@ -600,6 +619,11 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     trials: 250                   # snapping, note timing and the end trim (both move ends; calibrate is shared)
     patience: 60
     params: [pitch.rmvpe.decode_threshold, notes.from_pitch.conf_threshold, notes.from_pitch.edge_trim, segment.game.boundary_threshold, segment.game.presence_threshold, notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len, notes.calibrate.offset, notes.calibrate.end_extension, notes.calibrate.min_len, notes.trim_ends.enabled, notes.trim_ends.share, notes.trim_ends.release, notes.trim_ends.max_trim, notes.trim_ends.min_gap, notes.trim_ends.starts, notes.trim_ends.attack]
+  - name: unsung syllables (joint)   # which syllables without a GAME note go, with the placement's room for them
+    promote: false
+    trials: 120
+    patience: 40
+    params: [syllables.drop_unsung.enabled, syllables.drop_unsung.min_voiced, syllables.drop_unsung.pad, syllables.drop_unsung.action, segment.onto_notes.min_slot]
   - name: timing tree after GAME (joint)   # the tree's share and limits with note timing and the trim after it
     with: [notes.timing_tree.enabled=true, 'notes.timing_tree.model=~/.cache/ultrasinger/models/timing_tree.game_pitch.fold{fold}.npz']
     trials: 80

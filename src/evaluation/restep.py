@@ -20,7 +20,7 @@ def from_view(artifact: str, data):
     if kind == "lyrics":
         return [{"plain": data.get("plain") or ""}]
     if kind == "syllables":
-        return [NS(start=s, end=e, word=w, is_word_end=end) for s, e, w, end in data]
+        return [NS(start=s, end=e, word=w, is_word_end=end) for s, e, w, end, *_ in data]   # 5th: placement
     if kind == "pitch":
         m = np.array([np.nan if x is None else x for x in data["m"]], float)
         voiced = ~np.isnan(m)

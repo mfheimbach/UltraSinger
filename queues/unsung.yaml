@@ -1,0 +1,11 @@
+# us queue queues/unsung.yaml --detach   (about 2 h: after the first runs every GPU step is cached, the rest is CPU)
+# "Unsung syllables without a note removed": fixed settings, then tuned with the placement's room, then judged on fresh songs
+-
+  - exp unsung_check --songs 1
+  - exp unsung_check
+-
+  - tune --groups "unsung syllables (joint)" --songs 2 --trials 2 --no-promote
+  - tune --groups "unsung syllables (joint)" --songs 15 --no-promote
+-
+  - exp unsung_fresh --songs 1
+  - exp unsung_fresh
