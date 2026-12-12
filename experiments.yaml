@@ -273,6 +273,15 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  audit3:                 # the working best's open questions on the 30 fresh songs: key quantization off (picked off in
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # three tunings, never confirmed)
+    configs:                                     # and the writer's beat grid (an editing aid)
+      current: []
+      no_key_quantization: [notes.quantize_key.enabled=false]
+      beats: [beats.enabled=true]
+    reference: current
+    early_stop: false
+    report: [paired]
   edges_check:            # edge snapping off (config since 2026-12-11) vs on, at the current note timing: equal expected
     songs: {split: train, n: 15}
     configs:

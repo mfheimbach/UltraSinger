@@ -1,0 +1,11 @@
+# us queue queues/night3.yaml --detach   (about 5-7 h)
+# 1. the four songs the intake lost (fixed), then the end trim on 30 fresh songs (~30 min)
+- exp intake --pick "Bare i Plaćenici - Put ka sreći" --pick "Chai Vdvoem - Jelannaya" --pick "Dima Bilan - Na beregu neba" --pick "Zhuki - Zub" --steps
+- exp trim_fresh
+# 2. open questions of the working best on the same fresh songs: key quantization off, beat grid (~15 min)
+- exp audit3
+# 3. pitch threshold, note pitch, GAME thresholds and note timing re-tuned under the current objective (Hard counts
+#    since 2026-12-10; last tuned when only Medium did); the long one, last
+-
+  - tune --groups "notes and pitch (RMVPE)" --songs 2 --trials 2 --no-promote
+  - tune --groups "notes and pitch (RMVPE)" --songs 15 --no-promote
