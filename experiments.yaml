@@ -37,13 +37,11 @@ metric_variants:          # us rescore <experiment>: the stored charts under oth
   words_half: {objective: {sum: {usdx_medium: 0.25, usdx_medium_precision: 0.25, words_sound: 0.5}}}   # words weigh as both game directions
   letters: {objective: {sum: {usdx_medium: 0.3333333333333333, usdx_medium_precision: 0.3333333333333333, words_text: 0.3333333333333333}}}   # spelling only, no sound-alikes
   forward_only: {objective: {sum: {usdx_medium: 0.5, words_sound: 0.5}}}   # without the mirrored direction
-  f1: {objective: {sum: {usdx_medium_f1: 0.3333333333333333, usdx_hard_f1: 0.3333333333333333, words_sound: 0.3333333333333333}}}   # game directions by harmonic mean: long notes not paid for by recall alone (2026-12-11)
+  mean_2026-12-10: {objective: {sum: {usdx_medium: 0.16666666666666666, usdx_medium_precision: 0.16666666666666666, usdx_hard: 0.16666666666666666, usdx_hard_precision: 0.16666666666666666, words_sound: 0.3333333333333333}}}   # the objective 2026-12-10 .. 12-12 (arithmetic mean of both directions)
 objective:                # per song: weighted sum (x floor + (1 - floor) x each `multiply` metric)
-  sum:                    # (2026-12-10, Mo) Medium and Hard, both directions, a sixth each; words a third
-    usdx_medium: 0.16666666666666666            # the chart sung by ours: chart note time hit within 1 semitone (golden x2)
-    usdx_medium_precision: 0.16666666666666666  # ours sung by the chart: our note time on a chart note within 1 semitone
-    usdx_hard: 0.16666666666666666              # the same with exact pitch (the game's Hard): pitch context and the like count
-    usdx_hard_precision: 0.16666666666666666    # ours sung by the chart, exact pitch
+  sum:                    # (2026-12-12, Mo) both game directions as one harmonic mean (F1) for Medium and Hard, words a third.
+    usdx_medium_f1: 0.3333333333333333          # The arithmetic mean of recall and precision paid for long notes (ours 1.6x
+    usdx_hard_f1: 0.3333333333333333            # the chart's time); F1 weighs the weaker side: precision ~3x recall at 0.47/0.79
     words_sound: 0.3333333333333333             # metrics/text on the final chart: words in both directions, sound-alikes
 guard: [note_score]       # tuning adopts nothing that makes these significantly worse (paired 95% interval below 0)
 audit:                    # us songs --audit: reference charts that do not cover their audio (evaluation/audit.py)
@@ -287,6 +285,29 @@ experiments:              # us exp <name>
     configs:                                     # (lower −0.0006); the second fresh batch (the first decided trim and audit3)
       current: []
       rmvpe_tuned: {candidate: notes and pitch (RMVPE), pick: true}
+    reference: current
+    early_stop: false
+    report: [paired]
+  audit4:                 # the working best under F1 (2026-12-12): each piece left out (or a dropped one put back) once, on the
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # first fresh batch (only confirmations so far)
+    configs:
+      current: []
+      without_trim: [notes.trim_ends.enabled=false]
+      without_lyrics: [lyrics.lrclib.enabled=false, words.lyrics_first.enabled=false]
+      without_slots: [segment.onto_notes.min_slot=0.0, segment.onto_notes.pause=0.8, segment.onto_notes.max_shift=1.5, segment.onto_notes.skip_note=0.3, segment.onto_notes.no_note=0.8, segment.onto_notes.split=0.1]
+      without_claim: [segment.game.claim_gap=0.0]
+      without_onto: [segment.onto_notes.enabled=false]
+      with_snap: [segment.snap_voicing.enabled=true]
+      with_context: [notes.pitch_context.enabled=true]
+    reference: current
+    early_stop: false
+    report: [paired]
+  f1_confirm:             # the F1 tunings on the second fresh batch (search songs are the tuner's; holdout after this)
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}
+    configs:
+      current: []
+      length_tuned: {candidate: note length and edges (joint), pick: true}
+      words_tuned: {candidate: lyrics first and word slots (joint), pick: true}
     reference: current
     early_stop: false
     report: [paired]
@@ -557,6 +578,11 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   - name: end trim (joint)        # notes.trim_ends with note timing: both move ends (2026-12-11)
     trials: 80
     params: [notes.trim_ends.enabled, notes.trim_ends.share, notes.trim_ends.release, notes.trim_ends.max_trim, notes.trim_ends.min_gap, notes.trim_ends.starts, notes.trim_ends.attack, notes.calibrate.offset, notes.calibrate.end_extension]
+  - name: note length and edges (joint)   # under F1 (2026-12-12): everything that sets how long notes are and where their
+    promote: false                # edges sit, in one search: pitch threshold, note pitch frames, GAME thresholds, edge
+    trials: 250                   # snapping, note timing and the end trim (both move ends; calibrate is shared)
+    patience: 60
+    params: [pitch.rmvpe.decode_threshold, notes.from_pitch.conf_threshold, notes.from_pitch.edge_trim, segment.game.boundary_threshold, segment.game.presence_threshold, notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len, notes.calibrate.offset, notes.calibrate.end_extension, notes.calibrate.min_len, notes.trim_ends.enabled, notes.trim_ends.share, notes.trim_ends.release, notes.trim_ends.max_trim, notes.trim_ends.min_gap, notes.trim_ends.starts, notes.trim_ends.attack]
   - name: timing tree after GAME (joint)   # the tree's share and limits with note timing and the trim after it
     with: [notes.timing_tree.enabled=true, 'notes.timing_tree.model=~/.cache/ultrasinger/models/timing_tree.game_pitch.fold{fold}.npz']
     trials: 80

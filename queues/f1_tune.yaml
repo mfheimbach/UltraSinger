@@ -1,0 +1,14 @@
+# us queue queues/f1_tune.yaml --detach   (a night: the length group is the long one)
+# After audit4 and its flips in the working best (us best add / drop).
+# 1. note length and edges in one search (pitch threshold, GAME thresholds, edges, note timing, end trim), smoke first
+-
+  - tune --groups "note length and edges (joint)" --songs 2 --trials 2 --no-promote
+  - tune --groups "note length and edges (joint)" --songs 15 --no-promote
+# 2. words, slots and GAME gap notes: which words get a note and which gaps get notes
+-
+  - tune --groups "lyrics first and word slots (joint)" --with lyrics.lrclib.enabled=true words.lyrics_first.enabled=true --songs 2 --trials 2 --no-promote
+  - tune --groups "lyrics first and word slots (joint)" --with lyrics.lrclib.enabled=true words.lyrics_first.enabled=true --songs 15 --no-promote
+# 3. both picks on the second fresh batch
+-
+  - exp f1_confirm --songs 1
+  - exp f1_confirm

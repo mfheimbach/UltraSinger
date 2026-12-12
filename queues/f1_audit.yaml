@@ -1,0 +1,6 @@
+# us queue queues/f1_audit.yaml --detach   (about 1.5-2 h: every CPU step is new since the merge fix, GPU steps cached)
+# First, by hand: us songs --unburn   (the objective changed: no holdout decision holds)
+# Which pieces of the working best still pay under F1 (each left out once; snap and pitch context put back once)
+-
+  - exp audit4 --songs 1
+  - exp audit4

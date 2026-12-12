@@ -381,7 +381,7 @@ def test_an_experiment_fails_when_nothing_can_be_compared(tmp_path, monkeypatch)
             return [NS(job=j, key="k", seconds=1.0, status="failed" if j.label in dead else "computed",
                        error="ImportError: backend espeak" if j.label in dead else None,
                        values=None if j.label in dead else {"note_score": 0.5, "usdx_medium": 0.5,
-                                                            "usdx_medium_precision": 0.5, "usdx_hard": 0.5, "usdx_hard_precision": 0.5, "words_sound": 0.5})
+                                                            "usdx_medium_precision": 0.5, "usdx_hard": 0.5, "usdx_hard_precision": 0.5, "usdx_medium_f1": 0.5, "usdx_hard_f1": 0.5, "words_sound": 0.5})
                     for j in jobs]
 
         def gt(self, s):
@@ -455,7 +455,7 @@ def test_an_experiment_stops_a_configuration_significantly_worse_than_its_refere
                 i = int(j.song.name[1:])
                 v = 0.5 + (0.01 if i % 2 else -0.01) - (0.1 if j.label == "rosvot" else 0.0)
                 r = NS(job=j, key="k", seconds=1.0, status="computed", error=None,
-                       values={"note_score": v, "usdx_medium": v, "usdx_medium_precision": v, "usdx_hard": v, "usdx_hard_precision": v, "words_sound": v})
+                       values={"note_score": v, "usdx_medium": v, "usdx_medium_precision": v, "usdx_hard": v, "usdx_hard_precision": v, "usdx_medium_f1": v, "usdx_hard_f1": v, "words_sound": v})
                 out.append(r)
                 ran.append(j.label)
                 stopped |= set(stop(r)) if stop else set()
@@ -499,7 +499,7 @@ def test_an_experiment_builds_on_the_working_best_and_promotes_its_winner(tmp_pa
                 v = 0.5 + (0.01 if i % 2 else -0.01) + (0.05 if j.label == "rosvot" else 0.0)
                 out.append(NS(job=j, key="k", seconds=1.0, status="computed", error=None,
                               values={"note_score": 0.6 + (0.01 if i % 2 else -0.01), "usdx_medium": v,
-                                      "usdx_medium_precision": v, "usdx_hard": v, "usdx_hard_precision": v, "words_sound": v}))
+                                      "usdx_medium_precision": v, "usdx_hard": v, "usdx_hard_precision": v, "usdx_medium_f1": v, "usdx_hard_f1": v, "words_sound": v}))
             return out
 
         def gt(self, s):
@@ -543,7 +543,7 @@ def test_an_experiment_runs_everything_again_where_anything_runs(tmp_path, monke
 
         def evaluate(self, jobs, stop=None):
             fresh.update({(j.song.name, j.label): j.fresh for j in jobs})
-            v = {"note_score": 0.5, "usdx_medium": 0.5, "usdx_medium_precision": 0.5, "usdx_hard": 0.5, "usdx_hard_precision": 0.5, "words_sound": 0.5}
+            v = {"note_score": 0.5, "usdx_medium": 0.5, "usdx_medium_precision": 0.5, "usdx_hard": 0.5, "usdx_hard_precision": 0.5, "usdx_medium_f1": 0.5, "usdx_hard_f1": 0.5, "words_sound": 0.5}
             return [NS(job=j, key="k", seconds=1.0, status="computed", error=None, values=v) for j in jobs]
 
         def gt(self, s):
