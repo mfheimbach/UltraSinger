@@ -1,4 +1,4 @@
 # us queue queues/rmvpe_fresh.yaml --detach   (about 30-60 min: the pick's pitch threshold reruns GAME on 30 songs)
-# First, by hand: us best add --exp trim_fresh trim_tuned --note "end trim, confirmed on 30 fresh songs"
+# First, by hand: us best add --candidate results/tuning/20261211-200933-15songs/candidate.yaml --note "end trim (joint), confirmed on 30 fresh songs"
 - exp rmvpe_fresh --songs 1
 - exp rmvpe_fresh
