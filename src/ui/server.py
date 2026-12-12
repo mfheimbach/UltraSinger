@@ -393,6 +393,7 @@ class Workbench:
         for row in out["steps"]:                 # the search space and doc of each value (config.yaml)
             entry = (cfg.get("stages") or {}).get(row["use"]) or {}
             table = entry.get("params") or {}
+            row["title"] = entry.get("title")    # the speaking name (config.yaml), shown next to the id
             row["resources"] = {"device": (entry.get("resources") or {}).get("device"), "cache": entry.get("cache"),
                                 "cache_code": entry.get("cache_code")}
             row["file"] = "src/" + row.pop("module").replace(".", "/") + ".py" if row.get("module") else None

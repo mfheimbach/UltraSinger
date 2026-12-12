@@ -59,6 +59,7 @@ history:                  # what changed in the effective configuration, and the
     evidence: joint edges and timing tuning, 15 songs, on the working best - best candidate snap_edges off with calibrate retuned +0.0001 (within threshold); off alone not separately measured
 stages:
   separate:
+    title: Vocal separation        # the name in the workbench, reports and chat
     cache: true
     cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
     resources: {device: gpu}
@@ -81,6 +82,7 @@ stages:
         value: 2
         doc: audio-separator (MDXC) overlap
   prepare:
+    title: Vocal clean-up
     cache: true
     resources: {device: cpu}
     params:
@@ -104,6 +106,7 @@ stages:
         value: 50
         doc: shortest silence that is muted
   tempo:
+    title: Tempo (BPM)
     cache: true
     resources: {device: cpu}
     params:
@@ -111,6 +114,7 @@ stages:
         value: 1.0
         doc: multiply (BPM jitter for evaluation)
   beats:
+    title: Beat grid
     cache: true
     resources: {device: cpu}
     params:
@@ -122,6 +126,7 @@ stages:
         doc: how strictly the beats keep one tempo (librosa beat_track; higher = steadier)
         space: {low: 20.0, high: 400.0}
   key:
+    title: Song key
     cache: true
     resources: {device: cpu}
     params:
@@ -138,6 +143,7 @@ stages:
         doc: frames this many dB below the loudest are left out (null = every frame)
         space: [null, 40.0]
   transcribe.whisper:
+    title: Words by Whisper
     cache: true
     cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
     resources: {device: gpu}
@@ -164,6 +170,7 @@ stages:
         doc: threshold to end a region (pyannote; silero uses the onset only)
         space: {low: 0.15, high: 0.6}
   transcribe.qwen3:
+    title: Words by Qwen3-ASR
     cache: true
     cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
     resources: {device: gpu}
@@ -176,11 +183,13 @@ stages:
         value: 170.0
         doc: audio per alignment call (the aligner takes at most 180 s)
   words.align_text:
+    title: Lyrics aligned to the audio
     cache: true
     cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
     resources: {device: gpu}
     params: {language: null, align_model: null}
   words.place_untimed:
+    title: Words without times placed
     cache: true
     resources: {device: cpu}
     params:
@@ -191,6 +200,7 @@ stages:
         value: 0.1
         doc: seconds
   lyrics.lrclib:
+    title: Lyrics download (LRCLIB)
     cache: true
     cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
     resources: {device: cpu}
@@ -206,6 +216,7 @@ stages:
         doc: 'no entry within max_duration_diff (another cut, e.g. a video with an intro): plain (closest entries, plain lyrics only; min_match decides) | skip'
         space: [plain, skip]
   words.correct_lyrics:
+    title: Whisper's words corrected by the lyrics
     cache: true
     resources: {device: cpu}
     params:
@@ -216,6 +227,7 @@ stages:
         value: 2.0
         doc: replacements longer/shorter than ratio x + 1 words keep the transcript
   words.lyrics_first:
+    title: Downloaded lyrics as the words
     cache: true
     resources: {device: gpu}
     params:
@@ -243,10 +255,12 @@ stages:
         doc: s; the window of the last line
       align_model: null
   words.strip_punctuation:
+    title: Punctuation removed
     cache: false
     resources: {device: cpu}
     params: {}
   syllables.hyphenate:
+    title: Words split into syllables
     cache: true
     resources: {device: cpu}
     params:
@@ -258,6 +272,7 @@ stages:
         doc: pyphen (dictionaries bundled, offline) | pyhyphen (downloads LibreOffice dictionaries at run time; no French)
         space: [pyhyphen, pyphen]
   syllables.silence_split:
+    title: Syllables split at silences
     cache: true
     resources: {device: cpu}
     params:
@@ -271,10 +286,12 @@ stages:
         value: 0.1
         doc: pieces up to this long (s) are not kept on their own
   syllables.trim_overlaps:
+    title: Syllable overlaps removed
     cache: true
     resources: {device: cpu}
     params: {}
   syllables.from_chart:
+    title: Syllables from a reference chart
     cache: true
     resources: {device: cpu}
     params:
@@ -282,6 +299,7 @@ stages:
         value: null
         doc: 'default: from the chart''s #LANGUAGE'
   separate.lead:
+    title: Lead vocal separation
     cache: true
     resources: {device: gpu}
     params:
@@ -294,6 +312,7 @@ stages:
       segment_size: 256
       overlap: 2
   pitch.crepe:
+    title: Pitch track (CREPE)
     cache: true
     resources: {device: gpu}
     params:
@@ -308,6 +327,7 @@ stages:
       fmax: 1100.0
       batch_size: 512
   pitch.fcpe:
+    title: Pitch track (FCPE)
     cache: true
     resources: {device: gpu}
     params:
@@ -318,6 +338,7 @@ stages:
       fmin: 50.0
       fmax: 1100.0
   pitch.rmvpe:
+    title: Pitch track (RMVPE)
     cache: true
     cache_code: stage      # expensive: module edits reuse results (stale-code warning); --fresh to redo
     resources: {device: gpu}
@@ -327,6 +348,7 @@ stages:
         doc: frames with peak salience at or below this are unvoiced
         space: {low: 0.005, high: 0.3, log: true}
   segment.game:
+    title: Notes by GAME
     cache: true
     resources: {device: gpu}
     chaos: {seed: seed}
@@ -359,6 +381,7 @@ stages:
         value: 35.0
         doc: longer chunks always run on CPU (GPU memory grows with length^2;
   segment.phoneme_starts:
+    title: Word starts from their sounds
     cache: true
     resources: {device: gpu}
     params:
@@ -390,6 +413,7 @@ stages:
         value: 0.5
         doc: s of audio around a phrase its words may be heard in
   segment.snap_voicing:
+    title: Syllables onto voiced stretches
     cache: false
     resources: {device: cpu}
     params:
@@ -412,6 +436,7 @@ stages:
         value: 0.05
         doc: shortest syllable after snapping
   segment.onto_notes:
+    title: Syllables onto GAME's notes
     cache: true
     resources: {device: gpu}
     chaos: {seed: seed}
@@ -458,6 +483,7 @@ stages:
         doc: a syllable without a note squeezed below this many seconds gets room of its own from its neighbours (0 = off; it then merges into a neighbour, two words on one note)
         space: {low: 0.0, high: 0.3}
   segment.learned:
+    title: Notes by our trained model
     cache: true
     resources: {device: gpu}
     params:
@@ -484,6 +510,7 @@ stages:
         value: 4
         doc: notes one syllable may take
   segment.rosvot:
+    title: Notes by ROSVOT
     cache: true
     resources: {device: gpu}
     params:
@@ -505,6 +532,7 @@ stages:
         value: 60.0
         doc: audio goes to ROSVOT in pieces of at most this length, cut between syllables (it has a fixed maximum input length)
   segment.contour:
+    title: Notes from the pitch contour
     cache: true
     resources: {device: cpu}
     params:
@@ -528,6 +556,7 @@ stages:
         value: 3
         doc: syllables with fewer voiced frames are not split
   notes.from_pitch:
+    title: Note pitch from the pitch track
     cache: false
     resources: {device: cpu}
     params:
@@ -556,10 +585,12 @@ stages:
         value: 4306.564201468162
         space: {low: 800.0, high: 20000.0, log: true}
   notes.game_pitch:
+    title: Note pitch from GAME
     cache: false
     resources: {device: cpu}
     params: {}
   notes.fill_pitch:
+    title: Missing pitches filled in
     cache: false
     resources: {device: cpu}
     params:
@@ -572,6 +603,7 @@ stages:
         doc: s; a sure neighbour further away than this does not count
         space: {low: 0.3, high: 8.0}
   notes.pitch_context:
+    title: Note pitch from context (trained)
     cache: false
     resources: {device: cpu}
     params:
@@ -591,6 +623,7 @@ stages:
         doc: 'by how much a shift must promise more than staying (balanced 0.1, strong 0.0); null: the strength''s'
         space: [0.0, 0.3]
   notes.quantize_key:
+    title: Pitches into the song's key
     cache: false
     resources: {device: cpu}
     params:
@@ -599,6 +632,7 @@ stages:
         doc: move a note only if its unrounded pitch is at least this far from the
         space: {low: 0.0, high: 0.5}
   notes.merge:
+    title: Same-pitch pieces merged
     cache: false
     resources: {device: cpu}
     params:
@@ -623,6 +657,7 @@ stages:
         value: false
         space: [true, false]
   notes.snap_edges:
+    title: Note edges onto pitch-track edges
     cache: false
     resources: {device: cpu}
     params:
@@ -643,6 +678,7 @@ stages:
         doc: shortest note after snapping
         space: {low: 0.02, high: 0.15}
   notes.freestyle:
+    title: Freestyle notes
     cache: true
     resources: {device: cpu}
     params:
@@ -657,6 +693,7 @@ stages:
         doc: 'what such a note becomes: F freestyle (not scored) | R rap (scored by rhythm in the games)'
         space: [F, R]
   notes.octave_repair:
+    title: Octave jumps repaired
     cache: false
     resources: {device: cpu}
     params:
@@ -669,6 +706,7 @@ stages:
         doc: semitones from that median beyond which a note moves by octaves towards it
         space: {low: 5.0, high: 11.0}
   notes.golden:
+    title: Golden notes
     cache: false
     resources: {device: cpu}
     params:
@@ -689,6 +727,7 @@ stages:
         doc: s; no two golden notes closer than this
         space: {low: 0.0, high: 8.0}
   notes.snap_onsets:
+    title: Note starts onto onsets
     cache: true
     resources: {device: cpu}
     params:
@@ -710,6 +749,7 @@ stages:
         doc: peak picking threshold on the onset strength
         space: {low: 0.02, high: 0.2}
   notes.snap_beats:
+    title: Notes onto the beat grid
     cache: false
     resources: {device: cpu}
     params:
@@ -729,6 +769,7 @@ stages:
         value: 0.05
         doc: s; a moved item keeps at least this length
   syllables.snap_beats:
+    title: Syllables onto the beat grid
     cache: false
     resources: {device: cpu}
     params:
@@ -748,6 +789,7 @@ stages:
         value: 0.05
         doc: s; a moved item keeps at least this length
   notes.trim_ends:          # ends (and starts) to where the vocal stem is loud; after calibrate; off until measured
+    title: Note ends trimmed to the voice
     cache: false
     resources: {device: cpu}
     params:
@@ -781,6 +823,7 @@ stages:
         space: {low: 0.0, high: 0.1}
         when: {starts: true}
   notes.timing_tree:        # learned start/end corrections (us train timing --tap STEP); off until measured
+    title: Note timing correction (trained)
     cache: false
     resources: {device: cpu}
     params:
@@ -812,6 +855,7 @@ stages:
         doc: move ends
         space: [true, false]
   notes.calibrate:
+    title: Note timing offset
     cache: false
     resources: {device: cpu}
     params:
@@ -826,6 +870,7 @@ stages:
         doc: shortest note (s); the next onset still wins
         space: {low: 0.0, high: 0.1}
   notes.line_breaks:
+    title: Line breaks
     cache: false
     resources: {device: cpu}
     params:
@@ -886,6 +931,7 @@ stages:
         doc: words of context on each side of a chunk
         space: [15, 30, 60]
   notes.pause_breaks:
+    title: Line breaks at pauses
     cache: false
     resources: {device: cpu}
     params:
@@ -893,6 +939,7 @@ stages:
         value: 5
         doc: with fewer gaps between notes every gap breaks
   write.ultrastar:
+    title: UltraStar file
     cache: false
     resources: {device: cpu}
     params:
@@ -903,6 +950,7 @@ stages:
         doc: the chart BPM is multiplied up to just below this (finer beat grid)
         space: [400.0, 800.0, 1600.0]
   write.confidence:
+    title: Chart confidence (trained)
     cache: false
     resources: {device: cpu}
     params:
@@ -910,10 +958,12 @@ stages:
         value: ~/.cache/ultrasinger/models/chart_confidence.npz
         doc: the trained estimator (us train chart-confidence; derived from your songs, kept outside the repository)
   write.midi:
+    title: MIDI file
     cache: false
     resources: {device: cpu}
     params: {velocity: 100}
   write.conventions:
+    title: Chart conventions
     cache: false
     resources: {device: cpu}
     params:

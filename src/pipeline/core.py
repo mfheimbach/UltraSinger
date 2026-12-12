@@ -890,8 +890,8 @@ def alternatives(stage_name: str) -> list[str]:
     return [stage_name, *same]
 
 
-def describe(params: dict | None = None) -> str:
-    """Registry as text: stage name, inputs -> outputs, parameters (values from a params table)."""
+def describe(params: dict | None = None, titles: dict | None = None) -> str:
+    """Registry as text: stage name (and its title), inputs -> outputs, parameters (values from a params table)."""
     lines = []
     for name in sorted(REGISTRY):
         if name.startswith("test."):
@@ -900,5 +900,6 @@ def describe(params: dict | None = None) -> str:
         vals = (params or {}).get(name, {})
         ps = ", ".join(f"{f.name}={vals[f.name]!r}" if f.name in vals else f.name
                        for f in dataclasses.fields(cls.Params))
-        lines.append(f"{name}: {dict(cls.inputs)} -> {dict(cls.outputs)}  [{ps}]")
+        title = (titles or {}).get(name)
+        lines.append(f"{name}{f' ({title})' if title else ''}: {dict(cls.inputs)} -> {dict(cls.outputs)}  [{ps}]")
     return "\n".join(lines)

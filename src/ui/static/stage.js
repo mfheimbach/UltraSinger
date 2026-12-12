@@ -154,7 +154,7 @@ export function renderStep(s) {
       ${tuned.length ? `<h3>Tuning results</h3><div id="step-results">${resultRows(tuned)}</div>` : ""}`
     : `<p class="hint">No tuning group covers this step yet (experiments.yaml, tuning: groups; Plan in the header).</p>`;
   el.innerHTML = `
-    <div class="head"><span class="dotd d-${s.domain}"><i></i></span><h2>${esc(s.id)}</h2><span class="grow"></span><button class="quiet" id="close-step" title="Esc">Close</button></div>
+    <div class="head"><span class="dotd d-${s.domain}"><i></i></span><h2>${s.title ? `${esc(s.title)} <span class="sid">${esc(s.id)}</span>` : esc(s.id)}</h2><span class="grow"></span><button class="quiet" id="close-step" title="Esc">Close</button></div>
     <div class="actions top-actions">
       ${added ? `<button class="quiet danger" id="remove">Remove module</button>` : `<label class="switch"><input type="checkbox" id="on" ${s.enabled ? "checked" : ""}> runs</label>`}
       ${s.alternatives.length > 1 ? `<label class="eng">engine <select id="use">${s.alternatives.map(a => `<option${a === s.use ? " selected" : ""}>${esc(a)}</option>`).join("")}</select></label>` : `<span class="muted">${esc(s.use)}</span>`}

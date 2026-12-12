@@ -76,7 +76,7 @@ export function renderChain() {
     const range = !mv ? "" : moving(s.id) ? " moving" : near[s.id] ? ` near ${near[s.id]}` : " far";
     return `<li class="step d-${s.domain}${ckClass(s)}${s.enabled ? "" : " off"}${s.id === ui.sel ? " sel" : ""}${s.problems.length ? " bad" : ""}${range}" data-id="${esc(s.id)}">
       <span class="node"></span>
-      <span class="name">${esc(s.id)}${s.use !== s.id ? ` <span class="swap">${esc(s.use)}</span>` : ""}</span>
+      <span class="name">${s.title ? `${esc(s.title)} <span class="sid">${esc(s.id)}</span>` : esc(s.id)}${s.use !== s.id ? ` <span class="swap">${esc(s.use)}</span>` : ""}</span>
       <span class="flow">${s.problems.length ? `<span class="tag bad">input missing</span>` : ""}${s.notes.length ? `<span class="tag warn">no effect</span>` : ""}
         ${overrideFor(s.id, "insert") ? `<span class="tag set">added</span>` : set ? `<span class="tag set">changed</span>` : ""}${s.enabled ? "" : `<span class="tag">off</span>`}
         ${(S.notes || {})[s.use] ? `<span class="memo" title="Notes on ${esc(s.use)}:\n${esc((S.notes[s.use] || "").slice(0, 400))}" aria-label="has notes"><i></i><i></i><i></i></span>` : ""}

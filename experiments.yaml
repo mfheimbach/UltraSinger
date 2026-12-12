@@ -302,6 +302,14 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  trim_f1:                # "Note ends trimmed to the voice" (tuned 2026-12-11) under F1, on audit4's songs (current is stored):
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # is it in the base for the night tuning?
+    configs:
+      current: []
+      trim_tuned: {candidate: end trim (joint), pick: true}
+    reference: current
+    early_stop: false
+    report: [paired]
   f1_confirm:             # the F1 tunings on the second fresh batch (search songs are the tuner's; holdout after this)
     songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}
     configs:

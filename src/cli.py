@@ -302,7 +302,10 @@ def main(argv=None) -> int:
         from evaluation import setup
         return setup.main(a.engine, a.force)
     if a.cmd == "stages":
-        print(describe(resolve_preset(preset_path("config"))["params"]))
+        import yaml
+        with open(preset_path("config"), encoding="utf-8") as f:
+            titles = {k: (v or {}).get("title") for k, v in (yaml.safe_load(f).get("stages") or {}).items()}
+        print(describe(resolve_preset(preset_path("config"))["params"], titles))
         return 0
     if a.cmd == "show":
         p = load_preset(preset_path(a.preset), a.set)
