@@ -780,6 +780,37 @@ stages:
         doc: 'only with starts: s kept before the first loud frame'
         space: {low: 0.0, high: 0.1}
         when: {starts: true}
+  notes.timing_tree:        # learned start/end corrections (us train timing --tap STEP); off until measured
+    cache: false
+    resources: {device: cpu}
+    params:
+      model:
+        value: ~/.cache/ultrasinger/models/timing_tree.game_pitch.npz
+        doc: the trained tree for the step this one runs after (us train timing --tap; kept outside the repository)
+      shrink:
+        value: 1.0
+        doc: share of the predicted correction applied
+        space: {low: 0.0, high: 1.5}
+      max_shift:
+        value: 0.2
+        doc: s an edge may move at most
+        space: {low: 0.02, high: 0.5}
+      min_len:
+        value: 0.05
+        doc: s a note keeps at least
+        space: {low: 0.02, high: 0.2}
+      min_gap:
+        value: 0.0
+        doc: s kept between notes that did not touch before
+        space: {low: 0.0, high: 0.1}
+      starts:
+        value: true
+        doc: move starts
+        space: [true, false]
+      ends:
+        value: true
+        doc: move ends
+        space: [true, false]
   notes.calibrate:
     cache: false
     resources: {device: cpu}
@@ -955,6 +986,10 @@ pipeline:
     - use: notes.game_pitch     # GAME's own pitch per note; off: the notes keep RMVPE's (with segment.learned)
       space:
         enabled: [true, false]
+    - use: notes.timing_tree    # learned edge corrections right after GAME (tap notes.game_pitch); off until measured
+      enabled: false
+      space:
+        enabled: [false, true]
     - use: notes.fill_pitch
       enabled: false
       space:
@@ -987,6 +1022,12 @@ pipeline:
       space:
         enabled: [false, true]
     - notes.calibrate
+    - use: notes.timing_tree    # the same after calibrate (tap notes.calibrate), in place of the trim
+      id: notes.timing_tree_late
+      enabled: false
+      params: {model: ~/.cache/ultrasinger/models/timing_tree.calibrate.npz}
+      space:
+        enabled: [false, true]
     - use: notes.trim_ends    # 2026-12-11: our ends run late before pauses; off until measured
       enabled: false
       space:

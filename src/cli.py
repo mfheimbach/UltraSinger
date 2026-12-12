@@ -190,7 +190,11 @@ def parser() -> argparse.ArgumentParser:
     ar.add_argument("--move", action="store_true", help="actually move (default: list only)")
     ar.add_argument("--plan", default=PLAN)
     tr = sub.add_parser("train", help="train a model from the measured train songs (stored with --steps)")
-    tr.add_argument("model", choices=["pitch-context", "chart-confidence", "segmentation"])
+    tr.add_argument("model", choices=["pitch-context", "chart-confidence", "segmentation", "timing"])
+    tr.add_argument("--tap", default="notes.game_pitch", help="timing: the step whose notes the tree corrects (the "
+                    "step right before notes.timing_tree runs; default: right after GAME)")
+    tr.add_argument("--depth", type=int, default=4, help="timing: tree depth")
+    tr.add_argument("--leaf", type=int, default=200, help="timing: notes per leaf at least")
     tr.add_argument("--extract", action="store_true", help="segmentation: first run the audio steps on every train song "
                     "and keep its frames and labels (GPU; resumable)")
     tr.add_argument("--epochs", type=int, default=30)
@@ -430,6 +434,19 @@ def main(argv=None) -> int:
               f"AUC {r['line_auc_bad']:.2f}; {100 * r['doubtful_share']:.0f} % of lines doubtful, "
               f"{100 * r['doubtful_precision']:.0f} % of them bad, {100 * r['doubtful_recall']:.0f} % of bad lines caught")
         print(f"lights: red up to {r['red_at_most']:.3f}, yellow up to {r['yellow_at_most']:.3f}")
+        return 0
+    if a.cmd == "train" and a.model == "timing":
+        from evaluation import timing_train as ttr
+        from evaluation.songs import songs as select
+        only = {x.name for x in select(plan, {"split": "train"})}
+        default = ttr.DEFAULT_MODEL.replace(".npz", f".{a.tap.split('.')[-1]}.npz")
+        for path, ex in _folds(plan, a.out or default, a.cross_fit):
+            r = ttr.train(plan, a.tap, path, depth=a.depth, leaf=a.leaf, trees=a.trees, min_songs=a.min_songs,
+                          exclude=ex, only=only)
+            print(f"timing tree after {r['tap']}: {r['model']} ({r['songs']} train songs, {r['notes']} notes)")
+            for k, v in r["validation"].items():
+                print(f"  {k:5s} on {r['validation_songs']} held-out songs: median |error| {v['before_ms']:.0f} -> "
+                      f"{v['after_ms']:.0f} ms, median bias {v['bias_before_ms']:+.0f} -> {v['bias_after_ms']:+.0f} ms")
         return 0
     if a.cmd == "train":
         from evaluation import pitch_context_train as pct

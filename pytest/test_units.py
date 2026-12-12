@@ -682,3 +682,42 @@ def test_trim_ends_cuts_a_note_end_back_to_where_the_voice_falls_silent(tmp_path
     n3 = [seg("A3", 0.4, 1.3, "la ")]
     te.trim(n3, times, rms, share=0.1, release=0.0, max_trim=0.1, min_gap=0.2, min_len=0.05, starts=False, attack=0.0)
     assert abs(n3[0].end - 1.2) < 1e-9
+
+
+def test_timing_tree_features_fit_export_save_and_apply(tmp_path):
+    import numpy as np
+
+    from evaluation import timing_train as ttr
+    from modules.Midi import timing_tree as tt
+    rng = np.random.default_rng(0)
+    t = np.arange(0, 60, 0.01)
+    m = np.where((t % 2) < 1.2, 60.0, np.nan)                      # sung 1.2 s of every 2 s
+    starts = np.arange(0, 58, 2.0) + 0.05
+    ends = starts + 1.4                                            # our ends run 0.25 s late
+    x = tt.features(starts, ends, np.full(len(starts), 60.0), t, m)
+    assert x.shape == (len(starts), len(tt.FEATURES)) and np.isnan(x[0, 1]) and np.isnan(x[-1, 2])
+    rows = []
+    for k in range(40):                                            # synthetic songs: late ends, the voicing shows it
+        late = rng.uniform(0.0, 0.3, len(starts))
+        e = starts + 1.15 + late
+        xs = tt.features(starts, e, np.full(len(starts), 60.0), t, m)
+        rows.append(ttr.SongRows(f"s{k}", xs, np.column_stack([np.zeros(len(starts)), -late])))
+    model = ttr._fit(rows, depth=3, leaf=20, trees=50, seed=0)
+    check = ttr.evaluate(model, rows[:5])
+    assert check["end"]["after_ms"] < check["end"]["before_ms"]
+    path = str(tmp_path / "t.npz")
+    model.save(path)
+    again = tt.load(path)
+    assert np.allclose(again.predict(rows[0].x), model.predict(rows[0].x))
+    notes = [seg("C4", 0.0, 1.0, "a "), seg("C4", 1.0, 2.0, "b "), seg("C4", 2.5, 3.0, "c ")]
+    tt.apply(notes, np.array([[0.0, 0.3], [-0.2, 0.0], [0.0, -0.49]]), shrink=1.0, max_shift=0.2, min_len=0.05,
+             starts=True, ends=True)
+    assert notes[0].end <= notes[1].start + 1e-9            # no overlap after moving
+    assert notes[2].end == 2.8 and notes[1].start >= notes[0].end - 1e-9
+
+
+def test_timing_pairs_are_mutual_best_overlaps():
+    from evaluation import timing_train as ttr
+    ours = [(0.0, 1.0), (1.0, 1.2), (2.0, 3.0)]
+    ref = [(0.1, 1.1), (2.2, 2.9), (5.0, 6.0)]
+    assert ttr.pairs(ours, ref) == [(0, 0), (2, 1)]

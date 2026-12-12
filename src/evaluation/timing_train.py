@@ -1,0 +1,167 @@
+"""Training the note timing tree (`us train timing --tap STEP`; modules.Midi.timing_tree).
+
+From train songs only: each needs a measured run with step views (`us exp ... --steps`), which keep our notes
+after every step that writes notes and the pitch track. `tap` names the step whose notes the tree learns to
+correct: the step right before where `notes.timing_tree` runs (e.g. notes.game_pitch: right after GAME). Our
+notes are paired with the chart's (each with the one it overlaps most, both ways, in the played part); the
+targets are the chart's start and end minus ours. A chart that fits its vocal worse than min_ref_fit teaches
+nothing (bad timing, another version).
+"""
+from __future__ import annotations
+
+import logging
+import os
+import random
+from dataclasses import dataclass
+
+import numpy as np
+
+from modules.Midi import timing_tree as tt
+
+log = logging.getLogger("ultrasinger.timing_train")
+DEFAULT_MODEL = os.path.join(os.path.expanduser("~"), ".cache", "ultrasinger", "models", "timing_tree.npz")
+MAX_TARGET_S = 0.5          # corrections beyond this are pairing errors, not timing
+
+
+@dataclass
+class SongRows:
+    song: str
+    x: np.ndarray
+    y: np.ndarray
+
+
+def pairs(ours: list, ref: list) -> list[tuple[int, int]]:
+    """(our index, chart index): mutual most-overlapping notes."""
+    def best(a, cands):
+        top, ov = None, 0.0
+        for j, c in cands:
+            o = min(a[1], c[1]) - max(a[0], c[0])
+            if o > ov:
+                top, ov = j, o
+        return top
+    out = []
+    rs = sorted(range(len(ref)), key=lambda j: ref[j][0])
+    for i, o in enumerate(ours):
+        near = [(j, ref[j]) for j in rs if ref[j][1] > o[0] - 1 and ref[j][0] < o[1] + 1]
+        j = best(o, near)
+        if j is None:
+            continue
+        back = [(k, ours[k]) for k in range(max(0, i - 8), min(len(ours), i + 9))]
+        if best(ref[j], back) == i:
+            out.append((i, j))
+    return out
+
+
+def song_rows(name: str, gt, notes_view: list, pitch_view: dict, min_ref_fit: float) -> SongRows | None:
+    from evaluation import usdx
+    from evaluation.metrics.steps import ULTRASTAR_C4_MIDI, reference_fit
+    t = np.asarray(pitch_view["t"], float)
+    m = np.array([np.nan if v is None else v for v in pitch_view["m"]], float)
+    voiced = ~np.isnan(m)
+    if voiced.sum() < 100:
+        return None
+    fit, _ = reference_fit(gt, t, m, voiced)
+    if not fit == fit or fit < min_ref_fit:
+        log.info(f"{name}: left out, the chart fits its vocal at {fit:.2f} (below {min_ref_fit})")
+        return None
+    w = usdx.played_window(gt)
+    if w is not None:
+        gt = usdx.crop(gt, w)
+    ref = [(n.start, n.end) for n in gt.notes if n.kind != "freestyle"]
+    ours = sorted((r for r in notes_view if (r[5] or ":") != "F" and r[1] > r[0]), key=lambda r: r[0])
+    if w is not None:
+        ours = [r for r in ours if r[1] > w[0] and r[0] < w[1]]
+    if len(ours) < 20 or len(ref) < 20:
+        return None
+    s = np.array([r[0] for r in ours]); e = np.array([r[1] for r in ours])
+    p = np.array([r[2] + ULTRASTAR_C4_MIDI for r in ours], float)
+    x = tt.features(s, e, p, t, m)
+    pr = pairs([(a, b) for a, b in zip(s, e)], ref)
+    if not pr:
+        return None
+    i, j = np.array([a for a, _ in pr]), np.array([b for _, b in pr])
+    y = np.column_stack([np.array([ref[k][0] for k in j]) - s[i], np.array([ref[k][1] for k in j]) - e[i]])
+    keep = (np.abs(y) <= MAX_TARGET_S).all(axis=1)
+    return SongRows(name, x[i][keep], y[keep])
+
+
+def collect(plan: dict, tap: str, min_ref_fit: float = 0.5) -> list[SongRows]:
+    """Rows of every current train song with stored views of `tap`'s notes (its newest such run)."""
+    from evaluation import usdx
+    from evaluation.songs import songs as select
+    from evaluation.steps_report import _table
+    from evaluation.store import read_views, views_path
+    root = plan["evaluation"]["results"]
+    train = {s.name: s for s in select(plan, {"split": "train"})}
+    charts = _table(root, "charts", ["song", "gt_sha", "key", "created"])
+    out, missing = [], 0
+    for name, group in charts.sort_values("created", ascending=False).groupby("song", sort=False):
+        s = train.get(name)
+        if s is None:
+            continue
+        found = False
+        for sha, key in zip(group.gt_sha, group.key):
+            if sha != s.gt_sha() or not os.path.isfile(views_path(root, name, sha, key)):
+                continue
+            views = read_views(root, name, sha, key) or []
+            notes = next((v for v in views if v["step"] == tap and v["artifact"] == "notes"), None)
+            pitch = next((v for v in views if v["artifact"] == "pitch"), None)
+            if notes is None or pitch is None:
+                continue
+            rows = song_rows(name, usdx.read(s.txt), notes["data"], pitch["data"], min_ref_fit)
+            if rows is not None and len(rows.y):
+                out.append(rows)
+            found = True
+            break
+        missing += not found
+    if missing:
+        log.info(f"timing: {missing} train songs have no stored views of {tap!r} (measure them with --steps)")
+    return out
+
+
+def _fit(rows: list[SongRows], depth: int, leaf: int, trees: int, seed: int) -> tt.TimingModel:
+    from sklearn.ensemble import HistGradientBoostingRegressor
+    x = np.vstack([r.x for r in rows]); y = np.vstack([r.y for r in rows])
+    regs = []
+    for k in range(len(tt.OUTPUTS)):
+        reg = HistGradientBoostingRegressor(max_iter=trees, learning_rate=0.05, max_depth=depth,
+                                            min_samples_leaf=leaf, l2_regularization=1.0, loss="absolute_error",
+                                            random_state=seed)
+        reg.fit(x, y[:, k])
+        regs.append(reg)
+    return tt.from_sklearn(regs, x)
+
+
+def evaluate(model: tt.TimingModel, rows: list[SongRows]) -> dict:
+    """Median absolute start/end error (ms) of the held-out notes before and after the full correction."""
+    x = np.vstack([r.x for r in rows]); y = np.vstack([r.y for r in rows])
+    pred = model.predict(x)
+    out = {}
+    for k, name in enumerate(tt.OUTPUTS):
+        out[name] = {"before_ms": float(np.median(np.abs(y[:, k])) * 1000),
+                     "after_ms": float(np.median(np.abs(y[:, k] - pred[:, k])) * 1000),
+                     "bias_before_ms": float(np.median(y[:, k]) * 1000),
+                     "bias_after_ms": float(np.median(y[:, k] - pred[:, k]) * 1000)}
+    return out
+
+
+def train(plan: dict, tap: str, out: str = DEFAULT_MODEL, depth: int = 4, leaf: int = 200, trees: int = 200,
+          seed: int = 0, min_songs: int = 30, validation: float = 0.2, min_ref_fit: float = 0.5, exclude=None,
+          only=None) -> dict:
+    """Collect, check on a seeded fifth of the songs (fit on the rest), then fit on all and save.
+    exclude: songs left out (cross-fitting: one fold); only: the songs that may teach."""
+    rows = [r for r in collect(plan, tap, min_ref_fit) if r.song not in (exclude or ())
+            and (only is None or r.song in only)]
+    if len(rows) < min_songs:
+        raise SystemExit(f"timing: {len(rows)} train songs with stored views of {tap!r}, {min_songs} needed")
+    order = sorted(r.song for r in rows)
+    random.Random(seed).shuffle(order)
+    held = set(order[: max(1, int(len(order) * validation))])
+    a, b = [r for r in rows if r.song not in held], [r for r in rows if r.song in held]
+    check = evaluate(_fit(a, depth, leaf, trees, seed), b)
+    model = _fit(rows, depth, leaf, trees, seed)
+    model.info = {"tap": tap, "songs": len(rows), "notes": int(sum(len(r.y) for r in rows)), "depth": depth,
+                  "leaf": leaf, "trees": trees, "seed": seed, "validation": check}
+    model.save(out)
+    return {"model": out, "tap": tap, "songs": len(rows), "notes": model.info["notes"], "validation_songs": len(b),
+            "validation": check}

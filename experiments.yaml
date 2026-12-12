@@ -290,6 +290,17 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  timing_check:           # the learned timing tree right after GAME and after calibrate (in place of the trim), cross-fitted
+    songs: {split: train, n: 15}
+    configs:
+      current: []
+      tree_game: [notes.timing_tree.enabled=true, 'notes.timing_tree.model=~/.cache/ultrasinger/models/timing_tree.game_pitch.fold{fold}.npz']
+      tree_game_half: [notes.timing_tree.enabled=true, notes.timing_tree.shrink=0.5, 'notes.timing_tree.model=~/.cache/ultrasinger/models/timing_tree.game_pitch.fold{fold}.npz']
+      tree_late: [notes.timing_tree_late.enabled=true, notes.trim_ends.enabled=false, 'notes.timing_tree_late.model=~/.cache/ultrasinger/models/timing_tree.calibrate.fold{fold}.npz']
+      tree_late_half: [notes.timing_tree_late.enabled=true, notes.timing_tree_late.shrink=0.5, notes.trim_ends.enabled=false, 'notes.timing_tree_late.model=~/.cache/ultrasinger/models/timing_tree.calibrate.fold{fold}.npz']
+    reference: current
+    early_stop: false
+    report: [paired]
   edges_check:            # edge snapping off (config since 2026-12-11) vs on, at the current note timing: equal expected
     songs: {split: train, n: 15}
     configs:
@@ -546,6 +557,14 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   - name: end trim (joint)        # notes.trim_ends with note timing: both move ends (2026-12-11)
     trials: 80
     params: [notes.trim_ends.enabled, notes.trim_ends.share, notes.trim_ends.release, notes.trim_ends.max_trim, notes.trim_ends.min_gap, notes.trim_ends.starts, notes.trim_ends.attack, notes.calibrate.offset, notes.calibrate.end_extension]
+  - name: timing tree after GAME (joint)   # the tree's share and limits with note timing and the trim after it
+    with: [notes.timing_tree.enabled=true, 'notes.timing_tree.model=~/.cache/ultrasinger/models/timing_tree.game_pitch.fold{fold}.npz']
+    trials: 80
+    params: [notes.timing_tree.shrink, notes.timing_tree.max_shift, notes.timing_tree.min_len, notes.timing_tree.min_gap, notes.timing_tree.starts, notes.timing_tree.ends, notes.calibrate.offset, notes.calibrate.end_extension, notes.trim_ends.enabled]
+  - name: timing tree after calibrate (joint)   # in place of the trim: tuned against the tuned trim
+    with: [notes.timing_tree_late.enabled=true, notes.trim_ends.enabled=false, 'notes.timing_tree_late.model=~/.cache/ultrasinger/models/timing_tree.calibrate.fold{fold}.npz']
+    trials: 80
+    params: [notes.timing_tree_late.shrink, notes.timing_tree_late.max_shift, notes.timing_tree_late.min_len, notes.timing_tree_late.min_gap, notes.timing_tree_late.starts, notes.timing_tree_late.ends, notes.calibrate.offset, notes.calibrate.end_extension]
   - name: edges and timing (joint)   # both move note edges; the precision terms weigh more since 2026-12-10
     trials: 100
     params: [notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len, notes.calibrate.offset, notes.calibrate.end_extension, notes.calibrate.min_len]
