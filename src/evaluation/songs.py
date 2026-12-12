@@ -275,12 +275,13 @@ def _spread(items: list, key, seed: int, order) -> list:
 
 
 def subset(songs: list[tuple[Song, str]], n: int | str | None, seed: int, skip: int = 0,
-           among: set | None = None) -> list[Song]:
+           among: set | None = None, among_skip: int = 0) -> list[Song]:
     """n songs stratified by language, and by edition within each language: any n holds the languages and
     editions in proportion (a 3-song run is not three songs of one language), each edition's songs in
     seeded hash order, so a larger subset contains a smaller one. n None / "all": every song. skip: leave
     out the first `skip` songs of that order (e.g. the songs a 15-song tuning run used: skip 15). among: of the
-    songs after `skip`, only these (e.g. songs that so far ran only in the intake): the first n of them."""
+    songs after `skip`, only these (e.g. songs that so far ran only in the intake): the first n of them, after
+    `among_skip` of them (the next fresh batch once the first was used)."""
     if n in (None, "all"):
         return [s for s, _ in songs]
     n, skip = int(n), int(skip or 0)
@@ -289,7 +290,7 @@ def subset(songs: list[tuple[Song, str]], n: int | str | None, seed: int, skip: 
     by_hash = lambda v: sorted(v, key=lambda x: _h(seed, x[0].name))            # noqa: E731
     within_lang = lambda v: _spread(v, lambda x: x[1], seed, by_hash)            # noqa: E731  editions spread
     ordered = _spread(songs, lambda x: x[0].language.lower(), seed, within_lang)
-    rest = ordered[skip:] if among is None else [x for x in ordered[skip:] if x[0].name in among]
+    rest = ordered[skip:] if among is None else [x for x in ordered[skip:] if x[0].name in among][among_skip:]
     if not 0 < n <= len(rest):
         raise ValueError(f"subset of {n} after {skip}{' among the listed songs' if among else ''}: {len(rest)} there")
     return sorted((s for s, _ in rest[:n]), key=lambda s: s.name)
@@ -322,7 +323,8 @@ def songs(plan: dict, sel: dict, allow_protected: bool = False) -> list[Song]:
     if sel.get("among"):
         from evaluation.intake import read_names
         among = set(read_names(sel["among"]))
-    return subset(pool, sel.get("n"), int(cfg["seed"]), int(sel.get("skip") or 0), among)
+    return subset(pool, sel.get("n"), int(cfg["seed"]), int(sel.get("skip") or 0), among,
+                  int(sel.get("among_skip") or 0))
 
 
 def language_code(name: str) -> str:

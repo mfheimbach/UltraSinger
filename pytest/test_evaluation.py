@@ -776,6 +776,8 @@ def test_subset_among_takes_listed_songs_beyond_skip_in_the_same_order():
     listed = {f"A - {i:02d}" for i in range(0, 40, 2)}
     got = subset(pool, 5, 7, skip=10, among=listed)
     assert len(got) == 5 and all(s.name in listed and s in later for s in got) and len(full) == 40
+    nxt = subset(pool, 5, 7, skip=10, among=listed, among_skip=5)
+    assert not set(nxt) & set(got) and all(s.name in listed for s in nxt)
 
 
 def test_archive_moves_only_dated_results_before_the_day(tmp_path):

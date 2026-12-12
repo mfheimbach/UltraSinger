@@ -282,6 +282,14 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  rmvpe_fresh:            # notes and pitch (RMVPE) re-tuned under the current objective (2026-12-12): +0.0041 search,
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}   # +0.0033 confirm
+    configs:                                     # (lower −0.0006); the second fresh batch (the first decided trim and audit3)
+      current: []
+      rmvpe_tuned: {candidate: notes and pitch (RMVPE), pick: true}
+    reference: current
+    early_stop: false
+    report: [paired]
   edges_check:            # edge snapping off (config since 2026-12-11) vs on, at the current note timing: equal expected
     songs: {split: train, n: 15}
     configs:
