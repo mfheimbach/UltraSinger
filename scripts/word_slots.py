@@ -88,6 +88,11 @@ def main() -> None:
         views = store.views(s.name, s.gt_sha(), j["key"]) if s else None
         mine = next((v["data"] for v in views or [] if v["step"] == a.step and v["artifact"] == "syllables"), None)
         if not mine or len(mine[0]) < 5:
+            if not missing:                  # why, for the first one: what the store holds for this job
+                print(f"{j['song']}: job {j['status']} key {j['key']}; views: "
+                      + ("none stored" if not views else ", ".join(f"{v['step']}/{v['artifact']}"
+                         + (f"({len(v['data'][0])} fields)" if v['artifact'] == 'syllables' and v['data'] else "")
+                         for v in views)) + "\n")
             missing.append(j["song"])
             continue
         ref = usdx.read(s.txt)
