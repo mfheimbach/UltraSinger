@@ -1,8 +1,12 @@
-# us queue queues/hour.yaml --detach   (under an hour: GPU steps cached)
-# 1. the end trim under F1 on audit4's songs: decides whether it goes into the base for tonight
+# us queue queues/hour.yaml --detach   (about an hour: GPU steps cached; "Syllables onto GAME's notes" runs again: new code)
+# 1. where the syllables without a GAME note land, then: python scripts/word_slots.py results/reports/slots_look/<time>
+-
+  - exp slots_look --songs 1 --steps
+  - exp slots_look --steps
+# 2. the end trim under F1 on the same songs: decides whether it goes into the base for tonight
 -
   - exp trim_f1 --songs 1
   - exp trim_f1
-# 2. smoke runs of tonight's two tunings (2 songs, 2 trials): the night queue then starts without surprises
+# 3. smoke runs of tonight's two tunings (2 songs, 2 trials): the night queue then starts without surprises
 - tune --groups "note length and edges (joint)" --songs 2 --trials 2 --no-promote
 - tune --groups "lyrics first and word slots (joint)" --with lyrics.lrclib.enabled=true words.lyrics_first.enabled=true --songs 2 --trials 2 --no-promote

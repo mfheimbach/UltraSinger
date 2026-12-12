@@ -472,7 +472,7 @@ def test_place_on_notes_moves_late_words_onto_the_notes_in_order():
     assert (out[4].start, out[4].end) == pytest.approx((5.8, 6.1))  # no note: keeps its times, moved by the local lag
     assert [x.word for x in out] == [x.word for x in syl]
     assert c == {"own_slots": 0, "placed": 4, "kept": 1, "skipped_notes": 1, "moved_s": pytest.approx(0.4),
-                 "blocks": [(0, 0), (1, 1), (2, 2), (4, 5), None]}
+                 "blocks": [(0, 0), (1, 1), (2, 2), (4, 5), None], "status": ["note", "note", "note", "note", "kept"]}
     assert syl[0].start == 0.9                                     # the input is not changed
 
 
@@ -591,6 +591,24 @@ def test_a_squeezed_syllable_without_a_note_gets_room_of_its_own():
     assert [x.word for x in words] == ["up ", "that ", "way"] and c["own_slots"] == 1
     assert words[1].end - words[1].start == pytest.approx(0.1) and words[0].end == pytest.approx(0.5)
     assert words[2].start == pytest.approx(0.6)                                  # the onset after stays
+    assert c["status"] == ["note", "room", "note"]                               # how each got its place
+    _, c = place_once(syl, notes, **args)
+    assert c["status"] == ["note", "kept", "note"]                               # no min_slot: no room, kept (merges)
+
+
+def test_word_slots_script_judges_a_syllable_against_the_chart():
+    import importlib.util
+    from types import SimpleNamespace as NS
+    spec = importlib.util.spec_from_file_location("word_slots", os.path.join(os.path.dirname(__file__), "..", "scripts", "word_slots.py"))
+    ws = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ws)
+    chart = [NS(start=1.0, end=1.5, text="hel"), NS(start=1.5, end=2.0, text="lo ")]
+    ok = ws.judge([1.05, 1.45, "hel", False, "room"], chart)
+    assert ok["word_ok"] and not ok["glaring"] and ok["in_chart"] == pytest.approx(1.0)
+    off = ws.judge([3.0, 3.2, "world", True, "kept"], chart)
+    assert off["silent"] and off["glaring"] and off["start_err"] == pytest.approx(1.5)
+    wrong = ws.judge([1.0, 1.4, "world", True, "squeezed"], chart)
+    assert not wrong["word_ok"] and wrong["glaring"]
 
 
 def test_room_of_its_own_never_leaves_a_neighbour_shorter_than_the_slot():

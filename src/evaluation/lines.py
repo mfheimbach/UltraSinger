@@ -145,7 +145,8 @@ def view(artifact: str, value):
         plain = next((c.get("plain") for c in value or [] if (c.get("plain") or "").strip()), None)
         return {"plain": plain or ""}
     if kind == "syllables":
-        return [[_r(s.start, 4), _r(s.end, 4), str(s.word), bool(getattr(s, "is_word_end", False))] for s in value]
+        return [[_r(s.start, 4), _r(s.end, 4), str(s.word), bool(getattr(s, "is_word_end", False))]
+                + ([s.placement] if getattr(s, "placement", None) else []) for s in value]   # 5th: segment.onto_notes
     if kind == "pitch":
         t = np.asarray(value.times, float)
         f = np.asarray(value.frequencies, float)

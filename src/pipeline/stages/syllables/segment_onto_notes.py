@@ -45,6 +45,8 @@ class OntoNotes(Stage):
                            p.gpu_max_chunk_seconds, p.pause)
         out, c = place(syllables, notes, p.max_shift, p.skip_note, p.no_note, p.split, p.max_notes,
                        min_slot=p.min_slot)
+        for syl, st in zip(out, c["status"]):  # how each syllable got its place (diagnostics: step views)
+            syl.placement = st
         placed = len(out)
         out = trim_overlaps(out)       # a syllable without a note and without room merges into its neighbour
         logging.getLogger("ultrasinger.stages").info(

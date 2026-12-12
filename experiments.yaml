@@ -310,6 +310,13 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  slots_look:             # where the syllables without a GAME note land (scripts/word_slots.py), on audit4's songs; run
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # with --steps (placement in the views)
+    configs:
+      current: []
+    reference: current
+    early_stop: false
+    report: [paired]
   f1_confirm:             # the F1 tunings on the second fresh batch (search songs are the tuner's; holdout after this)
     songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}
     configs:

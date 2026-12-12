@@ -85,7 +85,8 @@ def place(syllables, notes, max_shift: float, skip_note: float, no_note: float, 
         c["moved_s"] = float(np.median([abs(o.start - s.start) for o, s, t in zip(out, syl, c["took"]) if t])) \
             if any(c["took"]) else 0.0
     c.pop("took")
-    return out, c                       # c["blocks"]: per syllable (first, last) note it took, or None
+    return out, c                       # c["blocks"]: per syllable (first, last) note it took, or None;
+                                        # c["status"]: note | room (given its own) | squeezed | kept (no note)
 
 
 def place_once(syllables, notes, max_shift: float, skip_note: float, no_note: float, split: float,
@@ -103,7 +104,8 @@ def place_once(syllables, notes, max_shift: float, skip_note: float, no_note: fl
     syl = [copy.deepcopy(s) for s in syllables]
     n, m = len(syl), len(notes)
     if n == 0 or m == 0:
-        return syl, {"placed": 0, "kept": n, "skipped_notes": m, "moved_s": 0.0, "took": [False] * n, "blocks": [None] * n}
+        return syl, {"placed": 0, "kept": n, "skipped_notes": m, "moved_s": 0.0, "took": [False] * n, "blocks": [None] * n,
+                     "status": ["kept"] * n}
     ns = np.array([x[0] for x in notes], float)
     ne = np.array([x[1] for x in notes], float)
     gap = np.append(ns[1:] - ne[:-1], np.inf)          # pause after each note
@@ -176,11 +178,14 @@ def place_once(syllables, notes, max_shift: float, skip_note: float, no_note: fl
             hi = max(nxt[k], lo)
             s.start = min(max(s.start, lo), hi)
             s.end = max(min(s.end, hi), s.start)
+    short = [t is None and s.end - s.start < min_slot for s, t in zip(syl, take)]
     slots = own_slots(syl, syllables, take, min_slot) if min_slot > 0 else 0
     used = sum(t[1] - t[0] + 1 for t in take if t is not None)
+    status = ["note" if t is not None else "room" if sh and s.end - s.start >= min_slot - 1e-9 else
+              "squeezed" if sh else "kept" for s, t, sh in zip(syl, take, short)]
     return syl, {"own_slots": slots, "placed": sum(t is not None for t in take), "kept": sum(t is None for t in take),
                  "skipped_notes": m - used, "moved_s": float(np.median(moved)) if moved else 0.0,
-                 "took": [t is not None for t in take], "blocks": take}
+                 "took": [t is not None for t in take], "blocks": take, "status": status}
 
 
 def own_slots(syl: list, original: list, take: list, min_slot: float) -> int:
