@@ -1,7 +1,8 @@
 """How the syllables without a GAME note fare against the hand-made chart (segment.onto_notes, "Syllables onto
 GAME's notes"): are they the glaring errors?
 
-    python scripts/word_slots.py results/reports/<experiment>/<time> [--label current] [--worst 25]
+    python scripts/word_slots.py slots_look [--label current] [--worst 25]
+    (an experiment name takes its newest full report; a report folder works too)
 
 Needs a run with --steps (the step views hold each syllable's placement after segment.onto_notes:
 note = placed on a GAME note; room = had no note and got room of its own (min_slot, "word slots");
@@ -51,6 +52,19 @@ def judge(syl: list, chart_notes: list) -> dict:
             "glaring": silent or err > 0.5 or (not ok and bool(mine))}
 
 
+def report_dir(arg: str, results: str) -> str:
+    """A report folder as given, or an experiment's newest full report (not a reduced smoke run)."""
+    if os.path.isfile(os.path.join(arg, "jobs.csv")):
+        return arg
+    base = os.path.join(results, "reports", arg)
+    runs = sorted(d for d in os.listdir(base) if not d.endswith("songs") and os.path.isfile(os.path.join(base, d, "jobs.csv"))) \
+        if os.path.isdir(base) else []
+    if not runs:
+        sys.exit(f"no full report of {arg} in {base}")
+    print(f"report: {os.path.join(base, runs[-1])}\n")
+    return os.path.join(base, runs[-1])
+
+
 def main() -> None:
     from evaluation import labels, usdx
     from evaluation import plan as plan_mod
@@ -62,6 +76,7 @@ def main() -> None:
     ap.add_argument("--worst", type=int, default=25)
     a = ap.parse_args()
     plan = plan_mod.load()
+    a.report = report_dir(a.report, plan["evaluation"]["results"])
     cat, _ = labels.current(plan)
     known = {s.name: s for s, _ in cat.songs + cat.hard + cat.excluded}
     store = Store(plan["evaluation"]["results"])
