@@ -62,7 +62,14 @@ def number_to_words(line: str, language: str = "en") -> str:
     return "".join(out)
 
 
+# languages whisperX has no aligner for, aligned with a close language's (same Latin letters)
+ALIGN_LIKE = {"bs": "hr"}
+
+
 def _aligner(language: str, device: str, alignment_model: str | None):
+    if alignment_model is None and language in ALIGN_LIKE:
+        log.info(f"no aligner for {language!r}: aligning with {ALIGN_LIKE[language]!r}'s")
+        language = ALIGN_LIKE[language]
     try:
         return _cached("align", (language, device, alignment_model),
                        lambda: whisperx.load_align_model(language_code=language, device=device,

@@ -76,8 +76,8 @@ def similarity(a, b):
     substituting a sound costs the share of its features that differ, a feature counting half if one side
     leaves it unspecified; leaving a sound out costs 1, less for unspecified features). None if either
     side has no IPA."""
-    if not a or not b:
-        return None
+    if not isinstance(a, str) or not isinstance(b, str) or not a or not b:
+        return None     # no IPA: None, or NaN where a table join filled the gap (languages gruut lacks)
     if a == b:
         return 1.0
     A, B = features(a), features(b)

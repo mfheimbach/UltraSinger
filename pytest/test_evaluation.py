@@ -791,3 +791,8 @@ def test_archive_moves_only_dated_results_before_the_day(tmp_path):
     archive.run(str(r), "20261211", move=True)
     assert (r / "archive/reports/exp_a/20261209-101010").exists() and (r / "reports/exp_a/20261211-090000").exists()
     assert (r / "store/x.parquet").exists() and (r / "queue/queue.lock").exists()
+
+
+def test_sound_similarity_without_ipa_is_none_also_for_nan():
+    from metrics.text import sounds
+    assert sounds.similarity(float("nan"), "a") is None and sounds.similarity(None, "a") is None
