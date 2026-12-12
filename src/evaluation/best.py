@@ -70,15 +70,24 @@ def add(plan: dict, source: str, ovs: list[str], evidence: dict | None = None) -
     return e
 
 
-def add_candidate(plan: dict, file: str, note: str = "") -> dict | None:
+def add_candidate(plan: dict, file: str, note: str = "", pick: str | None = None) -> dict | None:
     """A tuning result's candidate.yaml by hand (adopted provisionally): only its overrides the working best
-    does not already set this way, so dropping an earlier entry still drops that entry."""
+    does not already set this way, so dropping an earlier entry still drops that entry. pick: a group's
+    best settings from the file's evidence instead (what {candidate: GROUP, pick: true} runs), for a run
+    that adopted nothing (--no-promote)."""
     with open(file, encoding="utf-8") as f:
         doc = yaml.safe_load(f) or {}
     if doc.get("max_trials"):
         raise SystemExit(f"{file}: a quick check (us tune --trials), not a tuning result")
+    ovs = doc.get("overrides") or []
+    if pick:
+        groups = [g for g in (doc.get("evidence") or {}).get("groups") or [] if isinstance(g, dict)]
+        hit = [g for g in groups if g.get("name") == pick]
+        if not hit or "pick" not in hit[0]:
+            raise SystemExit(f"{file}: no pick for group {pick!r} (groups: {', '.join(str(g.get('name')) for g in groups)})")
+        ovs = list(hit[0]["pick"])
     cur = overrides(plan)
-    new = [o for o in merge(doc.get("overrides") or []) if o not in cur]   # the candidate's last word per setting
+    new = [o for o in merge(ovs) if o not in cur]   # the candidate's last word per setting
     if not new:
         return None
     ev = doc.get("evidence") or {}

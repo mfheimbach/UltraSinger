@@ -570,6 +570,15 @@ def test_us_best_add_candidate_adds_only_what_the_working_best_lacks(tmp_path):
     (c / "candidate.yaml").write_text(yaml.safe_dump({"overrides": ["d=1"], "max_trials": 5}))
     with pytest.raises(SystemExit):
         best.add_candidate(plan, str(c / "candidate.yaml"))
+    n = tmp_path / "tuning" / "20261211-200933"                  # a --no-promote run: adopted nothing, a pick
+    n.mkdir(parents=True)
+    (n / "candidate.yaml").write_text(yaml.safe_dump({"overrides": ["a.x=1"], "evidence": {"groups": [
+        {"name": "end trim (joint)", "pick": ["a.x=1", "t.enabled=true", "t.share=0.3"]}]}}))
+    assert best.add_candidate(plan, str(n / "candidate.yaml")) is None
+    e = best.add_candidate(plan, str(n / "candidate.yaml"), "confirmed", pick="end trim (joint)")
+    assert e["overrides"] == ["t.enabled=true", "t.share=0.3"]
+    with pytest.raises(SystemExit):
+        best.add_candidate(plan, str(n / "candidate.yaml"), pick="no such group")
 
 
 def test_chart_diff_puts_each_configurations_notes_under_the_reference_line_they_start_in():

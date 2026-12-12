@@ -285,7 +285,7 @@ class Engine:
                     except Exception as e:  # noqa: BLE001  (a measurement never fails the chart)
                         import logging
                         logging.getLogger("ultrasinger.engine").warning(f"{song.name}: measuring {art} after {step} failed: {e!r}")
-                        continue
+                        values = {}                    # the step's view is still kept (the lines page, diagnostics)
                     rows.extend((pos, step, art, m, v) for m, v in values.items())
                     fit = values.get("ref_fit")
                     if fit is not None and fit == fit and fit < 0.5:

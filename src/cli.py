@@ -171,6 +171,8 @@ def parser() -> argparse.ArgumentParser:
     b.add_argument("what", nargs="*", help="add: --exp NAME LABEL | --candidate PATH; drop: an entry's number or 'all'")
     b.add_argument("--exp", metavar="NAME", help="add: the configuration LABEL of this experiment")
     b.add_argument("--candidate", metavar="PATH", help="add: a tuning result's candidate.yaml (what it changed on the working best)")
+    b.add_argument("--pick", metavar="GROUP", help="with --candidate: that group's pick (its best settings, also when the run "
+                   "did not adopt them: --no-promote), as an experiment's {candidate: GROUP, pick: true} tested it")
     b.add_argument("--set", nargs="+", metavar="STEP.PARAM=VALUE", help="add: these overrides, a decision by hand (--note why)")
     b.add_argument("--note", default="")
     b.add_argument("--plan", default=PLAN)
@@ -545,8 +547,9 @@ def _evaluation(a, plan) -> int:
             e = best.add(plan, "by hand", list(a.set), {"note": a.note})
             print(f"added {e['overrides']}")
         elif a.action == "add" and a.candidate:
-            e = best.add_candidate(plan, a.candidate, a.note)
-            print(f"added {e['overrides']}" if e else "nothing new: the candidate is the working best already")
+            e = best.add_candidate(plan, a.candidate, a.note, pick=a.pick)
+            print(f"added {e['overrides']}" if e else "nothing new: the candidate is the working best already"
+                  + ("" if a.pick else " (a --no-promote run adopts nothing: add its pick with --pick GROUP)"))
         elif a.action == "add":
             from evaluation import experiments
             if not a.exp or len(a.what) != 1:

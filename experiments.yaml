@@ -312,6 +312,7 @@ experiments:              # us exp <name>
     report: [paired]
   slots_look:             # where the syllables without a GAME note land (scripts/word_slots.py), on audit4's songs; run
     songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # with --steps (placement in the views)
+    fresh: true             # the store already answers these jobs (views without that step): run them again (stage caches hold)
     configs:
       current: []
     reference: current
