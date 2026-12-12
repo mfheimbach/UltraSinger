@@ -1,0 +1,5 @@
+# us queue queues/fresh_check.yaml --detach   (about 30 min)
+# 1. the four songs the intake lost (Bosnian aligner, Russian text metrics), fixed
+- exp intake --pick "Bare i Plaćenici - Put ka sreći" --pick "Chai Vdvoem - Jelannaya" --pick "Dima Bilan - Na beregu neba" --pick "Zhuki - Zub" --steps
+# 2. the end trim on 30 fresh songs
+- exp trim_fresh

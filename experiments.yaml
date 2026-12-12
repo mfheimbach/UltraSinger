@@ -263,6 +263,16 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  trim_fresh:             # the end trim on 30 fresh songs (no search used them for trimming): trim_check's fixed settings
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # gained +0.0007..+0.0009 on 15
+    configs:                                     # songs, the tuned pick +0.0006 n.s. on 15 confirm songs
+      current: []
+      trim: [notes.trim_ends.enabled=true]
+      trim_all: [notes.trim_ends.enabled=true, notes.trim_ends.min_gap=0.0]
+      trim_tuned: {candidate: end trim (joint), pick: true}
+    reference: current
+    early_stop: false
+    report: [paired]
   edges_check:            # edge snapping off (config since 2026-12-11) vs on, at the current note timing: equal expected
     songs: {split: train, n: 15}
     configs:
