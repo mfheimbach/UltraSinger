@@ -337,6 +337,15 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  f1_both:                # both F1 picks in the working best (2026-12-13): each left out once, on the first fresh batch
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # (audit4's songs; tuned separately: together?)
+    configs:
+      current: []
+      without_words: [words.lyrics_first.plain=align, segment.onto_notes.boundary_threshold=0.2, segment.onto_notes.presence_threshold=0.2, segment.onto_notes.min_slot=0.01806764148878095, segment.onto_notes.pause=1.433503416257635, segment.onto_notes.max_shift=2.1107222479690306, segment.onto_notes.skip_note=0.24986343302014885, segment.onto_notes.no_note=0.43206733577873596, segment.onto_notes.split=0.15771417546209193, segment.game.claim_gap=0.3637107709426226]
+      without_length: [pitch.rmvpe.decode_threshold=0.03, notes.from_pitch.conf_threshold=0.6479942232652517, notes.from_pitch.edge_trim=0.19760577094535128, segment.game.boundary_threshold=0.2, segment.game.presence_threshold=0.2, notes.snap_edges.enabled=false, notes.calibrate.offset=-0.03149476780287718, notes.calibrate.end_extension=0.08590757194132902, notes.trim_ends.share=0.13570087376633705, notes.trim_ends.release=0.022400476815987107, notes.trim_ends.max_trim=0.4944286640132177, notes.trim_ends.min_gap=0.3905598653641079, notes.trim_ends.attack=0.02]
+    reference: current
+    early_stop: false
+    report: [paired]
   f1_confirm:             # the F1 tunings on the second fresh batch (search songs are the tuner's; holdout after this)
     songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}
     configs:
