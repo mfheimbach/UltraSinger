@@ -579,6 +579,13 @@ def test_us_best_add_candidate_adds_only_what_the_working_best_lacks(tmp_path):
     assert e["overrides"] == ["t.enabled=true", "t.share=0.3"]
     with pytest.raises(SystemExit):
         best.add_candidate(plan, str(n / "candidate.yaml"), pick="no such group")
+    st = tmp_path / "tuning" / "20261213-022748"                 # its base repeats a setting changed since: not undone
+    st.mkdir(parents=True)
+    best.add(plan, "by hand", ["s.v=2"])
+    (st / "candidate.yaml").write_text(yaml.safe_dump({"overrides": ["s.v=1", "n.x=5"], "evidence": {"groups": [
+        {"name": "length", "adopted": ["n.x=5"], "pick": ["s.v=1", "n.x=5"]}]}}))
+    e = best.add_candidate(plan, str(st / "candidate.yaml"))
+    assert e["overrides"] == ["n.x=5"] and "s.v=2" in best.overrides(plan)
 
 
 def test_chart_diff_puts_each_configurations_notes_under_the_reference_line_they_start_in():

@@ -79,13 +79,18 @@ def add_candidate(plan: dict, file: str, note: str = "", pick: str | None = None
         doc = yaml.safe_load(f) or {}
     if doc.get("max_trials"):
         raise SystemExit(f"{file}: a quick check (us tune --trials), not a tuning result")
+    # Only what the run itself chose: its overrides also repeat the working best it started from, which may be
+    # stale by now (another entry added since) and would silently undo that entry (2026-12-13).
+    groups = [g for g in (doc.get("evidence") or {}).get("groups") or [] if isinstance(g, dict)]
     ovs = doc.get("overrides") or []
+    if any("adopted" in g for g in groups):
+        ovs = [o for g in groups for o in g.get("adopted") or []]
     if pick:
-        groups = [g for g in (doc.get("evidence") or {}).get("groups") or [] if isinstance(g, dict)]
         hit = [g for g in groups if g.get("name") == pick]
         if not hit or "pick" not in hit[0]:
             raise SystemExit(f"{file}: no pick for group {pick!r} (groups: {', '.join(str(g.get('name')) for g in groups)})")
-        ovs = list(hit[0]["pick"])
+        base = set(merge(doc.get("overrides") or []))
+        ovs = list(hit[0].get("adopted") or []) or [o for o in merge(hit[0]["pick"]) if o not in base]
     cur = overrides(plan)
     new = [o for o in merge(ovs) if o not in cur]   # the candidate's last word per setting
     if not new:
