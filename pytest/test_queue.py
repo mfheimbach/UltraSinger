@@ -43,13 +43,15 @@ def test_only_long_runs_that_parse(tmp_path):
     assert queue.load(write(tmp_path, "- us exp engines --songs 3\n")) == [[["exp", "engines", "--songs", "3"]]]
 
 
-def test_the_overnight_queue_is_valid(tmp_path):
+def test_every_kept_queue_is_valid(tmp_path):
+    import glob
     import os
 
     from evaluation import plan as plan_mod
-    for name in ("overnight.yaml", "smoke.yaml"):
-        path = os.path.join(os.path.dirname(__file__), "..", "queues", name)
-        assert queue.run(path, str(tmp_path), dry=True, plan=plan_mod.load()) == 0, name
+    files = sorted(glob.glob(os.path.join(os.path.dirname(__file__), "..", "queues", "*.yaml")))
+    assert files
+    for path in files:
+        assert queue.run(path, str(tmp_path), dry=True, plan=plan_mod.load()) == 0, os.path.basename(path)
 
 
 def test_names_the_plan_does_not_know_are_refused_before_anything_runs(tmp_path):

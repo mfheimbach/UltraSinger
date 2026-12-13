@@ -59,6 +59,42 @@ def free_notes(audio_path: str, syllables, language: str, model_dir: str, device
     return out
 
 
+def free_notes_remembered(memo_dir: str | None, audio_path: str, syllables, language: str, model_dir: str,
+                          device: str, *args) -> tuple[list[tuple[float, float, float]], bool]:
+    """free_notes, remembered on disk for the whole song: a tuning that changes only the placement
+    (max_shift, skip_note, no_note, split, min_slot) then reuses GAME's notes instead of running GAME again.
+    Only whole calls are remembered, never single chunks: GAME's seeded noise keeps its state in the
+    session across a song's chunks, so a chunk's notes depend on the chunks before it.
+    The key: the audio file (path, size, modification time), the syllable times, every GAME setting, the
+    device and the code and model config that make the notes. Returns (notes, from the memo?)."""
+    import hashlib
+    import inspect
+    import json
+    import os
+
+    from modules.Midi import game_segmenter
+    if not memo_dir:
+        return free_notes(audio_path, syllables, language, model_dir, device, *args), False
+    st = os.stat(audio_path)
+    with open(os.path.join(model_dir, "config.json"), encoding="utf-8") as f:
+        config = f.read()
+    syl = sorted(((float(x.start), float(x.end)) for x in syllables if x.end > x.start))
+    code = "".join(inspect.getsource(o) for o in (free_notes, _regions, game_segmenter._chunks, game_segmenter.GameModel))
+    key = hashlib.sha256(json.dumps([os.path.abspath(audio_path), st.st_size, st.st_mtime_ns, syl, language,
+                                     os.path.abspath(model_dir), config, device, list(args), code]).encode()).hexdigest()[:32]
+    path = os.path.join(memo_dir, f"{key}.json")
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            return [tuple(n) for n in json.load(f)], True
+    notes = free_notes(audio_path, syllables, language, model_dir, device, *args)
+    os.makedirs(memo_dir, exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(notes, f)
+    os.replace(tmp, path)
+    return notes, False
+
+
 def place(syllables, notes, max_shift: float, skip_note: float, no_note: float, split: float,
           max_notes: int, join_gap: float = 0.15, passes: int = 2, lag_window: int = 9,
           min_slot: float = 0.0) -> tuple[list, dict]:

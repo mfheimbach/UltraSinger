@@ -38,11 +38,14 @@ class OntoNotes(Stage):
 
     def run(self, ctx, syllables, audio, language):
         from modules.Midi.note_ops import trim_overlaps
-        from modules.Midi.place_on_notes import free_notes, place
+        from modules.Midi.place_on_notes import free_notes_remembered, place
         p = self.params
-        notes = free_notes(audio, syllables, language, os.path.expanduser(p.model_dir), ctx.device,
-                           p.boundary_threshold, p.steps, p.chunk_seconds, p.seed, p.radius, p.presence_threshold,
-                           p.gpu_max_chunk_seconds, p.pause)
+        # GAME's free notes depend only on the audio, the syllable times and GAME's own settings: remembered, so
+        # trials that change only the placement below skip GAME (the stage's own cache keys on every setting)
+        notes, remembered = free_notes_remembered(
+            os.path.join(ctx.cache_dir, "game_free_notes"), audio, syllables, language,
+            os.path.expanduser(p.model_dir), ctx.device, p.boundary_threshold, p.steps, p.chunk_seconds, p.seed,
+            p.radius, p.presence_threshold, p.gpu_max_chunk_seconds, p.pause)
         out, c = place(syllables, notes, p.max_shift, p.skip_note, p.no_note, p.split, p.max_notes,
                        min_slot=p.min_slot)
         for syl, st in zip(out, c["status"]):  # how each syllable got its place (diagnostics: step views)
@@ -53,5 +56,6 @@ class OntoNotes(Stage):
             f"onto GAME's notes: {c['placed']} of {placed} syllables placed (median move {c['moved_s']:.2f} s), "
             f"{c['kept']} kept their times ({c['own_slots']} given room of their own, "
             f"{placed - len(out)} without room merged into a neighbour), "
-            f"{c['skipped_notes']} of {len(notes)} notes left without a syllable")
+            f"{c['skipped_notes']} of {len(notes)} notes left without a syllable"
+            f"{' (GAME notes remembered)' if remembered else ''}")
         return {"syllables": out}

@@ -771,3 +771,31 @@ def test_unsung_syllables_without_a_note_go_or_give_their_text_to_the_nearest():
     assert syl[1].word == "lo "                                                          # the input is not changed
     out, n = remove_unsung(syl, t, voiced, 0.0, 0.0, "drop")
     assert n == 0
+
+
+def test_game_free_notes_remembered_for_the_whole_song(tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+
+    from modules.Midi import place_on_notes as pon
+    calls = []
+
+    def fake(audio, syllables, language, model_dir, device, *args):
+        calls.append(args)
+        return [(0.1, 0.4, 60.0), (0.5, 0.9, 62.5)]
+    monkeypatch.setattr(pon, "free_notes", fake)
+    (tmp_path / "model").mkdir()
+    (tmp_path / "model" / "config.json").write_text('{"samplerate": 44100}')
+    audio = tmp_path / "vocals.wav"
+    audio.write_bytes(b"fake")
+    syl = [NS(start=0.1, end=0.4), NS(start=0.5, end=0.9)]
+    memo = str(tmp_path / "memo")
+    args = (str(audio), syl, "en", str(tmp_path / "model"), "cpu", 0.2, 8, 30.0, 0, 2, 0.2, 60.0, 0.5)
+    a, hit_a = pon.free_notes_remembered(memo, *args)
+    b, hit_b = pon.free_notes_remembered(memo, *args)
+    assert (hit_a, hit_b) == (False, True) and a == b == [(0.1, 0.4, 60.0), (0.5, 0.9, 62.5)] and len(calls) == 1
+    _, hit = pon.free_notes_remembered(memo, *args[:-1], 0.8)              # another pause: GAME runs again
+    assert not hit and len(calls) == 2
+    _, hit = pon.free_notes_remembered(memo, args[0], [NS(start=0.2, end=0.4)], *args[2:])   # other syllables
+    assert not hit and len(calls) == 3
+    _, hit = pon.free_notes_remembered(None, *args)                       # no memo dir: always runs
+    assert not hit and len(calls) == 4

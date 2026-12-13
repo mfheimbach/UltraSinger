@@ -9,7 +9,7 @@
   us tune --list | --groups "a,b" | --changed     tuning (nothing by default)
   us tune --with step.use=stage --groups "a,b"    tuning in a configuration with an engine swapped in
   us adopt results/tuning/<time>/candidate.yaml   write a tuning result into config.yaml
-  us queue queues/overnight.yaml          several runs one after another, unattended (--dry-run: list them)
+  us queue queues/smoke.yaml              several runs one after another, unattended (--dry-run: list them)
   us check [--values] [--soak 12]        tests, configuration, every search value once, a soak run
   us review [--songs "A - B,C - D"]      where the note score is lost, line by line (HTML; train songs)
   us diff results/reports/<exp>/<time>   an experiment's charts side by side, line by line (HTML + text)
