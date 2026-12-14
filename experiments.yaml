@@ -362,6 +362,16 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  gaps_fresh:             # "Gaps between notes" on 30 fresh songs: it lost on the 3 worst songs (2026-12-14), but those sat
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}   # 107 ms late
+    configs:                                                         # (fresh: 14 ms). CPU only after cached notes: minutes
+      current: []
+      gaps_003: [notes.gaps.enabled=true, notes.gaps.gap=0.03]
+      gaps_006: [notes.gaps.enabled=true, notes.gaps.gap=0.06]
+      gaps_010: [notes.gaps.enabled=true, notes.gaps.gap=0.10]
+    reference: current
+    early_stop: false
+    report: [paired]
   slots_iter:             # quick loop on the 3 worst songs of word_slots.py (results/intake/slots_worst.txt): a few minutes;
     songs: {split: train, among: results/intake/slots_worst.txt, n: 3}   # then: python scripts/word_slots.py slots_iter --detail --label all
     configs:
