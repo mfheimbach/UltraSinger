@@ -137,3 +137,50 @@ def test_build_draws_a_stored_measured_run(tmp_path, monkeypatch, gt):
 def json_roundtrip(x):
     import json
     return json.loads(json.dumps(x))
+
+
+def test_a_songs_stored_runs_and_their_lines_need_no_measured_steps(tmp_path, monkeypatch, gt):
+    import json
+    from evaluation import metrics, song_runs
+    from evaluation import plan as plan_mod
+    from evaluation.songs import Song
+    from evaluation.store import Store
+    plan = plan_mod.load()
+    plan["evaluation"] = {**plan["evaluation"], "results": str(tmp_path)}
+    plan["objective"] = {"sum": {"usdx_medium_f1": 1.0}}
+    song = Song("Test - Song", CHART)
+    monkeypatch.setattr("evaluation.songs.songs", lambda *a, **k: [song])
+    version = metrics.version(plan.get("metrics"))
+    text = open(CHART, encoding="utf-8").read()
+    st = Store(str(tmp_path))
+    st.put(song.name, song.gt_sha(), "aaaaaa01", "current", "[]", "cpu", text, 1.0, version, {"usdx_medium_f1": 0.5})
+    st.put(song.name, song.gt_sha(), "aaaaaa02", "gaps_003", json.dumps(["notes.gaps.enabled=true"]), "cpu", text, 1.0,
+           version, {"usdx_medium_f1": 0.45})
+    syl = [NS(start=n.start, end=n.end, word=n.text.strip(), is_word_end=False) for n in gt.notes]
+    st.put_views(song.name, song.gt_sha(), "aaaaaa01",
+                 [{"position": 5, "step": "syllables.split", "artifact": "syllables", "data": lines.view("syllables", syl)},
+                  {"position": 9, "step": "write.ultrastar", "artifact": "file.txt", "data": None}])
+    st.flush()
+    # an experiment report: per song and configuration its run, objective, gain over the reference
+    rep = tmp_path / "reports" / "gaps_fresh" / "20261214-2028"
+    rep.mkdir(parents=True)
+    (rep / "jobs.csv").write_text("song,label,key,status,seconds,error\n"
+                                  f"{song.name},current,aaaaaa01,computed,1,\n{song.name},gaps_003,aaaaaa02,computed,1,\n")
+    plan["experiments"] = {**plan["experiments"], "gaps_fresh": {"reference": "current"}}
+    r = song_runs.report_songs(plan, str(rep))
+    assert r["reference"] == "current" and r["labels"] == ["current", "gaps_003"]
+    cells = r["songs"][0]["cells"]
+    assert cells["current"]["measured"] and not cells["gaps_003"]["measured"]
+    assert abs(cells["gaps_003"]["gain"] + 0.05) < 1e-9 and cells["current"]["gain"] == 0
+    # every stored run of the song, and the lines of one: its written chart without steps, a checkpoint with them
+    runs = song_runs.song_runs(plan, song.name)["runs"]
+    assert {x["key"] for x in runs} == {"aaaaaa01", "aaaaaa02"} and {x["label"] for x in runs} == {"current", "gaps_003"}
+    assert [c["artifact"] for c in lines.checkpoints(plan, song.name, "aaaaaa02")] == ["file.txt"]
+    assert [c["step"] for c in lines.checkpoints(plan, song.name, "aaaaaa01")] == ["syllables.split", "write"]
+    html = lines.build_run(plan, song.name, "aaaaaa02")
+    assert "file.txt after write" in html and "gaps_003 (notes.gaps.enabled=true)" in html
+    assert "syllables after syllables.split" in lines.build_run(plan, song.name, "aaaaaa01", 5, "syllables.split")
+    with pytest.raises(ValueError, match="not measured"):
+        lines.build_run(plan, song.name, "aaaaaa02", 5, "syllables.split")
+    with pytest.raises(ValueError, match="no stored run"):
+        lines.build_run(plan, song.name, "ffffff99")

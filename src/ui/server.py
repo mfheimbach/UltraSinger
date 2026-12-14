@@ -26,6 +26,10 @@ The pipeline view is Pipeline.layout() of the configuration with a list of overr
     POST /api/lab/preview    {files, metric, overrides, pos, step, song?, line?, only?}: a text metric on the stored step
     POST /api/lab/save       {files, version}: metrics/text written (loaded first, a copy of the old one kept)
     GET  /api/lines          ?o=<overrides json>&pos=<position>&step=<step>: the lines page of a measured step
+    GET  /api/report/songs   ?path=reports/<exp>/<time>: per song and configuration its run, objective, gain
+    GET  /api/song/runs      ?song=: every stored run of a train song (configuration, when, objective)
+    GET  /api/song/lines     ?song=&key=[&pos=&step=]: one stored run's lines: its written chart, or a measured step
+    GET  /api/song/checkpoints ?song=&key=: what that run's lines can show
     GET  /api/notes          every module's notes {stage: markdown} (docs/modules/<stage>.md)
     POST /api/notes          {stage, text}: write a module's notes (empty text: remove them)
     POST /api/start {...}    start exp [configs] | tune | rescore | review [overrides] (validated against the plan)
@@ -372,6 +376,41 @@ class Workbench:
             raise BadRequest("o: a list of strings, step: a step name")
         return lines.build(self.plan, overrides, pos, step)
 
+    # --- one song's stored runs (evaluation.song_runs): from a result to a song's lines, no new run
+    def report_songs(self, rel: str) -> dict:
+        from evaluation import song_runs
+        path = self.inside(rel)
+        if os.path.basename(path) != "summary.md":
+            raise BadRequest("path: reports/<experiment>/<time>/summary.md")
+        try:
+            return song_runs.report_songs(self.plan, os.path.dirname(path))
+        except (OSError, ValueError) as e:
+            raise BadRequest(str(e)) from None
+
+    def song_runs(self, song: str) -> dict:
+        from evaluation import song_runs
+        try:
+            return song_runs.song_runs(self.plan, song)
+        except ValueError as e:
+            raise BadRequest(str(e)) from None
+
+    def song_checkpoints(self, song: str, key: str) -> list:
+        from evaluation import lines
+        return lines.checkpoints(self.plan, song, key)
+
+    def song_lines(self, song: str, key: str, position: str, step: str) -> str:
+        from evaluation import lines
+        if not song or not re.fullmatch(r"[0-9a-f]{6,40}", key or ""):
+            raise BadRequest("song and key (a stored run's key)")
+        try:
+            pos = int(position) if position not in ("", None) else None
+        except ValueError:
+            raise BadRequest("pos: a step position") from None
+        try:
+            return lines.build_run(self.plan, song, key, pos, step or None)
+        except ValueError as e:
+            raise BadRequest(str(e)) from None
+
     def pipeline(self, overrides: list) -> dict:
         """The configuration's step list with the plan's evaluation overrides and these on top."""
         import pipeline.stages  # noqa: F401  (registers the stages)
@@ -540,6 +579,15 @@ def handler(bench: Workbench):
                 if u.path == "/api/lines":
                     return self._send(200, bench.lines(q.get("o", "[]"), q.get("pos", ""), q.get("step", "")).encode(),
                                       "text/html; charset=utf-8")
+                if u.path == "/api/report/songs":
+                    return self._json(bench.report_songs(q.get("path", "")))
+                if u.path == "/api/song/runs":
+                    return self._json(bench.song_runs(q.get("song", "")))
+                if u.path == "/api/song/checkpoints":
+                    return self._json(bench.song_checkpoints(q.get("song", ""), q.get("key", "")))
+                if u.path == "/api/song/lines":
+                    return self._send(200, bench.song_lines(q.get("song", ""), q.get("key", ""), q.get("pos", ""),
+                                                            q.get("step", "")).encode(), "text/html; charset=utf-8")
                 if u.path == "/api/file":
                     path = bench.inside(q.get("path", ""))
                     with open(path, "rb") as f:

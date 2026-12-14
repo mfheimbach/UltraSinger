@@ -317,3 +317,25 @@ def test_stored_steps_are_scored_again_in_the_background(ui, monkeypatch):
         if "rescoring" not in r:
             break
     assert r["songs"] == ["A - Song", "B - Song"] and "rescoring" not in r
+
+
+def test_a_songs_runs_and_lines_from_a_report(ui, monkeypatch):
+    import urllib.parse
+    base, bench = ui
+    calls = []
+    monkeypatch.setattr("evaluation.song_runs.report_songs", lambda plan, d: calls.append(d) or {"songs": []})
+    monkeypatch.setattr("evaluation.song_runs.song_runs", lambda plan, s: {"song": s, "runs": []})
+    monkeypatch.setattr("evaluation.lines.build_run", lambda plan, s, k, p, st: f"<p>{s} {k} {p} {st}</p>")
+    monkeypatch.setattr("evaluation.lines.checkpoints", lambda plan, s, k: [{"position": None, "step": "write", "artifact": "file.txt"}])
+    code, body = _get(base + "/api/report/songs?path=reports/engines/20261202-0800/summary.md")
+    assert code == 200 and calls and calls[0].endswith(os.path.join("engines", "20261202-0800"))
+    assert json.loads(_get(base + "/api/song/runs?song=A%20-%20Song")[1])["song"] == "A - Song"
+    assert "file.txt" in _get(base + "/api/song/checkpoints?song=A&key=abcdef12")[1]
+    q = urllib.parse.urlencode({"song": "A - Song", "key": "abcdef1234", "pos": "5", "step": "syllables.split"})
+    assert _get(base + "/api/song/lines?" + q)[1] == "<p>A - Song abcdef1234 5 syllables.split</p>"
+    assert _get(base + "/api/song/lines?song=A&key=abcdef1234")[1] == "<p>A abcdef1234 None None</p>"
+    for bad in ("/api/song/lines?song=A&key=../x", "/api/song/lines?song=A&key=abcdef12&pos=x",
+                "/api/report/songs?path=runs/20261202-0802-tune.log", "/api/report/songs?path=../secret.txt"):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            _get(base + bad)
+        assert e.value.code == 400

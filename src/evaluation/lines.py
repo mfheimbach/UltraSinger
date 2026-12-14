@@ -687,6 +687,67 @@ def _previous(entries: list[dict], at: int) -> dict | None:
     return None
 
 
+def checkpoints(plan: dict, song: str, key: str) -> list[dict]:
+    """[{position, step, artifact}] a stored run's measured checkpoints, then its written chart (always stored)."""
+    from evaluation.songs import songs as select
+    from evaluation.store import read_views
+    s = {x.name: x for x in select(plan, {"split": "train"})}.get(song)
+    if s is None:
+        return []
+    views = read_views(plan["evaluation"]["results"], song, s.gt_sha(), key) or []
+    out = [{"position": v["position"], "step": v["step"], "artifact": v["artifact"]} for v in views
+           if v["artifact"] != "file.txt" and v.get("data") is not None]
+    return out + [{"position": None, "step": "write", "artifact": "file.txt"}]
+
+
+def build_run(plan: dict, song: str, key: str, position: int | None = None, step: str | None = None) -> str:
+    """The lines page of one song's stored run (any experiment, `--steps` or not): its written chart, or with
+    position/step a measured checkpoint of it (with the change from the step before)."""
+    from evaluation import steps_report
+    from evaluation.songs import songs as select
+    from evaluation.store import read_views
+    s = {x.name: x for x in select(plan, {"split": "train"})}.get(song)
+    if s is None:
+        raise ValueError(f"{song!r} is not a train song (holdout and test are for decisions)")
+    root, sha = plan["evaluation"]["results"], s.gt_sha()
+    charts = steps_report._table(root, "charts", ["song", "gt_sha", "key", "label", "config", "chart"])
+    hit = charts[(charts.song == song) & (charts.gt_sha == sha) & (charts.key == key)] if len(charts) else charts
+    if not len(hit):
+        raise ValueError(f"no stored run {key} of {song} for its current chart")
+    chart, label, config = hit.chart.iloc[-1], hit.label.iloc[-1], hit.config.iloc[-1]
+    gt = usdx.read(s.txt)
+    params = plan.get("metrics")
+    views = read_views(root, song, sha, key) or []
+    prev_name, before, spec = "", None, None
+    if position is None or not step:
+        art, title_step = "file.txt", "write"
+        d = song_data("file.txt", gt, None, params, chart)
+        last = next((v for v in reversed(views) if v["artifact"] == "notes"), None)
+        if last is not None:
+            prev_name, before = last["step"], song_data("notes", gt, last["data"], params)
+    else:
+        at = next((i for i, e in enumerate(views) if e["position"] == position and e["step"] == step), None)
+        if at is None:
+            raise ValueError(f"{step} was not measured in this run (measure it: us exp ... --steps)")
+        e = views[at]
+        art, title_step = e["artifact"], step
+        d = song_data(art, gt, e["data"], params, chart)
+        prev = _previous(views, at)
+        if prev is not None:
+            prev_name = prev["step"]
+            before = song_data(prev["artifact"], gt, prev["data"], params, chart if prev["artifact"] == "file.txt" else None)
+    kind = kind_of(art)
+    d["language"] = gt.language
+    th = text_headline(params, kind) if kind in ("words", "lyrics", "syllables") else None
+    if th:
+        spec = tm_spec(th[0], sorted(set(d.get("categories", []))), th[1].about)
+    head = (spec or KINDS[kind])["head"]
+    cfg = " ".join(json.loads(config or "[]")) or "config.yaml"
+    sub = f"{song} · {label} ({cfg}) · run {key}"
+    return page(kind, [section(song, kind, d, before, prev_name, spec=spec)],
+                f"{art} after {title_step}: where {head} is lost", sub, prev_name, spec=spec)
+
+
 def build(plan: dict, overrides: list[str], position: int, step: str) -> str:
     """The lines page of a step of a measured configuration (train songs only; holdout and test are for
     decisions)."""

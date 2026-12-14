@@ -6,6 +6,7 @@ import {reloadPlan} from "./main.js";
 import {render} from "./pipeline.js";
 import {guard, registerPlace, showPlace} from "./nav.js";
 import {colourLog} from "./runs.js";
+import {bindReportSongs, reportSongs} from "./songlines.js";
 import {S, ui} from "./state.js";
 
 // ---------------------------------------------------------------- a place: its title, actions, body
@@ -50,11 +51,13 @@ export async function openResult(path) {
   } else {
     let body; try { const t = await (await get(url)).text(); body = path.endsWith(".md") ? md(t) : `<pre class="log">${esc(t)}</pre>`; }
     catch (e) { body = `<p class="muted">${esc(e.message)}</p>`; }
+    if (r.kind === "experiment") body = (await reportSongs(path)) + `<h3>Report</h3>` + body;   // songs first: each opens its lines
     let actions = back;
     if (r.kind === "tuning") actions = `<a class="quiet" href="${url.replace("report.md", "candidate.yaml")}" target="_blank">candidate.yaml</a>` + actions;
     if (r.kind === "experiment" && Object.keys(S.plan.metric_variants).length)
       actions = `<button class="quiet" id="rescore" title="The stored charts under every metric variant of the plan">Rescore with metric variants</button>` + actions;
-    openSheet(r.name, body, actions, false, "results", "history");
+    openSheet(r.name, body, actions, r.kind === "experiment", "results", "history");
+    if (r.kind === "experiment") bindReportSongs($("#sheet-body"), r.experiment);
     if ($("#rescore")) $("#rescore").onclick = () => start({cmd: "rescore", name: r.experiment});
   }
   $("#back").onclick = openResults;

@@ -4,6 +4,7 @@ import {$, $$, esc, get, post, toast} from "./api.js";
 import {measure, renderCTA} from "./measure.js";
 import {registerPlace, showPlace} from "./nav.js";
 import {openSheet} from "./sheet.js";
+import {openSongRuns} from "./songlines.js";
 import {S, ui} from "./state.js";
 
 const SETS = ["train", "holdout", "test", "hard", "exclude"];
@@ -52,7 +53,7 @@ function draw() {
       r.voice_in.length ? `<span class="flag warn" title="An artist of this song also has songs in ${esc(r.voice_in.join(", "))}: a voice should sit in one set">voice also in ${esc(r.voice_in.join(", "))}</span>` : ""].join("");
     return `<tr data-name="${esc(r.name)}" class="${ui.pick.has(r.name) ? "picked" : ""}">
       <td><input type="checkbox" data-tick="${esc(r.name)}" ${view.ticked.has(r.name) ? "checked" : ""} aria-label="tick ${esc(r.name)}"></td>
-      <td class="nm">${esc(r.name)}${ui.pick.has(r.name) ? ` <span class="flag pick">measured</span>` : ""}</td>
+      <td class="nm">${r.split === "train" ? `<a href="#" data-runs="${esc(r.name)}" title="Its stored runs and their lines">${esc(r.name)}</a>` : esc(r.name)}${ui.pick.has(r.name) ? ` <span class="flag pick">measured</span>` : ""}</td>
       <td><select data-label="${esc(r.name)}" class="s-${r.split}">${SETS.map(k => `<option value="${k}"${k === r.split ? " selected" : ""}>${SET_NAME[k]}</option>`).join("")}</select></td>
       <td class="muted">${esc(r.edition)}</td><td class="muted">${esc(r.language)}</td><td>${flags}</td>
       <td class="muted note" title="${esc(r.note)}">${esc(r.note)}</td></tr>`;
@@ -91,6 +92,7 @@ function draw() {
   $("#tick-all").onclick = () => { list.forEach(r => view.ticked.add(r.name)); draw(); };
   if ($("#tick-none")) $("#tick-none").onclick = () => { view.ticked.clear(); draw(); };
   if ($("#move-to")) $("#move-to").onchange = e => e.target.value && relabel([...view.ticked], e.target.value, true);
+  $$("a[data-runs]").forEach(a => a.onclick = ev => { ev.preventDefault(); openSongRuns(a.dataset.runs); });
   $$("select[data-label]").forEach(sel => sel.onchange = () => relabel([sel.dataset.label], sel.value, false));
   if ($("#unburn")) $("#unburn").onclick = async () => {
     if (!confirm(`Unburn all ${data.burned} songs? Do this when the objective changed: no earlier decision holds then.`)) return;
