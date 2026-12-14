@@ -295,7 +295,7 @@ def inputs(gt, kind: str, data) -> pd.DataFrame:
                   "syl": True, "newline": j in pfirst} for j, n in enumerate(data.notes) if n.text != ""]
     elif kind == "syllables":
         rows += [{"side": "ours", "text": str(w) + (" " if end else ""), "t0": s, "t1": e, "line": -1, "src": [j],
-                  "syl": True, "newline": False} for j, (s, e, w, end) in enumerate(data or [])]
+                  "syl": True, "newline": False} for j, (s, e, w, end, *_) in enumerate(data or [])]   # 5th: placement
     else:
         raise ValueError(f"no text in {kind}")
     t = pd.DataFrame(rows, columns=["side", "text", "t0", "t1", "line", "src", "syl", "newline"])

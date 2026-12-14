@@ -232,3 +232,12 @@ def test_memo_on_disk_survives_a_new_process(tmp_path, monkeypatch):
     runs = [subprocess.run([sys.executable, "-c", code, str(tmp_path)], capture_output=True, text=True, check=True).stdout.strip()
             for _ in range(2)]
     assert runs == ["1", "0"] and len(list(tmp_path.glob("*.sqlite"))) == 1
+
+
+def test_syllable_views_with_a_placement_field_are_read(gt):
+    """Syllables after segment.onto_notes carry a 5th field (their placement) in the step views."""
+    four = [[n.start, n.end, n.text.strip(), n.text.endswith(" ")] for n in gt.notes[:6] if n.text]
+    five = [row + ["note"] for row in four]
+    a = tm.inputs(gt, "syllables", four)
+    b = tm.inputs(gt, "syllables", five)
+    assert a.equals(b)

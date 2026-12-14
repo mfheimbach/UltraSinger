@@ -354,6 +354,18 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  slots_iter:             # quick loop on the 3 worst songs of word_slots.py (results/intake/slots_worst.txt): a few minutes;
+    songs: {split: train, among: results/intake/slots_worst.txt, n: 3}   # then: python scripts/word_slots.py slots_iter --detail --label all
+    configs:
+      current: []
+      no_room: [segment.onto_notes.min_slot=0.0]
+      more_free_notes: [segment.onto_notes.presence_threshold=0.35]
+      fewer_free_notes: [segment.onto_notes.presence_threshold=0.75]
+      claim_small: [segment.game.claim_gap=0.3]
+      unsung_merged: [syllables.drop_unsung.enabled=true]
+    reference: current
+    early_stop: false
+    report: [paired]
   f1_confirm:             # the F1 tunings on the second fresh batch (search songs are the tuner's; holdout after this)
     songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}
     configs:
