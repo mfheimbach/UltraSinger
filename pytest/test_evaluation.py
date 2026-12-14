@@ -709,6 +709,50 @@ def test_the_audit_flags_a_chart_our_notes_sit_off_in_every_run(tmp_path, monkey
     assert "| A - Late | train | +640 |" in text and "A - Fine" not in text
 
 
+def test_offsets_move_the_gap_of_charts_our_notes_sit_off_and_keep_the_originals(tmp_path, monkeypatch):
+    import pandas as pd
+
+    from evaluation import labels, offsets, steps_report, usdx
+    from evaluation.songs import Song
+    assert offsets.shift_gap("#BPM:300\r\n#GAP:1234,5\r\n", 640)[0] == "#BPM:300\r\n#GAP:1874,5\r\n"
+    assert offsets.shift_gap("#gap: 1000\n", -260)[0] == "#gap: 740\n"
+    assert offsets.shift_gap("#TITLE:x\n#BPM:300\n: 0 1 0 a\n", 500)[0] == "#TITLE:x\n#BPM:300\n#GAP:500\n: 0 1 0 a\n"
+    body = "".join(f": {8 * k} 6 {k % 5} la\n" for k in range(60)) + "E\n"
+    def chart(gap, t="x"):
+        return f"#TITLE:{t}\n#ARTIST:A\n#BPM:300\n#GAP:{gap}\n" + body
+    songs, split = [], {}
+    for name, sp in (("A - Late", "train"), ("A - Fine", "train"), ("A - Gone", "exclude"), ("A - Odd", "train")):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "s.txt").write_bytes(chart(1000, name).replace("la", "lä").encode("cp1252"))
+        songs.append(Song(name, str(d / "s.txt")))
+        split[name] = {"split": sp}
+    monkeypatch.setattr(labels, "current", lambda plan: (type("C", (), {"songs": [(s, "E") for s in songs], "hard": [],
+                                                                            "excluded": []})(), {"songs": split}))
+    late, fine, gone, odd = songs
+    t0 = "2026-12-14 10:00:0"
+    tables = {"charts": [(late.name, late.gt_sha(), chart(1640), t0 + "1"), (late.name, late.gt_sha(), chart(1660), t0 + "2"),
+                         (fine.name, fine.gt_sha(), chart(1020), t0 + "1"),
+                         (gone.name, gone.gt_sha(), chart(1640), t0 + "1"),
+                         (odd.name, odd.gt_sha(), chart(1400), t0 + "1"), (odd.name, odd.gt_sha(), chart(1900), t0 + "2")]}
+    monkeypatch.setattr(steps_report, "_table", lambda root, t, cols: pd.DataFrame(tables.get(t, []), columns=cols)
+                        if t in tables else pd.DataFrame(columns=cols))
+    plan = {"evaluation": {"results": str(tmp_path / "results")}, "audit": {}}
+    path, rows = offsets.run(plan)
+    by = {r["song"]: r for r in rows}
+    assert by["A - Late"]["move"] and 620 <= by["A - Late"]["offset_ms"] <= 680
+    assert by["A - Fine"]["why"] == "small" and by["A - Gone"]["why"] == "excluded"
+    assert by["A - Odd"]["why"].startswith("runs disagree")
+    assert usdx.read(late.txt).headers["GAP"] == "1000"                     # a dry run changes nothing
+    path, rows = offsets.run(plan, apply=True)
+    moved = usdx.read(late.txt)
+    assert abs(float(moved.headers["GAP"]) - 1000 - by["A - Late"]["offset_ms"]) < 1 and moved.notes[0].text == "lä"
+    assert usdx.read(fine.txt).headers["GAP"] == "1000" and usdx.read(gone.txt).headers["GAP"] == "1000"
+    kept = [r for r in rows if r.get("kept")]
+    assert len(kept) == 1 and usdx.read(kept[0]["kept"]).headers["GAP"] == "1000"
+    assert "| A - Late | train |" in open(path, encoding="utf-8").read()
+
+
 def test_intake_lists_new_and_redownloaded_train_songs_and_only_names_protected_ones(tmp_path, monkeypatch):
     import datetime
     import time

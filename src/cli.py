@@ -15,6 +15,7 @@
   us diff results/reports/<exp>/<time>   an experiment's charts side by side, line by line (HTML + text)
   us songs [--unburn] [--pool DIR]       the song labels (train/holdout/test/hard/exclude): new songs get labels
   us songs --audit | --label hard "A - B" --note why   reference charts that do not cover their audio; relabel
+  us songs --offsets [--apply]                         reference charts off their audio as a whole: move their #GAP
   us songs --intake                      new/re-downloaded songs: what to measure (us exp intake --pick-file ...)
   us exp NAME --pick "A - B" --pick ...  an experiment on these train songs (picked in the workbench)
   us rescore engines [--variants a,b]    an experiment's stored charts under other metric parameters
@@ -117,6 +118,10 @@ def parser() -> argparse.ArgumentParser:
     so.add_argument("--label", nargs="+", metavar=("SET", "SONG"), help="SET \"Artist - Title\" ...: relabel by hand "
                     "(train, holdout, test, hard, exclude); a song may be given by a unique part of its name; do all "
                     "at once: subsets are drawn from what is left")
+    so.add_argument("--offsets", action="store_true", help="reference charts our notes sit far off as a whole in every "
+                    "run: the #GAP shift that would align them (results/offsets/); changes nothing without --apply")
+    so.add_argument("--apply", action="store_true", help="--offsets: move those #GAP lines (originals kept under "
+                    "results/offsets/<time>/; their stored runs no longer count)")
     so.add_argument("--note", default=None, help="--label: why")
     so.add_argument("--intake", action="store_true", help="new and re-downloaded songs: labels, and the train songs to "
                     "measure before the audit (results/intake/latest.txt)")
@@ -378,6 +383,20 @@ def main(argv=None) -> int:
             if x["measure"]:
                 print(f"next: us exp intake --pick-file {path} --steps\n      us songs --audit --pick-file {path}")
             return 0
+        if a.offsets:
+            from evaluation import offsets
+            path, rows = offsets.run(plan, apply=a.apply)
+            moved = [r for r in rows if r["move"]]
+            print(f"offsets: {len(rows)} songs, {len(moved)} {'moved' if a.apply else 'to move'}; written: {path}")
+            for r in rows:
+                if r["why"] != "small":
+                    print(f"{'>' if r['move'] else ' '} {r['song'][:50]:50s} {r['split']:8s} {r['offset_ms']:+6.0f} ms "
+                          f"(spread {r['spread_ms']:.0f}, {r['runs']} runs)" + ("" if r["move"] else f"  not moved: {r['why']}"))
+            if moved and not a.apply:
+                print("move them: us songs --offsets --apply")
+            return 0
+        if a.apply:
+            raise SystemExit("--apply goes with --offsets")
         if a.audit:
             from evaluation import audit
             only = None
