@@ -357,12 +357,12 @@ experiments:              # us exp <name>
   slots_iter:             # quick loop on the 3 worst songs of word_slots.py (results/intake/slots_worst.txt): a few minutes;
     songs: {split: train, among: results/intake/slots_worst.txt, n: 3}   # then: python scripts/word_slots.py slots_iter --detail --label all
     configs:
-      current: []
-      no_room: [segment.onto_notes.min_slot=0.0]
-      more_free_notes: [segment.onto_notes.presence_threshold=0.35]
-      fewer_free_notes: [segment.onto_notes.presence_threshold=0.75]
-      claim_small: [segment.game.claim_gap=0.3]
-      unsung_merged: [syllables.drop_unsung.enabled=true]
+      current: []                 # round 2 (2026-12-14): round 1 had only "fewer free notes" (presence 0.75) ahead on all
+      free_065: [segment.onto_notes.presence_threshold=0.65]       # 3 songs (+0.0027); room 0, claim_gap 0.3, more free
+      free_075: [segment.onto_notes.presence_threshold=0.75]       # notes and "unsung merged" behind
+      free_085: [segment.onto_notes.presence_threshold=0.85]
+      free_075_room_04: [segment.onto_notes.presence_threshold=0.75, segment.onto_notes.min_slot=0.4]
+      free_075_boundary_015: [segment.onto_notes.presence_threshold=0.75, segment.onto_notes.boundary_threshold=0.15]
     reference: current
     early_stop: false
     report: [paired]
