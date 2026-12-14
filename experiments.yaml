@@ -51,6 +51,7 @@ audit:                    # us songs --audit: reference charts that do not cover
   flag_outside: 0.15      # flagged: share of our note time where the chart has no singing above this
   flag_missed: 0.15       # or share of the chart's note time in missed stretches above this
   flag_ref_fit: 0.5       # or the chart fits our pitch track of its vocal below this (runs with --steps)
+  flag_offset_ms: 200.0   # or our notes sit this far off the chart overall in every run (median best_offset_ms): its #GAP
   wide_s: 20.0            # low fit: also tried at every key and starts up to this far (another version of the audio)
   words_ok: 0.6           # low fit, no shift helps, words_timing at least this: the tracker loses the voice (hard)
 checks:

@@ -679,6 +679,36 @@ def test_a_low_fit_is_explained_by_another_key_and_start_or_left_to_the_voice():
     assert audit.diagnose(0.7, None, None, p) == ""
 
 
+def test_the_audit_flags_a_chart_our_notes_sit_off_in_every_run(tmp_path, monkeypatch):
+    import pandas as pd
+
+    from evaluation import audit, labels, steps_report
+    from evaluation.songs import Song
+    chart = "#TITLE:{t}\n#ARTIST:A\n#BPM:300\n#GAP:0\n" + "".join(f": {8 * k} 6 0 la\n" for k in range(40)) + "E\n"
+    songs = []
+    for name in ("A - Late", "A - Fine"):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "s.txt").write_text(chart.format(t=name), encoding="utf-8")
+        songs.append(Song(name, str(d / "s.txt")))
+    late, fine = songs
+    monkeypatch.setattr(labels, "current", lambda plan: (type("C", (), {"songs": [(s, "E") for s in songs], "hard": [],
+                                                                            "excluded": []})(),
+                                                         {"songs": {s.name: {"split": "train"} for s in songs}}))
+    ours = chart.format(t="x")
+    tables = {"charts": [(s.name, s.gt_sha(), ours, "2026-12-14 10:00:00") for s in songs],
+              "metrics": [(late.name, late.gt_sha(), "best_offset_ms", v) for v in (640.0, 620.0, 660.0)]
+                         + [(fine.name, fine.gt_sha(), "best_offset_ms", v) for v in (20.0, -20.0, 0.0)]}
+    monkeypatch.setattr(steps_report, "_table", lambda root, t, cols: pd.DataFrame(tables.get(t, []), columns=cols)
+                        if t in tables else pd.DataFrame(columns=cols))
+    path, rows = audit.run({"evaluation": {"results": str(tmp_path / "results")}, "audit": {}})
+    by = {r["song"]: r for r in rows}
+    assert by["A - Late"]["flag"] and by["A - Late"]["offset_ms"] == 640.0 and "offset: ours sit +640 ms" in by["A - Late"]["diagnosis"]
+    assert not by["A - Fine"]["flag"] and by["A - Fine"]["diagnosis"] == ""
+    text = open(path, encoding="utf-8").read()
+    assert "| A - Late | train | +640 |" in text and "A - Fine" not in text
+
+
 def test_intake_lists_new_and_redownloaded_train_songs_and_only_names_protected_ones(tmp_path, monkeypatch):
     import datetime
     import time

@@ -9,6 +9,8 @@ Per song:
   chart_missed   share of the chart's note time in stretches of >= missed_s where we have no note at all
   longest_missed the longest such stretch, s
   audio_cover    the chart's span (first to last note) / the audio's length
+  offset         how late our notes sit against the chart overall (best_offset_ms, median over every stored run
+                 of the song): far from 0 in every configuration = the chart's #GAP or another edit of the audio
   ref_fit        how well the chart's notes fit our pitch track of its vocal (pitch step, from runs with
                  --steps; median over runs): low = bad timing, another version, or a voice the tracker loses
 Charts with #START/#END are judged on the played part only (as the metrics do since 2026-12-10).
@@ -26,7 +28,7 @@ import numpy as np
 from evaluation import usdx
 
 DEFAULTS = {"near_s": 4.0, "pad_s": 1.5, "missed_s": 8.0, "flag_outside": 0.15, "flag_missed": 0.15,
-            "flag_ref_fit": 0.5, "wide_s": 20.0, "words_ok": 0.6}  # experiments.yaml audit:
+            "flag_ref_fit": 0.5, "flag_offset_ms": 200.0, "wide_s": 20.0, "words_ok": 0.6}  # experiments.yaml audit:
 
 
 def stretches(notes, near: float, pad: float) -> list[tuple[float, float]]:
@@ -139,6 +141,8 @@ def run(plan: dict, only: list[str] | None = None) -> tuple[str, list[dict]]:
     fit_keys = (_table(root, "steps", ["song", "gt_sha", "key", "metric"]).query("metric == 'ref_fit'")
                 .groupby(["song", "gt_sha"]).key.last().to_dict() if len(steps) else {})
     metrics = _table(root, "metrics", ["song", "gt_sha", "metric", "value"])
+    offsets = (metrics[metrics.metric == "best_offset_ms"].groupby(["song", "gt_sha"]).value.median().to_dict()
+               if len(metrics) else {})
     words = (metrics[metrics.metric == "words_timing"].groupby(["song", "gt_sha"]).value.median().to_dict()
              if len(metrics) else {})
     rows = []
@@ -163,7 +167,12 @@ def run(plan: dict, only: list[str] | None = None) -> tuple[str, list[dict]]:
             split = doc["songs"].get(s.name, {}).get("split", "?")
             c["ref_fit"] = fits.get((s.name, s.gt_sha()))
             c["words_timing"] = words.get((s.name, s.gt_sha()))
+            c["offset_ms"] = offsets.get((s.name, s.gt_sha()))
             c["wide"], c["diagnosis"] = None, ""
+            off = c["offset_ms"] is not None and abs(c["offset_ms"]) >= p["flag_offset_ms"]
+            if off:
+                c["diagnosis"] = (f"offset: ours sit {c['offset_ms']:+.0f} ms against the chart in every run "
+                                  "(its #GAP, or another edit of the audio)")
             if c["ref_fit"] is not None and c["ref_fit"] < p["flag_ref_fit"]:
                 from evaluation.store import read_views
                 views = read_views(root, s.name, s.gt_sha(), fit_keys.get((s.name, s.gt_sha()), "")) or []
@@ -171,8 +180,8 @@ def run(plan: dict, only: list[str] | None = None) -> tuple[str, list[dict]]:
                 if curve:
                     c["wide"] = wide_fit(usdx.read(s.txt), curve["t"], [np.nan if x is None else x for x in curve["m"]],
                                          p["wide_s"])
-                c["diagnosis"] = diagnose(c["ref_fit"], c["wide"], c["words_timing"], p)
-            flag = (c["ours_outside"] > p["flag_outside"] or c["chart_missed"] > p["flag_missed"]
+                c["diagnosis"] = "; ".join(x for x in (c["diagnosis"], diagnose(c["ref_fit"], c["wide"], c["words_timing"], p)) if x)
+            flag = (off or c["ours_outside"] > p["flag_outside"] or c["chart_missed"] > p["flag_missed"]
                     or (c["ref_fit"] is not None and c["ref_fit"] < p["flag_ref_fit"]))
             rows.append({"song": s.name, "split": split, "flag": flag, **c})
     rows.sort(key=lambda x: (-x["flag"], x["ref_fit"] if x["ref_fit"] is not None else 1.0,
@@ -183,10 +192,10 @@ def run(plan: dict, only: list[str] | None = None) -> tuple[str, list[dict]]:
     pd.DataFrame(rows).to_csv(stem + ".csv", index=False)
     lines = ["# Reference audit", "",
              f"{len(rows)} songs with a stored chart; flagged: ours_outside > {p['flag_outside']}, chart_missed > "
-             f"{p['flag_missed']} or ref_fit < {p['flag_ref_fit']}.",
+             f"{p['flag_missed']}, ref_fit < {p['flag_ref_fit']} or |offset| >= {p['flag_offset_ms']:.0f} ms.",
              "Relabel by hand: `us songs --label hard \"Artist - Title\" --note \"why\"` (or exclude).", "",
-             "| song | split | ref_fit | ours_outside | chart_missed | longest_missed s | audio_cover | diagnosis |",
-             "|---|---|---|---|---|---|---|---|"]
+             "| song | split | offset ms | ref_fit | ours_outside | chart_missed | longest_missed s | audio_cover | diagnosis |",
+             "|---|---|---|---|---|---|---|---|---|"]
     if only is not None:
         missing = sorted(set(only) - {x["song"] for x in rows})
         lines[2] = f"{len(rows)} of {len(only)} listed songs with a stored chart; " + lines[2].split("; ", 1)[1]
@@ -196,7 +205,8 @@ def run(plan: dict, only: list[str] | None = None) -> tuple[str, list[dict]]:
         if x["flag"] or only is not None:
             cov = f"{x['audio_cover']:.2f}" if x["audio_cover"] else "–"
             fit = f"{x['ref_fit']:.2f}" if x["ref_fit"] is not None else "–"
-            lines.append(f"| {x['song']} | {x['split']} | {fit} | {x['ours_outside']:.2f} | {x['chart_missed']:.2f} | "
+            ofs = f"{x['offset_ms']:+.0f}" if x["offset_ms"] is not None else "–"
+            lines.append(f"| {x['song']} | {x['split']} | {ofs} | {fit} | {x['ours_outside']:.2f} | {x['chart_missed']:.2f} | "
                          f"{x['longest_missed']:.0f} | {cov} | {x['diagnosis']} |")
     with open(stem + ".md", "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
