@@ -799,3 +799,15 @@ def test_game_free_notes_remembered_for_the_whole_song(tmp_path, monkeypatch):
     assert not hit and len(calls) == 3
     _, hit = pon.free_notes_remembered(None, *args)                       # no memo dir: always runs
     assert not hit and len(calls) == 4
+
+
+def test_gaps_between_notes_end_notes_early_but_keep_starts_and_a_minimum_length():
+    from types import SimpleNamespace as NS
+
+    from modules.Midi.note_gaps import open_gaps
+    notes = [NS(start=0.0, end=1.0), NS(start=1.0, end=1.5), NS(start=1.55, end=1.6), NS(start=1.62, end=2.0),
+             NS(start=3.0, end=3.5)]
+    out, moved = open_gaps(notes, 0.1, 0.08)
+    assert [round(n.end, 3) for n in out] == [0.9, 1.45, 1.6, 2.0, 3.5]     # 1.55-1.6: min_len 0.08 > its length
+    assert [n.start for n in out] == [0.0, 1.0, 1.55, 1.62, 3.0] and moved == 2
+    assert notes[0].end == 1.0                                               # the input is not changed

@@ -363,6 +363,9 @@ experiments:              # us exp <name>
       free_085: [segment.onto_notes.presence_threshold=0.85]
       free_075_room_04: [segment.onto_notes.presence_threshold=0.75, segment.onto_notes.min_slot=0.4]
       free_075_boundary_015: [segment.onto_notes.presence_threshold=0.75, segment.onto_notes.boundary_threshold=0.15]
+      gaps_005: [notes.gaps.enabled=true, notes.gaps.gap=0.05]     # "Gaps between notes": ours touch, charts
+      gaps_010: [notes.gaps.enabled=true, notes.gaps.gap=0.10]     # leave 55-165 ms (CPU only, seconds)
+      gaps_015: [notes.gaps.enabled=true, notes.gaps.gap=0.15]
     reference: current
     early_stop: false
     report: [paired]

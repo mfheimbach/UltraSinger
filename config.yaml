@@ -806,6 +806,17 @@ stages:
       min_len:
         value: 0.05
         doc: s; a moved item keeps at least this length
+  notes.gaps:
+    title: Gaps between notes
+    params:
+      gap:
+        value: 0.1
+        doc: s; each note ends at least this long before the next starts (charts leave 55-165 ms, ours touch)
+        space: {low: 0.0, high: 0.3}
+      min_len:
+        value: 0.08
+        doc: s; a note never gets shorter than this
+        space: {low: 0.03, high: 0.2}
   notes.trim_ends:          # ends (and starts) to where the vocal stem is loud; after calibrate; off until measured
     title: Note ends trimmed to the voice
     cache: false
@@ -1101,6 +1112,10 @@ pipeline:
       space:
         enabled: [false, true]
     - use: notes.trim_ends    # 2026-12-11: our ends run late before pauses; off until measured
+      enabled: false
+      space:
+        enabled: [false, true]
+    - use: notes.gaps         # 2026-12-14: 81-89 % of our notes touch the next, charts leave a gap; off until measured
       enabled: false
       space:
         enabled: [false, true]
