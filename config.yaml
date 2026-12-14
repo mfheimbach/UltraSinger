@@ -808,6 +808,7 @@ stages:
         doc: s; a moved item keeps at least this length
   notes.gaps:
     title: Gaps between notes
+    cache: false
     params:
       gap:
         value: 0.1
