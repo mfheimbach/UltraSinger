@@ -354,6 +354,14 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  free075_fresh:          # slots_iter rounds 1+2 (2026-12-14): "fewer free notes" (onto presence 0.75) ahead on the 3 worst
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}   # songs twice
+    configs:                                                                                            # (+0.0027, +0.0024)
+      current: []
+      free_075: [segment.onto_notes.presence_threshold=0.75]
+    reference: current
+    early_stop: false
+    report: [paired]
   slots_iter:             # quick loop on the 3 worst songs of word_slots.py (results/intake/slots_worst.txt): a few minutes;
     songs: {split: train, among: results/intake/slots_worst.txt, n: 3}   # then: python scripts/word_slots.py slots_iter --detail --label all
     configs:
