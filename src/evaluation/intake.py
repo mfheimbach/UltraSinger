@@ -4,10 +4,12 @@ A song needs measuring when no chart of ours is stored for its chart file as it 
 chart: another gt_sha), or when its chart or audio file is newer than the newest stored chart (a re-download with
 the same chart: the store would otherwise give the old audio's results). Train songs get measured
 (`us exp intake --pick-file ... --steps`, fresh: stored results are replaced); holdout and test songs are only
-listed (decisions only). The list goes to results/intake/<time>.txt and results/intake/latest.txt, one name per line.
+listed (decisions only). The list goes to results/intake/<time>.txt and results/intake/latest.txt, one name per line;
+results/intake/check.txt has the protected ones too, for `us songs --refcheck` (it builds nothing of ours).
 
 Routine:
     us songs --intake                                          labels for new songs; the list of songs to measure
+    us songs --refcheck --pick-file results/intake/check.txt   every new chart against its audio (cheap, all splits)
     us exp intake --pick-file results/intake/latest.txt --steps    our chart and step values for those (GPU)
     us songs --audit --pick-file results/intake/latest.txt     the audit of those songs, every row
     us songs --label exclude "part of a name" ... --note why   by hand, all at once
@@ -42,7 +44,7 @@ def find(plan: dict) -> dict:
     if len(charts):
         charts = charts[charts.chart.notna() & (charts.chart != "")]
         last = charts.groupby(["song", "gt_sha"]).created.max().to_dict()
-    out = {"measure": [], "protected": [], "new_labels": len(set(doc["songs"]) - before)}
+    out = {"measure": [], "protected": [], "protected_names": [], "new_labels": len(set(doc["songs"]) - before)}
     today = datetime.date.today().isoformat()
     for s, _ in cat.songs:
         split = doc["songs"].get(s.name, {}).get("split")
@@ -54,6 +56,7 @@ def find(plan: dict) -> dict:
             out["measure"].append(s.name)
         elif split in ("holdout", "test") and (t is not None or str(doc["songs"][s.name].get("since")) == today):
             out["protected"].append(f"{s.name} ({split})")   # new today or re-downloaded (most were never run)
+            out["protected_names"].append(s.name)
     return out
 
 
@@ -66,6 +69,8 @@ def run(plan: dict) -> tuple[str, dict]:
     for p in (stem + ".txt", os.path.join(d, "latest.txt")):
         with open(p, "w", encoding="utf-8") as f:
             f.write(text)
+    with open(os.path.join(d, "check.txt"), "w", encoding="utf-8") as f:   # every split: us songs --refcheck
+        f.write("".join(n + "\n" for n in x["measure"] + x["protected_names"]))
     return os.path.join(d, "latest.txt"), x
 
 

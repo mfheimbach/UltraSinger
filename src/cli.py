@@ -16,6 +16,7 @@
   us songs [--unburn] [--pool DIR]       the song labels (train/holdout/test/hard/exclude): new songs get labels
   us songs --audit | --label hard "A - B" --note why   reference charts that do not cover their audio; relabel
   us songs --offsets [--apply]                         reference charts off their audio as a whole: move their #GAP
+  us songs --refcheck [--pick-file FILE]               every chart against its own audio (pitch tracker, no pipeline)
   us songs --intake                      new/re-downloaded songs: what to measure (us exp intake --pick-file ...)
   us exp NAME --pick "A - B" --pick ...  an experiment on these train songs (picked in the workbench)
   us rescore engines [--variants a,b]    an experiment's stored charts under other metric parameters
@@ -118,6 +119,10 @@ def parser() -> argparse.ArgumentParser:
     so.add_argument("--label", nargs="+", metavar=("SET", "SONG"), help="SET \"Artist - Title\" ...: relabel by hand "
                     "(train, holdout, test, hard, exclude); a song may be given by a unique part of its name; do all "
                     "at once: subsets are drawn from what is left")
+    so.add_argument("--refcheck", action="store_true", help="every chart (train, holdout, test, hard) against its own "
+                    "audio: a pitch tracker on the mix, none of our pipeline, so protected songs can be checked; "
+                    "results/refcheck/; changes nothing")
+    so.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"], help="--refcheck: where RMVPE runs")
     so.add_argument("--offsets", action="store_true", help="reference charts our notes sit far off as a whole in every "
                     "run: the #GAP shift that would align them (results/offsets/); changes nothing without --apply")
     so.add_argument("--apply", action="store_true", help="--offsets: move those #GAP lines (originals kept under "
@@ -380,8 +385,27 @@ def main(argv=None) -> int:
                 print(f"  {n}")
             if x["protected"]:
                 print(f"holdout/test, not measured (decisions only): {', '.join(x['protected'])}")
+            check = os.path.join(os.path.dirname(path), "check.txt")
+            print(f"next: us songs --refcheck --pick-file {check}   (every new chart against its audio, first)")
             if x["measure"]:
-                print(f"next: us exp intake --pick-file {path} --steps\n      us songs --audit --pick-file {path}")
+                print(f"      us exp intake --pick-file {path} --steps\n      us songs --audit --pick-file {path}")
+            return 0
+        if a.refcheck:
+            from collections import Counter
+
+            from evaluation import refcheck
+            only = None
+            if a.pick_file:
+                from evaluation.intake import read_names
+                only = read_names(a.pick_file)
+            path, rows = refcheck.run(plan, device(a.device), only)
+            n = Counter(r["verdict"].split(":")[0] for r in rows)
+            print(f"refcheck: {len(rows)} songs ({', '.join(f'{k} {v}' for k, v in n.most_common())}); written: {path}")
+            for r in rows:
+                if r["verdict"] != "ok":
+                    off = "" if r.get("offset_s") is None else f" offset {r['offset_s']:+.2f} s"
+                    print(f"  {r['song'][:50]:50s} {r['split']:8s} {r['verdict'][:40]:40s} fit here "
+                          f"{r.get('fit_here') if r.get('fit_here') is not None else '–'}, best {r.get('fit')}{off}")
             return 0
         if a.offsets:
             from evaluation import offsets

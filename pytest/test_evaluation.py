@@ -923,3 +923,78 @@ def test_archive_moves_only_dated_results_before_the_day(tmp_path):
 def test_sound_similarity_without_ipa_is_none_also_for_nan():
     from metrics.text import sounds
     assert sounds.similarity(float("nan"), "a") is None and sounds.similarity(None, "a") is None
+
+
+def _refcheck_song(n=60, seed=5):
+    import numpy as np
+
+    from evaluation.usdx import Note, Song
+    pitches = np.random.default_rng(seed).integers(0, 12, n)
+    return Song("r", notes=[Note(":", 2.0 + k, 2.8 + k, int(q), "la ", k == 0) for k, q in enumerate(pitches)]), pitches
+
+
+def _refcheck_curve(pitches, shift=lambda k: 0.0, semis=0):
+    import numpy as np
+    t = np.arange(0, 90, 0.01)
+    m = np.full(t.size, np.nan)
+    for k, q in enumerate(pitches):
+        a = 2.0 + k + shift(k)
+        m[(t >= a) & (t < a + 0.8)] = q + 60 + semis
+    return t, m
+
+
+def test_refcheck_tells_a_chart_on_its_audio_from_one_off_by_an_offset_a_drift_or_another_key():
+    from evaluation import refcheck
+    p = dict(refcheck.DEFAULTS)
+    ref, pitches = _refcheck_song()
+    r = refcheck.judge(ref, *_refcheck_curve(pitches), p)
+    assert r["verdict"] == "ok" and r["fit_here"] > 0.9 and abs(r["offset_s"]) < 0.06
+    r = refcheck.judge(ref, *_refcheck_curve(pitches, lambda k: 3.0), p)
+    assert r["verdict"] == "offset" and abs(r["offset_s"] - 3.0) < 0.06 and r["fit_here"] < 0.5 and r["drift_s"] < 0.06
+    r = refcheck.judge(ref, *_refcheck_curve(pitches, lambda k: 0.0 if k < 30 else 0.6), p)      # a cut in the middle
+    assert r["verdict"] == "drift" and r["drift_s"] > 0.5
+    r = refcheck.judge(ref, *_refcheck_curve(pitches, semis=2), p)
+    assert r["verdict"] == "version" and r["semitones"] == 2
+    import numpy as np
+    t = np.arange(0, 90, 0.01)
+    assert refcheck.judge(ref, t, np.full(t.size, np.nan), p)["verdict"].startswith("unclear")
+
+
+def test_refcheck_runs_rmvpe_once_per_audio_file_and_keeps_the_curve(tmp_path, monkeypatch):
+    import numpy as np
+
+    from evaluation import refcheck
+    calls = []
+
+    class Fake:
+        def curve(self, audio):
+            calls.append(audio)
+            return np.arange(0, 10, 0.01), np.full(1000, 60.0)
+    audio = tmp_path / "a.mp3"
+    audio.write_bytes(b"x")
+    for _ in range(2):
+        t, m = refcheck.pitch_curve(str(tmp_path), str(audio), lambda: Fake(), 0.03)
+    assert len(calls) == 1 and t.size == 1000 and float(m[0]) == 60.0
+
+
+def test_offsets_take_a_refcheck_offset_for_a_song_without_runs(tmp_path, monkeypatch):
+    import time
+
+    import pandas as pd
+
+    from evaluation import labels, offsets, steps_report, usdx
+    from evaluation.songs import Song
+    d = tmp_path / "A - Hold"
+    d.mkdir()
+    (d / "s.txt").write_text("#TITLE:x\n#ARTIST:A\n#BPM:300\n#GAP:1000\n: 0 4 0 la\nE\n", encoding="utf-8")
+    song = Song("A - Hold", str(d / "s.txt"))
+    monkeypatch.setattr(labels, "current", lambda plan: (type("C", (), {"songs": [(song, "E")], "hard": [], "excluded": []})(),
+                                                         {"songs": {song.name: {"split": "holdout"}}}))
+    monkeypatch.setattr(steps_report, "_table", lambda root, t, cols: pd.DataFrame(columns=cols))
+    rc = tmp_path / "results" / "refcheck"
+    rc.mkdir(parents=True)
+    time.sleep(0.01)
+    pd.DataFrame([{"song": song.name, "split": "holdout", "verdict": "offset", "fit": 0.8, "fit_here": 0.3,
+                   "offset_s": 0.64, "drift_s": 0.05}]).to_csv(rc / "20261215-090000.csv", index=False)
+    _, rows = offsets.run({"evaluation": {"results": str(tmp_path / "results")}, "audit": {}}, apply=True)
+    assert rows[0]["move"] and rows[0]["source"].startswith("refcheck") and usdx.read(song.txt).headers["GAP"] == "1640"

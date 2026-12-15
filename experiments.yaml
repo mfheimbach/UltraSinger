@@ -44,6 +44,16 @@ objective:                # per song: weighted sum (x floor + (1 - floor) x each
     usdx_hard_f1: 0.3333333333333333            # the chart's time); F1 weighs the weaker side: precision ~3x recall at 0.47/0.79
     words_sound: 0.3333333333333333             # metrics/text on the final chart: words in both directions, sound-alikes
 guard: [note_score]       # tuning adopts nothing that makes these significantly worse (paired 95% interval below 0)
+refcheck:                 # us songs --refcheck: every chart against its own audio (RMVPE on the mix, no pipeline)
+  threshold: 0.03         # RMVPE's decode threshold on the mix (RMVPE's own default)
+  wide_s: 20.0            # s; the start shift searched either way
+  fit_here_s: 0.1         # s; "where the chart stands now" (timing noise allowed)
+  min_fit: 0.5            # fit for "it sits on its audio" (calibrate: the report sets it against the vocal stem's ref_fit)
+  min_offset_s: 0.2       # s; a smaller shift is our own noise
+  offset_gain: 0.1        # "offset" only where the shifted fit beats the fit where it stands by this
+  drift_search_s: 1.5     # s; each third's shift searched around the song's
+  max_drift_s: 0.15       # s; thirds wanting shifts further apart than this: drift
+  hop: 0.05               # s; the comparison grid
 audit:                    # us songs --audit: reference charts that do not cover their audio (evaluation/audit.py)
   near_s: 4.0             # chart notes closer than this form one sung stretch
   pad_s: 1.5              # a stretch reaches this far beyond its first and last note

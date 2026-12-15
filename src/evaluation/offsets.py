@@ -3,7 +3,8 @@
     us songs --offsets            what would move (results/offsets/<time>.md); changes nothing
     us songs --offsets --apply    move the #GAP lines; the original files are kept under results/offsets/<time>/
 
-The shift of a song is the median, over its newest stored charts (any configuration), of how late our notes sit
+Songs without stored runs (holdout, test, new ones) take the shift of the newest `us songs --refcheck` report where
+it says "offset". The shift of a song with runs is the median, over its newest stored charts (any configuration), of how late our notes sit
 against the reference overall (metrics.frames.best_offset, searched over +-offset_search_s). It is moved only where
   * it is at least flag_offset_ms (smaller ones mix with our own timing errors),
   * the runs agree on it within offset_agree_ms (one number for the song, not a configuration's quirk),
@@ -48,10 +49,9 @@ def estimate(plan: dict) -> list[dict]:
     fit_keys = (_table(root, "steps", ["song", "gt_sha", "key", "metric"]).query("metric == 'ref_fit'")
                 .groupby(["song", "gt_sha"]).key.last().to_dict() if len(steps) else {})
     rows = []
-    if not len(charts):
-        return rows
-    charts = charts[charts.chart.notna() & (charts.chart != "")]
-    for name, grp in charts.groupby("song"):
+    if len(charts):
+        charts = charts[charts.chart.notna() & (charts.chart != "")]
+    for name, grp in (charts.groupby("song") if len(charts) else []):
         s = known.get(name)
         if s is None:
             continue
@@ -92,8 +92,34 @@ def estimate(plan: dict) -> list[dict]:
             why = "at the edge of the search: further off than offset_search_s"
         rows.append({"song": name, "split": split, "path": s.txt, "offset_ms": off, "spread_ms": spread,
                      "runs": len(vals), "ref_fit": fit, "source": source, "move": not why, "why": why})
+    rows += _from_refcheck(root, known, doc, {r["song"] for r in rows}, p)
     rows.sort(key=lambda r: (not r["move"], r["why"] == "small", -abs(r["offset_ms"])))
     return rows
+
+
+def _from_refcheck(root: str, known: dict, doc: dict, done: set, p: dict) -> list[dict]:
+    """Songs without stored runs (holdout, test, new ones): the newest us songs --refcheck report's "offset" verdicts,
+    for the chart as it is now (the report's song must still have the content it was checked with)."""
+    import glob
+
+    import pandas as pd
+    files = sorted(glob.glob(os.path.join(root, "refcheck", "*.csv")))
+    if not files:
+        return []
+    rc = pd.read_csv(files[-1])
+    stamp = os.path.getmtime(files[-1])
+    out = []
+    for r in rc.itertuples():
+        s = known.get(r.song)
+        if s is None or r.song in done or str(r.verdict) != "offset" or os.path.getmtime(s.txt) > stamp:
+            continue
+        split = doc["songs"].get(r.song, {}).get("split", "?")
+        why = "excluded" if split == "exclude" else ""
+        out.append({"song": r.song, "split": split, "path": s.txt, "offset_ms": float(r.offset_s) * 1000.0,
+                    "spread_ms": float(r.drift_s) * 1000.0 if r.drift_s == r.drift_s else 0.0, "runs": 0,
+                    "ref_fit": None, "source": f"refcheck (fit {r.fit:.2f} vs {r.fit_here:.2f} here)",
+                    "move": not why, "why": why})
+    return out
 
 
 def _wide(root: str, s, key: str | None, p: dict):
