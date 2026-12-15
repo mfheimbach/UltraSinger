@@ -391,7 +391,8 @@ def main(argv=None) -> int:
             for r in rows:
                 if r["why"] != "small":
                     print(f"{'>' if r['move'] else ' '} {r['song'][:50]:50s} {r['split']:8s} {r['offset_ms']:+6.0f} ms "
-                          f"(spread {r['spread_ms']:.0f}, {r['runs']} runs)" + ("" if r["move"] else f"  not moved: {r['why']}"))
+                          f"(from {r['source']}, spread {r['spread_ms']:.0f}, {r['runs']} runs)"
+                          + ("" if r["move"] else f"  not moved: {r['why']}"))
             if moved and not a.apply:
                 print("move them: us songs --offsets --apply")
             return 0

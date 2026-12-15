@@ -753,6 +753,41 @@ def test_offsets_move_the_gap_of_charts_our_notes_sit_off_and_keep_the_originals
     assert "| A - Late | train |" in open(path, encoding="utf-8").read()
 
 
+def test_offsets_take_the_pitch_tracks_shift_for_a_chart_a_longer_intro_put_far_off(tmp_path, monkeypatch):
+    import numpy as np
+    import pandas as pd
+
+    from evaluation import labels, offsets, steps_report, usdx
+    from evaluation.songs import Song
+    from evaluation.store import Store
+    rng = np.random.default_rng(3)
+    pitches = rng.integers(0, 12, 60)
+    body = "".join(f": {20 * k} 16 {int(q)} la\n" for k, q in enumerate(pitches)) + "E\n"   # BPM 300: 1 s per note
+    chart = "#TITLE:x\n#ARTIST:A\n#BPM:300\n#GAP:2000\n" + body
+    d = tmp_path / "A - Intro"
+    d.mkdir()
+    (d / "s.txt").write_text(chart, encoding="utf-8")
+    song = Song("A - Intro", str(d / "s.txt"))
+    monkeypatch.setattr(labels, "current", lambda plan: (type("C", (), {"songs": [(song, "E")], "hard": [], "excluded": []})(),
+                                                         {"songs": {song.name: {"split": "train"}}}))
+    t = np.arange(0, 80, 0.01)                                   # the voice sings 8 s after the chart's notes
+    m = np.full(t.size, np.nan)
+    for k, q in enumerate(pitches):
+        m[(t >= 10.0 + k) & (t < 10.8 + k)] = q + 60
+    Store(str(tmp_path / "results")).put_views(song.name, song.gt_sha(), "k1", [{"position": 3, "step": "pitch.rmvpe",
+        "artifact": "pitch", "data": {"t": [round(float(x), 2) for x in t], "m": [None if np.isnan(x) else float(x) for x in m]}}])
+    ours = "#TITLE:x\n#ARTIST:A\n#BPM:300\n#GAP:5000\n" + body           # our chart: as far as the search goes
+    tables = {"charts": [(song.name, song.gt_sha(), ours, "2026-12-14 10:00:01")],
+              "steps": [(song.name, song.gt_sha(), "k1", "ref_fit", 0.1)]}
+    monkeypatch.setattr(steps_report, "_table", lambda root, tb, cols: pd.DataFrame(
+        [r[:len(cols)] if tb != "steps" or "key" in cols else (r[0], r[1], r[3], r[4]) for r in tables.get(tb, [])],
+        columns=cols) if tb in tables else pd.DataFrame(columns=cols))
+    path, rows = offsets.run({"evaluation": {"results": str(tmp_path / "results")}, "audit": {}}, apply=True)
+    r = rows[0]
+    assert r["move"] and r["source"].startswith("pitch track") and abs(r["offset_ms"] - 8000) <= 50
+    assert abs(float(usdx.read(song.txt).headers["GAP"]) - 10000) <= 50
+
+
 def test_intake_lists_new_and_redownloaded_train_songs_and_only_names_protected_ones(tmp_path, monkeypatch):
     import datetime
     import time

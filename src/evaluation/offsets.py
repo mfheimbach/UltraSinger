@@ -7,8 +7,10 @@ The shift of a song is the median, over its newest stored charts (any configurat
 against the reference overall (metrics.frames.best_offset, searched over +-offset_search_s). It is moved only where
   * it is at least flag_offset_ms (smaller ones mix with our own timing errors),
   * the runs agree on it within offset_agree_ms (one number for the song, not a configuration's quirk),
-  * the chart fits our pitch track of its vocal (ref_fit >= flag_ref_fit, or not measured): a low fit means another
-    version or a voice the tracker loses, which a shift does not mend (us songs --audit says which),
+  * the chart fits our pitch track of its vocal (ref_fit >= flag_ref_fit, or not measured). A low fit that a larger
+    shift mends in the chart's own key (audit.wide_fit: fit >= flag_ref_fit at 0 semitones, within wide_s) is moved
+    by that shift instead: another edit of the audio with a longer or shorter intro. Another key, or no shift that
+    fits, is another version or a voice the tracker loses, which no shift mends (us songs --audit says which),
 and the song is not excluded. A moved chart has a new content hash, so every stored run of it no longer counts and
 the next run measures it again. Thresholds: experiments.yaml audit:.
 """
@@ -25,7 +27,7 @@ import numpy as np
 from evaluation import usdx
 
 DEFAULTS = {"flag_offset_ms": 200.0, "flag_ref_fit": 0.5, "offset_search_s": 3.0, "offset_runs": 5,
-            "offset_agree_ms": 100.0}   # experiments.yaml audit:
+            "offset_agree_ms": 100.0, "wide_s": 20.0}   # experiments.yaml audit:
 ENCODINGS = ("utf-8-sig", "cp1252", "latin-1")
 
 
@@ -43,6 +45,8 @@ def estimate(plan: dict) -> list[dict]:
     steps = _table(root, "steps", ["song", "gt_sha", "metric", "value"])
     fits = (steps[steps.metric == "ref_fit"].groupby(["song", "gt_sha"]).value.median().to_dict()
             if len(steps) else {})
+    fit_keys = (_table(root, "steps", ["song", "gt_sha", "key", "metric"]).query("metric == 'ref_fit'")
+                .groupby(["song", "gt_sha"]).key.last().to_dict() if len(steps) else {})
     rows = []
     if not len(charts):
         return rows
@@ -70,18 +74,39 @@ def estimate(plan: dict) -> list[dict]:
         split = doc["songs"].get(name, {}).get("split", "?")
         off, spread, fit = float(np.median(vals)), float(max(vals) - min(vals)), fits.get((name, sha))
         why = ("" if abs(off) >= p["flag_offset_ms"] else "small")
+        source = "our notes"
         if not why and split == "exclude":
             why = "excluded"
         elif not why and spread > p["offset_agree_ms"]:
             why = f"runs disagree ({spread:.0f} ms)"
         elif not why and fit is not None and fit < p["flag_ref_fit"]:
-            why = f"low fit {fit:.2f}: another version or the tracker loses the voice (us songs --audit)"
+            wide = _wide(root, s, fit_keys.get((name, sha)), p)
+            if wide and wide[0] >= p["flag_ref_fit"] and wide[1] == 0 and abs(wide[2]) * 1000.0 >= p["flag_offset_ms"]:
+                off, spread = wide[2] * 1000.0, 0.0            # the pitch track's shift: beyond the chart search
+                why, source = "", f"pitch track (fit {wide[0]:.2f})"
+            else:
+                what = (f"; best {wide[0]:.2f} at {wide[1]:+d} semitones, {wide[2]:+.1f} s" if wide and wide[0] == wide[0]
+                        else "")
+                why = f"low fit {fit:.2f}{what}: another version or the tracker loses the voice (us songs --audit)"
         elif not why and abs(off) >= float(p["offset_search_s"]) * 1000.0 - 20.0:
             why = "at the edge of the search: further off than offset_search_s"
         rows.append({"song": name, "split": split, "path": s.txt, "offset_ms": off, "spread_ms": spread,
-                     "runs": len(vals), "ref_fit": fit, "move": not why, "why": why})
+                     "runs": len(vals), "ref_fit": fit, "source": source, "move": not why, "why": why})
     rows.sort(key=lambda r: (not r["move"], r["why"] == "small", -abs(r["offset_ms"])))
     return rows
+
+
+def _wide(root: str, s, key: str | None, p: dict):
+    """audit.wide_fit of the chart against the stored pitch track of a measured run: (fit, semitones, seconds)."""
+    from evaluation.audit import wide_fit
+    from evaluation.store import read_views
+    if not key:
+        return None
+    views = read_views(root, s.name, s.gt_sha(), key) or []
+    curve = next((v["data"] for v in views if v.get("artifact") == "pitch" and v.get("data")), None)
+    if not curve:
+        return None
+    return wide_fit(usdx.read(s.txt), curve["t"], [np.nan if x is None else x for x in curve["m"]], float(p["wide_s"]))
 
 
 def _decode(raw: bytes) -> tuple[str, str]:
@@ -145,14 +170,14 @@ def run(plan: dict, apply: bool = False) -> tuple[str, list[dict]]:
            "notes over their newest runs, where it is large, the runs agree and the chart fits the vocal.",
            ("The originals are under " + stem + "/; their stored runs no longer count (new content hash)."
             if apply else "Nothing changed. `us songs --offsets --apply` moves these #GAP lines (originals kept)."), "",
-           "| song | split | offset ms | spread ms | runs | ref_fit | " + ("#GAP old → new | " if apply else "") + "moved? |",
-           "|---|---|---|---|---|---|" + ("---|" if apply else "") + "---|"]
+           "| song | split | offset ms | from | spread ms | runs | ref_fit | " + ("#GAP old → new | " if apply else "") + "moved? |",
+           "|---|---|---|---|---|---|---|" + ("---|" if apply else "") + "---|"]
     for r in rows:
         if r["why"] == "small":
             continue
         fit = f"{r['ref_fit']:.2f}" if r["ref_fit"] is not None else "–"
         gap = (f"{r['gap_old']:g} → {r['gap_new']:g} | " if r.get("gap_new") is not None else "| ") if apply else ""
-        out.append(f"| {r['song']} | {r['split']} | {r['offset_ms']:+.0f} | {r['spread_ms']:.0f} | {r['runs']} | {fit} | "
+        out.append(f"| {r['song']} | {r['split']} | {r['offset_ms']:+.0f} | {r['source']} | {r['spread_ms']:.0f} | {r['runs']} | {fit} | "
                    f"{gap}{'yes' if r['move'] else 'no: ' + r['why']} |")
     with open(stem + ".md", "w", encoding="utf-8") as f:
         f.write("\n".join(out) + "\n")
