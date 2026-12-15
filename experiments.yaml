@@ -306,6 +306,22 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  audit5:                 # the working best on corrected references (2026-12-15: 34 charts' #GAP moved, 3 relabelled; 6 of
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # these 30 among them): audit4 again,
+    configs:                                                        # plus key quantization and the beat grid left out
+      current: []
+      without_trim: [notes.trim_ends.enabled=false]
+      without_lyrics: [lyrics.lrclib.enabled=false, words.lyrics_first.enabled=false]
+      without_slots: [segment.onto_notes.min_slot=0.0, segment.onto_notes.pause=0.8, segment.onto_notes.max_shift=1.5, segment.onto_notes.skip_note=0.3, segment.onto_notes.no_note=0.8, segment.onto_notes.split=0.1]
+      without_claim: [segment.game.claim_gap=0.0]
+      without_onto: [segment.onto_notes.enabled=false]
+      without_key: [notes.quantize_key.enabled=false]
+      without_beats: [beats.enabled=false]
+      with_snap: [segment.snap_voicing.enabled=true]
+      with_context: [notes.pitch_context.enabled=true]
+    reference: current
+    early_stop: false
+    report: [paired]
   trim_f1:                # "Note ends trimmed to the voice" (tuned 2026-12-11) under F1, on audit4's songs (current is stored):
     songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # is it in the base for the night tuning?
     configs:
