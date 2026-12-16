@@ -369,6 +369,8 @@ def run(m: Metric, gt, kind: str, data, trace: bool = False, root: str | None = 
     except MetricsError:
         raise
     except Exception as e:  # noqa: BLE001
+        if os.environ.get("ULTRASINGER_METRICS_TRACE"):           # scripts/why_metrics.py: the full traceback
+            raise
         f, ln = _locate(e, root) if root else (None, None)
         raise MetricsError(f"{stage}: {type(e).__name__}: {e}", f, ln) from None
     total = float(p["cost"].sum()) if len(p) else 0.0
