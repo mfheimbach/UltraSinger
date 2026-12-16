@@ -994,7 +994,9 @@ def test_offsets_take_a_refcheck_offset_for_a_song_without_runs(tmp_path, monkey
     rc = tmp_path / "results" / "refcheck"
     rc.mkdir(parents=True)
     time.sleep(0.01)
+    ok = [{"song": f"B - {k}", "split": "train", "verdict": "ok", "fit": 0.8, "fit_here": 0.8, "offset_s": 0.05,
+           "drift_s": 0.05} for k in range(3)]                          # the tracker's own lag: +50 ms
     pd.DataFrame([{"song": song.name, "split": "holdout", "verdict": "offset", "fit": 0.8, "fit_here": 0.3,
-                   "offset_s": 0.64, "drift_s": 0.05}]).to_csv(rc / "20261215-090000.csv", index=False)
+                   "offset_s": 0.64, "drift_s": 0.05}] + ok).to_csv(rc / "20261215-090000.csv", index=False)
     _, rows = offsets.run({"evaluation": {"results": str(tmp_path / "results")}, "audit": {}}, apply=True)
-    assert rows[0]["move"] and rows[0]["source"].startswith("refcheck") and usdx.read(song.txt).headers["GAP"] == "1640"
+    assert rows[0]["move"] and rows[0]["source"].startswith("refcheck") and usdx.read(song.txt).headers["GAP"] == "1590"

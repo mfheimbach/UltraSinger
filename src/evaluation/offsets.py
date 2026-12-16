@@ -3,8 +3,9 @@
     us songs --offsets            what would move (results/offsets/<time>.md); changes nothing
     us songs --offsets --apply    move the #GAP lines; the original files are kept under results/offsets/<time>/
 
-Songs without stored runs (holdout, test, new ones) take the shift of the newest `us songs --refcheck` report where
-it says "offset". The shift of a song with runs is the median, over its newest stored charts (any configuration), of how late our notes sit
+The newest `us songs --refcheck` report decides every song it checked (chart unchanged since): its "offset" shift,
+net of the tracker's own lag, moves the chart where at least min_offset_s (refcheck:). Songs it has not checked fall
+back to our own notes: the median, over its newest stored charts (any configuration), of how late our notes sit
 against the reference overall (metrics.frames.best_offset, searched over +-offset_search_s). It is moved only where
   * it is at least flag_offset_ms (smaller ones mix with our own timing errors),
   * the runs agree on it within offset_agree_ms (one number for the song, not a configuration's quirk),
@@ -29,6 +30,7 @@ from evaluation import usdx
 
 DEFAULTS = {"flag_offset_ms": 200.0, "flag_ref_fit": 0.5, "offset_search_s": 3.0, "offset_runs": 5,
             "offset_agree_ms": 100.0, "wide_s": 20.0}   # experiments.yaml audit:
+DEFAULTS_RC = {"min_offset_s": 0.2}   # experiments.yaml refcheck:
 ENCODINGS = ("utf-8-sig", "cp1252", "latin-1")
 
 
@@ -48,12 +50,12 @@ def estimate(plan: dict) -> list[dict]:
             if len(steps) else {})
     fit_keys = (_table(root, "steps", ["song", "gt_sha", "key", "metric"]).query("metric == 'ref_fit'")
                 .groupby(["song", "gt_sha"]).key.last().to_dict() if len(steps) else {})
-    rows = []
+    rows, checked = _from_refcheck(root, known, doc, {**DEFAULTS_RC, **(plan.get("refcheck") or {})})
     if len(charts):
         charts = charts[charts.chart.notna() & (charts.chart != "")]
     for name, grp in (charts.groupby("song") if len(charts) else []):
         s = known.get(name)
-        if s is None:
+        if s is None or name in checked:           # the reference check decides: it is independent of our pipeline
             continue
         sha = s.gt_sha()
         mine = grp[grp.gt_sha == sha].sort_values("created").tail(int(p["offset_runs"]))
@@ -92,34 +94,42 @@ def estimate(plan: dict) -> list[dict]:
             why = "at the edge of the search: further off than offset_search_s"
         rows.append({"song": name, "split": split, "path": s.txt, "offset_ms": off, "spread_ms": spread,
                      "runs": len(vals), "ref_fit": fit, "source": source, "move": not why, "why": why})
-    rows += _from_refcheck(root, known, doc, {r["song"] for r in rows}, p)
     rows.sort(key=lambda r: (not r["move"], r["why"] == "small", -abs(r["offset_ms"])))
     return rows
 
 
-def _from_refcheck(root: str, known: dict, doc: dict, done: set, p: dict) -> list[dict]:
-    """Songs without stored runs (holdout, test, new ones): the newest us songs --refcheck report's "offset" verdicts,
-    for the chart as it is now (the report's song must still have the content it was checked with)."""
+def _from_refcheck(root: str, known: dict, doc: dict, p: dict) -> tuple[list[dict], set]:
+    """The newest `us songs --refcheck` report decides every song it checked whose chart is unchanged since: it does
+    not depend on our pipeline. Its shift is taken net of the tracker's own lag (the median shift of the songs it
+    found ok: a pitch tracker hears a sung note a little after the chart's syllable starts). Returns (rows to show,
+    the songs it decided)."""
     import glob
 
     import pandas as pd
     files = sorted(glob.glob(os.path.join(root, "refcheck", "*.csv")))
     if not files:
-        return []
+        return [], set()
     rc = pd.read_csv(files[-1])
     stamp = os.path.getmtime(files[-1])
-    out = []
-    for r in rc.itertuples():
+    verdict = rc.verdict.astype(str).str.split(":").str[0]
+    lag = float(rc.offset_s[verdict == "ok"].median()) if (verdict == "ok").any() else 0.0
+    out, checked = [], set()
+    for r, v in zip(rc.itertuples(), verdict):
         s = known.get(r.song)
-        if s is None or r.song in done or str(r.verdict) != "offset" or os.path.getmtime(s.txt) > stamp:
+        if s is None or os.path.getmtime(s.txt) > stamp:
             continue
+        checked.add(r.song)
+        if v != "offset":
+            continue
+        net = float(r.offset_s) - lag
         split = doc["songs"].get(r.song, {}).get("split", "?")
-        why = "excluded" if split == "exclude" else ""
-        out.append({"song": r.song, "split": split, "path": s.txt, "offset_ms": float(r.offset_s) * 1000.0,
+        why = ("excluded" if split == "exclude" else
+               f"small after the tracker's lag ({lag * 1000:+.0f} ms)" if abs(net) < p["min_offset_s"] else "")
+        out.append({"song": r.song, "split": split, "path": s.txt, "offset_ms": net * 1000.0,
                     "spread_ms": float(r.drift_s) * 1000.0 if r.drift_s == r.drift_s else 0.0, "runs": 0,
                     "ref_fit": None, "source": f"refcheck (fit {r.fit:.2f} vs {r.fit_here:.2f} here)",
                     "move": not why, "why": why})
-    return out
+    return out, checked
 
 
 def _wide(root: str, s, key: str | None, p: dict):
