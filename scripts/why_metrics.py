@@ -2,6 +2,7 @@
 
     python scripts/why_metrics.py "Making Your Mind Up"          # the newest stored run of that song
     python scripts/why_metrics.py "Making Your Mind Up" KEY      # a given run (jobs.csv, the error's log line)
+    python scripts/why_metrics.py "Making Your Mind Up" --all    # every stored run, newest first; stops at the first error
 """
 
 from __future__ import annotations
@@ -28,13 +29,17 @@ def main() -> None:
     s = hits[0]
     charts = _table(plan["evaluation"]["results"], "charts", ["song", "gt_sha", "key", "chart", "created"])
     mine = charts[(charts.song == s.name) & (charts.gt_sha == s.gt_sha())].sort_values("created")
-    if len(sys.argv) > 2:
+    every = len(sys.argv) > 2 and sys.argv[2] == "--all"
+    if len(sys.argv) > 2 and not every:
         mine = mine[mine.key == sys.argv[2]]
     if not len(mine):
         raise SystemExit(f"no stored run of {s.name}")
-    print(f"{s.name}, run {mine.key.iloc[-1]} ({mine.created.iloc[-1]})")
-    m = chart_metrics(usdx.read(s.txt), mine.chart.iloc[-1], params=plan.get("metrics"))
-    print(f"no error: {len(m)} metrics")
+    gt = usdx.read(s.txt)
+    rows = list(mine.iloc[::-1].itertuples()) if every else [mine.iloc[-1]]
+    for i, r in enumerate(rows):
+        print(f"{s.name}, run {r.key} ({r.created})" + (f"  [{i + 1}/{len(rows)}]" if every else ""), flush=True)
+        m = chart_metrics(gt, r.chart, params=plan.get("metrics"))
+    print(f"no error: {len(m)} metrics" + (f" in each of {len(rows)} runs" if every else ""))
 
 
 if __name__ == "__main__":
