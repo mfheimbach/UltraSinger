@@ -1135,5 +1135,5 @@ runner:                   # stage workers (src/pipeline/workers.py): limits rela
   memory_growth: 1.5      # ... or when its RAM / GPU memory exceeds this x its use after the first call
   gpu_share: 0.9          # GPU workers alive together use at most this share of the card
   cpu_workers: auto       # CPU worker pool (any CPU stage): auto = CPU cores - 2 ...
-  ram_share: 0.8          # ... and no more than fit this share of the RAM at their measured size
+  ram_share: 0.6          # ... and no more than fit this share of the RAM at their measured size (0.8 froze the machine, 2026-12-16)
   timeout: {factor: 20, min_s: 120, first_call_s: 3600}   # factor x this machine's estimate; without one: first_call_s
