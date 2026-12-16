@@ -1,8 +1,0 @@
-# us queue queues/slots_wide.yaml --detach   (about 12 h, like the last run of this group: through the night into noon)
-# "lyrics first and word slots (joint)" again, its ranges widened where the F1 pick sat at the top, on the new base
--
-  - tune --groups "lyrics first and word slots (joint)" --with lyrics.lrclib.enabled=true words.lyrics_first.enabled=true --songs 2 --trials 2 --no-promote
-  - tune --groups "lyrics first and word slots (joint)" --with lyrics.lrclib.enabled=true words.lyrics_first.enabled=true --songs 15 --no-promote
--
-  - exp slots_wide_fresh --songs 1
-  - exp slots_wide_fresh
