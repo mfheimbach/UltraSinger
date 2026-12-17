@@ -782,11 +782,31 @@ def test_timing_curve_paired_steps_on_the_same_held_out_songs(monkeypatch):
         late = rng.uniform(0.0, 0.3, len(starts))
         xs = tt.features(starts, starts + 1.15 + late, np.full(len(starts), 60.0), t, m)
         rows.append(ttr.SongRows(f"s{k}", xs, np.column_stack([np.zeros(len(starts)), -late])))
-    monkeypatch.setattr(ttr, "collect", lambda plan, tap, fit: rows)
+    monkeypatch.setattr(ttr, "collect", lambda plan, tap, fit, clean=False: rows)
     out = ttr.curve({}, "notes.merge", fractions=(0.25, 1.0), repeats=2, leaf=5, trees=30)
     assert [r["share"] for r in out] == [0.25, 1.0] and out[0]["songs"] < out[1]["songs"] == 21
     assert "end_step" not in out[0] and "end_step" in out[1] and out[1]["held"] == 9
     assert out[1]["end_ms"] < out[1]["end_before_ms"]
+
+
+def test_timing_clean_pairs_drop_split_notes_and_views_moved_by_a_tree():
+    import numpy as np
+
+    from evaluation import timing_train as ttr
+    from modules.Midi import timing_tree as tt
+    ours = [(0.0, 1.0), (1.2, 2.0), (3.0, 4.0)]
+    ref = [(0.1, 0.9), (1.1, 1.5), (1.5, 2.1), (3.1, 3.9)]          # our second note is split in the chart
+    pr = ttr.pairs(ours, ref)
+    assert (1, 1) in pr or (1, 2) in pr
+    assert ttr.clean_pairs(ours, ref, pr) == [(0, 0), (2, 3)]
+    views = [{"position": 3, "step": "notes.merge", "artifact": "notes"},
+             {"position": 4, "step": "notes.timing_tree_merged", "artifact": "notes"},
+             {"position": 6, "step": "notes.calibrate", "artifact": "notes"}]
+    assert ttr.moved_by_tree(views, views[2]) and not ttr.moved_by_tree(views, views[0])
+    notes = [seg("C4", 0.0, 1.0, "a "), seg("C4", 2.0, 3.0, "b ")]
+    tt.apply(notes, np.array([[0.1, 0.1], [0.1, 0.1]]), shrink=1.0, max_shift=0.3, min_len=0.05, starts=True,
+             ends=True, end_shrink=0.0)                             # separate shares: starts move, ends stay
+    assert [(round(n.start, 3), n.end) for n in notes] == [(0.1, 1.0), (2.1, 3.0)]
 
 
 def test_timing_pairs_are_mutual_best_overlaps():

@@ -372,6 +372,32 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  train_steps_without_tree:   # every train song measured with --steps, the working best without the timing tree: fresh
+    songs: {split: train}      # views for the tree's training at every tap (also after calibrate, which needs notes no tree moved)
+    configs:
+      current: [notes.timing_tree_merged.enabled=false]
+    report: []
+  tree_round2:            # timing tree, round two (untuned, audit5's songs): the same tree on fresh views; only clean pairs
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # (no split or merged notes); after
+    configs:                                                        # the global offset (tap notes.calibrate) in place of the merge
+      current: []
+      merged_new: ['notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge_new.fold{fold}.npz']
+      merged_clean: ['notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge_clean.fold{fold}.npz']
+      after_offset: [notes.timing_tree_merged.enabled=false, notes.timing_tree_late.enabled=true, 'notes.timing_tree_late.model=~/.cache/ultrasinger/models/timing_tree.calibrate.fold{fold}.npz']
+      after_offset_clean: [notes.timing_tree_merged.enabled=false, notes.timing_tree_late.enabled=true, 'notes.timing_tree_late.model=~/.cache/ultrasinger/models/timing_tree.calibrate_clean.fold{fold}.npz']
+    reference: current
+    early_stop: false
+    report: [paired]
+  tree_round2_confirm:    # the two joint tunings of round two (separate start and end shares), on the second fresh batch
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}
+    configs:
+      current: []
+      merged_tuned: {candidate: timing tree after merge (joint), pick: true}
+      after_offset_tuned: {candidate: timing tree after the global offset (joint), pick: true}
+      merged_clean: ['notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge_clean.fold{fold}.npz']
+    reference: current
+    early_stop: false
+    report: [paired]
   trim_f1:                # "Note ends trimmed to the voice" (tuned 2026-12-11) under F1, on audit4's songs (current is stored):
     songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # is it in the base for the night tuning?
     configs:
@@ -747,7 +773,7 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
   - name: timing tree after merge (joint)   # the tree's share and limits with what else moves edges: the global offset
     with: [notes.timing_tree_merged.enabled=true, 'notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge.fold{fold}.npz']   # and end extension (redundant with the tree, Mo) and the end trim
     trials: 80
-    params: [notes.timing_tree_merged.shrink, notes.timing_tree_merged.max_shift, notes.timing_tree_merged.min_len, notes.timing_tree_merged.min_gap, notes.timing_tree_merged.starts, notes.timing_tree_merged.ends, notes.timing_tree_merged.line_gaps_before, notes.calibrate.offset, notes.calibrate.end_extension, notes.trim_ends.enabled, notes.trim_ends.share, notes.trim_ends.max_trim]
+    params: [notes.timing_tree_merged.shrink, notes.timing_tree_merged.end_shrink, notes.timing_tree_merged.max_shift, notes.timing_tree_merged.min_len, notes.timing_tree_merged.min_gap, notes.timing_tree_merged.starts, notes.timing_tree_merged.ends, notes.timing_tree_merged.line_gaps_before, notes.calibrate.offset, notes.calibrate.end_extension, notes.trim_ends.enabled, notes.trim_ends.share, notes.trim_ends.max_trim]
   - name: timing tree after GAME (joint)   # the tree's share and limits with note timing and the trim after it
     with: [notes.timing_tree.enabled=true, 'notes.timing_tree.model=~/.cache/ultrasinger/models/timing_tree.game_pitch.fold{fold}.npz']
     trials: 80
@@ -756,6 +782,10 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     with: [notes.timing_tree_late.enabled=true, notes.trim_ends.enabled=false, 'notes.timing_tree_late.model=~/.cache/ultrasinger/models/timing_tree.calibrate.fold{fold}.npz']
     trials: 80
     params: [notes.timing_tree_late.shrink, notes.timing_tree_late.max_shift, notes.timing_tree_late.min_len, notes.timing_tree_late.min_gap, notes.timing_tree_late.starts, notes.timing_tree_late.ends, notes.calibrate.offset, notes.calibrate.end_extension]
+  - name: timing tree after the global offset (joint)   # the tree learns where notes end up after the global offset (in place of
+    with: [notes.timing_tree_merged.enabled=false, notes.timing_tree_late.enabled=true, 'notes.timing_tree_late.model=~/.cache/ultrasinger/models/timing_tree.calibrate.fold{fold}.npz']   # the tree after the merge), tuned with
+    trials: 80                                     # the offset, the end extension and the end trim after it (2026-12-17)
+    params: [notes.timing_tree_late.shrink, notes.timing_tree_late.end_shrink, notes.timing_tree_late.max_shift, notes.timing_tree_late.min_len, notes.timing_tree_late.min_gap, notes.timing_tree_late.starts, notes.timing_tree_late.ends, notes.timing_tree_late.line_gaps_before, notes.calibrate.offset, notes.calibrate.end_extension, notes.trim_ends.enabled, notes.trim_ends.share, notes.trim_ends.max_trim]
   - name: edges and timing (joint)   # both move note edges; the precision terms weigh more since 2026-12-10
     trials: 100
     params: [notes.snap_edges.enabled, notes.snap_edges.max_shift, notes.snap_edges.conf, notes.snap_edges.min_gap, notes.snap_edges.min_len, notes.calibrate.offset, notes.calibrate.end_extension, notes.calibrate.min_len]

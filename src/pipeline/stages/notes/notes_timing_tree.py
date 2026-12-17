@@ -19,7 +19,8 @@ class TimingTree(Stage):
     @dataclass
     class Params:
         model: str
-        shrink: float
+        shrink: float               # share of the start correction
+        end_shrink: float           # share of the end correction
         max_shift: float
         min_len: float
         min_gap: float
@@ -53,7 +54,8 @@ class TimingTree(Stage):
             for n in pitched:
                 if not hasattr(n, "gap_start"):
                     n.gap_start, n.gap_end = float(n.start), float(n.end)
-        ms, me = tt.apply(pitched, model.predict(x), p.shrink, p.max_shift, p.min_len, p.starts, p.ends, p.min_gap)
+        ms, me = tt.apply(pitched, model.predict(x), p.shrink, p.max_shift, p.min_len, p.starts, p.ends, p.min_gap,
+                          p.end_shrink)
         logging.getLogger("ultrasinger.stages").info(
             f"notes.timing_tree ({model.info.get('tap')}): {ms} starts, {me} ends moved of {len(pitched)}")
         return {"notes": notes}

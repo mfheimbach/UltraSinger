@@ -214,6 +214,8 @@ def parser() -> argparse.ArgumentParser:
                     "train songs (same songs kept aside); timing: held-out start/end error on 1/8 .. all of the songs "
                     "(--repeats splits): does the model want more songs? Writes no model")
     tr.add_argument("--repeats", type=int, default=5, help="timing --curve: repeats with other songs kept aside")
+    tr.add_argument("--clean", action="store_true", help="timing: learn only from note pairs without split or merged "
+                    "notes (each overlaps no other note of the other side)")
     tr.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     tr.add_argument("--out", help="model file (default: ~/.cache/ultrasinger/models/<model>.npz; outside the repository)")
     tr.add_argument("--trees", type=int, default=300)
@@ -494,7 +496,8 @@ def main(argv=None) -> int:
             print(f"learning curve of the timing tree after {a.tap}: held-out median |error| in ms, mean over "
                   f"{a.repeats} repeats (sd); step: paired change to the next smaller share")
             print("| share | train songs | notes | start | start step | end | end step |\n|---|---|---|---|---|---|---|")
-            rows = ttr.curve(plan, a.tap, repeats=a.repeats, depth=a.depth, leaf=a.leaf, trees=a.trees, only=only)
+            rows = ttr.curve(plan, a.tap, repeats=a.repeats, depth=a.depth, leaf=a.leaf, trees=a.trees, only=only,
+                             clean=a.clean)
             for r in rows:
                 st_ = f"{r['start_step']:+.1f} ({r['start_step_sd']:.1f})" if "start_step" in r else ""
                 en_ = f"{r['end_step']:+.1f} ({r['end_step_sd']:.1f})" if "end_step" in r else ""
@@ -505,9 +508,9 @@ def main(argv=None) -> int:
                   f"({r['held']} songs kept aside per repeat)")
             return 0
         default = ttr.DEFAULT_MODEL.replace(".npz", f".{a.tap.split('.')[-1]}.npz")
-        for path, ex in _folds(plan, a.out or default, a.cross_fit):
+        for path, ex in _folds(plan, os.path.expanduser(a.out) if a.out else default, a.cross_fit):
             r = ttr.train(plan, a.tap, path, depth=a.depth, leaf=a.leaf, trees=a.trees, min_songs=a.min_songs,
-                          exclude=ex, only=only)
+                          exclude=ex, only=only, clean=a.clean)
             print(f"timing tree after {r['tap']}: {r['model']} ({r['songs']} train songs, {r['notes']} notes)")
             for k, v in r["validation"].items():
                 print(f"  {k:5s} on {r['validation_songs']} held-out songs: median |error| {v['before_ms']:.0f} -> "

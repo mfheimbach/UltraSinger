@@ -52,7 +52,15 @@ def pairs(ours: list, ref: list) -> list[tuple[int, int]]:
     return out
 
 
-def song_rows(name: str, gt, notes_view: list, pitch_view: dict, min_ref_fit: float) -> SongRows | None:
+def clean_pairs(ours: list, ref: list, pr: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """The pairs whose two notes overlap no other note of the other side (no split or merged notes)."""
+    def hits(a, others):
+        return sum(min(a[1], o[1]) - max(a[0], o[0]) > 0 for o in others)
+    return [(i, j) for i, j in pr if hits(ours[i], ref) == 1 and hits(ref[j], ours) == 1]
+
+
+def song_rows(name: str, gt, notes_view: list, pitch_view: dict, min_ref_fit: float,
+              clean: bool = False) -> SongRows | None:
     from evaluation import usdx
     from evaluation.metrics.steps import ULTRASTAR_C4_MIDI, reference_fit
     t = np.asarray(pitch_view["t"], float)
@@ -77,6 +85,8 @@ def song_rows(name: str, gt, notes_view: list, pitch_view: dict, min_ref_fit: fl
     p = np.array([r[2] + ULTRASTAR_C4_MIDI for r in ours], float)
     x = tt.features(s, e, p, t, m)
     pr = pairs([(a, b) for a, b in zip(s, e)], ref)
+    if clean:
+        pr = clean_pairs(list(zip(s, e)), ref, pr)
     if not pr:
         return None
     i, j = np.array([a for a, _ in pr]), np.array([b for _, b in pr])
@@ -85,8 +95,10 @@ def song_rows(name: str, gt, notes_view: list, pitch_view: dict, min_ref_fit: fl
     return SongRows(name, x[i][keep], y[keep])
 
 
-def collect(plan: dict, tap: str, min_ref_fit: float = 0.5) -> list[SongRows]:
-    """Rows of every current train song with stored views of `tap`'s notes (its newest such run)."""
+def collect(plan: dict, tap: str, min_ref_fit: float = 0.5, clean: bool = False) -> list[SongRows]:
+    """Rows of every current train song with stored views of `tap`'s notes (its newest such run without a timing
+    tree before the tap: the tree learns from notes no tree has moved). clean: only pairs without split or merged
+    notes."""
     from evaluation import usdx
     from evaluation.songs import songs as select
     from evaluation.steps_report import _table
@@ -106,9 +118,9 @@ def collect(plan: dict, tap: str, min_ref_fit: float = 0.5) -> list[SongRows]:
             views = read_views(root, name, sha, key) or []
             notes = next((v for v in views if v["step"] == tap and v["artifact"] == "notes"), None)
             pitch = next((v for v in views if v["artifact"] == "pitch"), None)
-            if notes is None or pitch is None:
+            if notes is None or pitch is None or moved_by_tree(views, notes):
                 continue
-            rows = song_rows(name, usdx.read(s.txt), notes["data"], pitch["data"], min_ref_fit)
+            rows = song_rows(name, usdx.read(s.txt), notes["data"], pitch["data"], min_ref_fit, clean)
             if rows is not None and len(rows.y):
                 out.append(rows)
             found = True
@@ -117,6 +129,11 @@ def collect(plan: dict, tap: str, min_ref_fit: float = 0.5) -> list[SongRows]:
     if missing:
         log.info(f"timing: {missing} train songs have no stored views of {tap!r} (measure them with --steps)")
     return out
+
+
+def moved_by_tree(views: list[dict], tap_view: dict) -> bool:
+    """A timing tree ran before the tap in this run."""
+    return any(v["step"].startswith("notes.timing_tree") and v["position"] < tap_view["position"] for v in views)
 
 
 def _fit(rows: list[SongRows], depth: int, leaf: int, trees: int, seed: int) -> tt.TimingModel:
@@ -147,10 +164,10 @@ def evaluate(model: tt.TimingModel, rows: list[SongRows]) -> dict:
 
 def train(plan: dict, tap: str, out: str = DEFAULT_MODEL, depth: int = 4, leaf: int = 200, trees: int = 200,
           seed: int = 0, min_songs: int = 30, validation: float = 0.2, min_ref_fit: float = 0.5, exclude=None,
-          only=None) -> dict:
+          only=None, clean: bool = False) -> dict:
     """Collect, check on a seeded fifth of the songs (fit on the rest), then fit on all and save.
     exclude: songs left out (cross-fitting: one fold); only: the songs that may teach."""
-    rows = [r for r in collect(plan, tap, min_ref_fit) if r.song not in (exclude or ())
+    rows = [r for r in collect(plan, tap, min_ref_fit, clean) if r.song not in (exclude or ())
             and (only is None or r.song in only)]
     if len(rows) < min_songs:
         raise SystemExit(f"timing: {len(rows)} train songs with stored views of {tap!r}, {min_songs} needed")
@@ -161,18 +178,19 @@ def train(plan: dict, tap: str, out: str = DEFAULT_MODEL, depth: int = 4, leaf: 
     check = evaluate(_fit(a, depth, leaf, trees, seed), b)
     model = _fit(rows, depth, leaf, trees, seed)
     model.info = {"tap": tap, "songs": len(rows), "notes": int(sum(len(r.y) for r in rows)), "depth": depth,
-                  "leaf": leaf, "trees": trees, "seed": seed, "validation": check}
+                  "leaf": leaf, "trees": trees, "seed": seed, "clean": clean, "validation": check}
     model.save(out)
     return {"model": out, "tap": tap, "songs": len(rows), "notes": model.info["notes"], "validation_songs": len(b),
             "validation": check}
 
 
 def curve(plan: dict, tap: str, fractions=(0.125, 0.25, 0.5, 0.75, 1.0), repeats: int = 5, depth: int = 4,
-          leaf: int = 200, trees: int = 200, validation: float = 0.3, min_ref_fit: float = 0.5, only=None) -> list[dict]:
+          leaf: int = 200, trees: int = 200, validation: float = 0.3, min_ref_fit: float = 0.5, only=None,
+          clean: bool = False) -> list[dict]:
     """Learning curve: per repeat a seeded share of the songs is kept aside and the tree is fitted on growing
     shares of the rest (each share contains the smaller ones); held-out median |error| of starts and ends.
     Same held-out songs within a repeat, so the steps between shares are paired. Writes no model."""
-    rows = [r for r in collect(plan, tap, min_ref_fit) if only is None or r.song in only]
+    rows = [r for r in collect(plan, tap, min_ref_fit, clean) if only is None or r.song in only]
     if len(rows) < 20:
         raise SystemExit(f"timing: {len(rows)} train songs with stored views of {tap!r}, too few for a curve")
     by = {r.song: r for r in rows}

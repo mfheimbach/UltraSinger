@@ -1,0 +1,25 @@
+# us queue queues/tree_round2.yaml --detach   (about 7-8 h; GPU first: every train song again, then CPU)
+# 1. fresh step views of every train song, the working best without the timing tree (GAME runs again: word slots changed)
+-
+  - exp train_steps_without_tree --songs 2 --steps
+  - exp train_steps_without_tree --steps
+# 2. trees from these views: after the merge as before, only clean pairs, and after the global offset (also clean)
+-
+  - train timing --tap notes.merge --cross-fit --out ~/.cache/ultrasinger/models/timing_tree.merge_new.npz
+  - train timing --tap notes.merge --cross-fit --clean --out ~/.cache/ultrasinger/models/timing_tree.merge_clean.npz
+  - train timing --tap notes.calibrate --cross-fit
+  - train timing --tap notes.calibrate --cross-fit --clean --out ~/.cache/ultrasinger/models/timing_tree.calibrate_clean.npz
+  - exp tree_round2 --songs 1
+  - exp tree_round2
+# 3. the tree after the merge with separate start and end shares, tuned with the offset, end extension and trim (smoke first)
+-
+  - tune --groups "timing tree after merge (joint)" --with notes.timing_tree_merged.enabled=true notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge.fold{fold}.npz --songs 2 --trials 2 --no-promote
+  - tune --groups "timing tree after merge (joint)" --with notes.timing_tree_merged.enabled=true notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge.fold{fold}.npz --songs 15 --no-promote
+# 4. the tree after the global offset in its place, tuned the same way
+-
+  - tune --groups "timing tree after the global offset (joint)" --with notes.timing_tree_merged.enabled=false notes.timing_tree_late.enabled=true notes.timing_tree_late.model=~/.cache/ultrasinger/models/timing_tree.calibrate.fold{fold}.npz --songs 2 --trials 2 --no-promote
+  - tune --groups "timing tree after the global offset (joint)" --with notes.timing_tree_merged.enabled=false notes.timing_tree_late.enabled=true notes.timing_tree_late.model=~/.cache/ultrasinger/models/timing_tree.calibrate.fold{fold}.npz --songs 15 --no-promote
+# 5. both picks and the clean tree on the second fresh batch
+-
+  - exp tree_round2_confirm --songs 1
+  - exp tree_round2_confirm

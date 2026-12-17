@@ -180,15 +180,16 @@ def from_sklearn(regressors: list, check: np.ndarray) -> TimingModel:
 
 
 def apply(notes, pred: np.ndarray, shrink: float, max_shift: float, min_len: float, starts: bool, ends: bool,
-          min_gap: float = 0.0) -> tuple[int, int]:
-    """Moves each note's edges by shrink x its predicted correction (at most max_shift); a note keeps min_len,
+          min_gap: float = 0.0, end_shrink: float | None = None) -> tuple[int, int]:
+    """Moves each note's edges by shrink x its predicted correction (ends: end_shrink, default shrink; at most
+    max_shift); a note keeps min_len,
     never overlaps its neighbours (a gap of at least min_gap where they did not touch). Returns (starts, ends)
     moved."""
     n = len(notes)
     if n == 0:
         return 0, 0
     ds = np.clip(shrink * pred[:, 0], -max_shift, max_shift) if starts else np.zeros(n)
-    de = np.clip(shrink * pred[:, 1], -max_shift, max_shift) if ends else np.zeros(n)
+    de = np.clip((shrink if end_shrink is None else end_shrink) * pred[:, 1], -max_shift, max_shift) if ends else np.zeros(n)
     old = [(x.start, x.end) for x in notes]
     touched = [i > 0 and old[i][0] - old[i - 1][1] < 1e-6 for i in range(n)]
     for i, x in enumerate(notes):

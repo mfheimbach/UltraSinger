@@ -862,7 +862,11 @@ stages:
         doc: the trained tree for the step this one runs after (us train timing --tap; kept outside the repository)
       shrink:
         value: 1.0
-        doc: share of the predicted correction applied
+        doc: share of the predicted start correction applied
+        space: {low: 0.0, high: 1.5}
+      end_shrink:
+        value: 1.0
+        doc: share of the predicted end correction applied
         space: {low: 0.0, high: 1.5}
       max_shift:
         value: 0.2
