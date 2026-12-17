@@ -212,11 +212,63 @@ def _follow_bars(held: dict, log: str, poll: float, out) -> int:
     return 0
 
 
+def queue_running(results: str) -> int:
+    """The pid of the running queue (results/queue/queue.lock), else 0."""
+    with contextlib.suppress(OSError, ValueError):
+        with open(os.path.join(results, "queue", "queue.lock"), encoding="utf-8") as f:
+            pid = int(f.read().strip() or 0)
+        if pid and _alive(pid):
+            return pid
+    return 0
+
+
+def _queue_out(results: str, pid: int) -> str | None:
+    """The queue's output file: where its stdout goes (Linux), else the newest .out."""
+    with contextlib.suppress(OSError):
+        target = os.readlink(f"/proc/{pid}/fd/1")
+        if target.endswith(".out") and os.path.isfile(target):
+            return target
+    import glob
+    outs = sorted(glob.glob(os.path.join(results, "queue", "*.out")), key=os.path.getmtime)
+    return outs[-1] if outs else None
+
+
+def _follow_queue(results: str, pid: int, poll: float, out) -> int:
+    """Follow a running queue's output (every step: experiments, tunings, training) until the queue ends; while
+    one of its steps holds a run with a terminal attached, that step's bars."""
+    import time
+    path = _queue_out(results, pid)
+    print(f"following the queue (pid {pid}): {path or 'no output file found'}", file=out)
+    if not path:
+        return 1
+    with open(path, encoding="utf-8", errors="replace") as f:
+        out.write("".join(f.readlines()[-20:]))
+        out.flush()
+        while True:
+            held = active(results)
+            if held and out.isatty():
+                _follow_bars(held, held.get("log") or latest_log(results), poll, out)
+                f.seek(0, os.SEEK_END)
+                continue
+            chunk = f.read()
+            if chunk:
+                out.write(chunk)
+                out.flush()
+            elif not _alive(pid):
+                out.write(f.read())
+                print(f"\nqueue finished: {path}", file=out)
+                return 0
+            else:
+                time.sleep(poll)
+
+
 def follow(results: str, poll: float = 1.0, out=sys.stdout) -> int:
     """Watch the running run (bars in a terminal, else its log as it grows) until it ends; with no
     run active, show the end of the last log."""
     import time
     held = active(results)
+    if not held and (q := queue_running(results)):    # a queue between runs or in a step without a run lock (training)
+        return _follow_queue(results, q, poll, out)
     log = (held or {}).get("log") or latest_log(results)
     if not log or not os.path.exists(log):
         print("no background run (start one with --detach)", file=out)

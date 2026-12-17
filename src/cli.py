@@ -190,7 +190,7 @@ def parser() -> argparse.ArgumentParser:
     d.add_argument("candidate")
     d.add_argument("--note", default="")
     d.add_argument("--plan", default=PLAN)
-    f = sub.add_parser("follow", help="show the background run's log until it ends (or the last run's end)")
+    f = sub.add_parser("follow", help="show the running queue or background run until it ends (or the last run's end)")
     f.add_argument("--plan", default=PLAN)
     g = sub.add_parser("cache", help="clean the evaluation stage cache")
     g.add_argument("--older-than-hours", type=float, required=True)

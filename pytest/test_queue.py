@@ -171,7 +171,7 @@ def test_a_second_ctrl_c_kills_a_step_that_does_not_stop(tmp_path):
     assert not (tmp_path / "saved-stubborn").exists() and not (tmp_path / "start-ok").exists()
 
 
-def test_waits_for_another_run_and_refuses_a_second_queue(tmp_path):
+def test_waits_for_another_run_and_a_second_queue_waits_behind_the_first(tmp_path):
     import json
     import os
     import subprocess
@@ -185,13 +185,17 @@ def test_waits_for_another_run_and_refuses_a_second_queue(tmp_path):
     time.sleep(0.8)
     assert not (tmp_path / "start-slow").exists()             # still waiting for the other run
     second, _ = start_queue(tmp_path, ["exp ok"], str(results))
-    out2, _ = second.communicate(timeout=30)
-    assert second.returncode != 0 and "another queue is running" in out2
+    time.sleep(0.8)
+    assert second.poll() is None and not (tmp_path / "start-ok").exists()   # waits behind the first queue
     other.wait()
     wait_for(tmp_path / "start-slow")                          # the lock's owner ended: the queue goes on
+    assert not (tmp_path / "start-ok").exists()
     os.killpg(p.pid, __import__("signal").SIGINT)
     p.communicate(timeout=30)
-    assert not (results / "queue" / "queue.lock").exists()     # released after the stop
+    out2, _ = second.communicate(timeout=30)                  # the first ended: the second runs its items
+    assert second.returncode == 0 and "waiting for the queue that runs now" in out2, out2
+    assert (tmp_path / "start-ok").exists()
+    assert not (results / "queue" / "queue.lock").exists()     # released after both
 
 
 def test_two_quick_ctrl_cs_kill_the_step_and_end_the_queue(tmp_path):
@@ -211,3 +215,26 @@ def test_two_quick_ctrl_cs_kill_the_step_and_end_the_queue(tmp_path):
         out, _ = p.communicate(timeout=20)
         assert p.returncode == 130, out
         assert not (d / "start-ok").exists()
+
+
+def test_follow_shows_a_running_queue_also_in_a_step_without_a_run(tmp_path):
+    """A queue's training step holds no run lock: us follow used to say "no run active" and show an old log."""
+    import io
+    import subprocess
+    import sys
+
+    from evaluation import jobs
+    results = tmp_path / "results"
+    (results / "queue").mkdir(parents=True)
+    out_file = results / "queue" / "20261217-112256.out"
+    with open(out_file, "w") as f:
+        p = subprocess.Popen([sys.executable, "-c",
+                              "import time; print('epoch 1/30', flush=True); time.sleep(1); print('learning curve: done', flush=True)"],
+                             stdout=f, stderr=subprocess.STDOUT)
+    (results / "queue" / "queue.lock").write_text(str(p.pid))
+    buf = io.StringIO()
+    assert jobs.follow(str(results), poll=0.05, out=buf) == 0
+    p.wait()
+    text = buf.getvalue()
+    assert f"following the queue (pid {p.pid})" in text and "epoch 1/30" in text and "learning curve: done" in text
+    assert "queue finished" in text

@@ -130,24 +130,44 @@ def wait_for_lock(results: str, poll: float = 30.0) -> None:
         time.sleep(poll)
 
 
-@contextlib.contextmanager
-def queue_lock(results: str):
-    """One queue at a time (results/queue/queue.lock)."""
+def _holder(path: str) -> int:
+    """The pid of the live queue holding the lock, else 0."""
     from evaluation import jobs
-    path = os.path.join(results, "queue", "queue.lock")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
     with contextlib.suppress(OSError, ValueError):
         with open(path, encoding="utf-8") as f:
             pid = int(f.read().strip() or 0)
         if pid and pid != os.getpid() and jobs._alive(pid):
-            raise SystemExit(f"another queue is running (pid {pid}); stop it first (Ctrl-C there, or kill {pid})")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(str(os.getpid()))
+            return pid
+    return 0
+
+
+@contextlib.contextmanager
+def queue_lock(results: str, poll: float = 30.0):
+    """One queue at a time (results/queue/queue.lock): a second one waits until the first has ended, then runs
+    (2026-12-17: refusing made a queue started behind another one silently not run)."""
+    path = os.path.join(results, "queue", "queue.lock")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    said = False
+    while True:
+        while (pid := _holder(path)):
+            if not said:
+                print(f"queue: waiting for the queue that runs now (pid {pid}) to end; stop it with kill {pid}",
+                      flush=True)
+                said = True
+            time.sleep(poll)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+        time.sleep(min(poll, 0.2))              # two waiting queues: the last one to write holds it, the other waits on
+        if not _holder(path):
+            break
     try:
         yield
     finally:
-        with contextlib.suppress(OSError):
-            os.remove(path)
+        with contextlib.suppress(OSError, ValueError):
+            with open(path, encoding="utf-8") as f:
+                mine = int(f.read().strip() or 0) == os.getpid()
+            if mine:
+                os.remove(path)
 
 
 def detach(path: str, results: str) -> int:
@@ -196,7 +216,7 @@ def run(path: str, results: str, dry: bool = False, runner=None, plan: dict | No
         check(chains, plan)
     if dry:
         return _run(path, results, chains, True, runner, poll)
-    with queue_lock(results):
+    with queue_lock(results, poll):
         return _run(path, results, chains, False, runner, poll)
 
 
