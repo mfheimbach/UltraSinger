@@ -66,6 +66,12 @@ def _locate(e: BaseException, root: str) -> tuple[str | None, int | None]:
     return None, None
 
 
+def _where(e: BaseException, n: int = 4) -> str:
+    """The innermost frames as ' [at file:line func < ...]', so a failure that can't be rerun still says where."""
+    tb = traceback.extract_tb(e.__traceback__)[-n:]
+    return " [at " + " < ".join(f"{os.path.basename(fr.filename)}:{fr.lineno} {fr.name}" for fr in reversed(tb)) + "]" if tb else ""
+
+
 def _fail(e: BaseException, root: str, prefix: str = "") -> MetricsError:
     f, ln = _locate(e, root)
     return MetricsError(f"{prefix}{type(e).__name__}: {e}", f, ln)
@@ -372,7 +378,7 @@ def run(m: Metric, gt, kind: str, data, trace: bool = False, root: str | None = 
         if os.environ.get("ULTRASINGER_METRICS_TRACE"):           # scripts/why_metrics.py: the full traceback
             raise
         f, ln = _locate(e, root) if root else (None, None)
-        raise MetricsError(f"{stage}: {type(e).__name__}: {e}", f, ln) from None
+        raise MetricsError(f"{stage}: {type(e).__name__}: {e}{_where(e)}", f, ln) from None
     total = float(p["cost"].sum()) if len(p) else 0.0
     lost = float((p["cost"] * p["weight"]).sum()) if len(p) else 0.0
     score = max(0.0, 1.0 - lost) if denom > 0 and use_text(gt) else None
