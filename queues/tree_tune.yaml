@@ -1,0 +1,13 @@
+# us queue queues/tree_tune.yaml --detach   (about 2-3 h: CPU steps only, GPU steps cached)
+# 1. the tree after the merge again, now with line breaks measuring pauses before the tree (1-song check first)
+-
+  - exp tree_merge_check --songs 1
+  - exp tree_merge_check
+# 2. its share and limits tuned with the global offset, end extension and the end trim (smoke first)
+-
+  - tune --groups "timing tree after merge (joint)" --with notes.timing_tree_merged.enabled=true notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge.fold{fold}.npz --songs 2 --trials 2 --no-promote
+  - tune --groups "timing tree after merge (joint)" --with notes.timing_tree_merged.enabled=true notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge.fold{fold}.npz --songs 15 --no-promote
+# 3. untuned and tuned on the second fresh batch
+-
+  - exp tree_merge_confirm --songs 1
+  - exp tree_merge_confirm

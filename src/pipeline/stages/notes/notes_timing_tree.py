@@ -25,6 +25,7 @@ class TimingTree(Stage):
         min_gap: float
         starts: bool
         ends: bool
+        line_gaps_before: bool      # line breaks measure pauses on the notes as they were before this step
 
     def run(self, ctx, notes, pitch):
         import logging
@@ -48,6 +49,10 @@ class TimingTree(Stage):
         import librosa
         midi = np.array([float(librosa.note_to_midi(n.note)) for n in pitched])
         x = tt.features([n.start for n in pitched], [n.end for n in pitched], midi, t, m)
+        if p.line_gaps_before:          # the tree's new gaps are no pauses of the singing: line breaks use these
+            for n in pitched:
+                if not hasattr(n, "gap_start"):
+                    n.gap_start, n.gap_end = float(n.start), float(n.end)
         ms, me = tt.apply(pitched, model.predict(x), p.shrink, p.max_shift, p.min_len, p.starts, p.ends, p.min_gap)
         logging.getLogger("ultrasinger.stages").info(
             f"notes.timing_tree ({model.info.get('tap')}): {ms} starts, {me} ends moved of {len(pitched)}")

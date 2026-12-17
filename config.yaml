@@ -884,6 +884,10 @@ stages:
         value: true
         doc: move ends
         space: [true, false]
+      line_gaps_before:
+        value: true
+        doc: line breaks measure pauses on the notes as they were before this step (its new gaps are no pauses)
+        space: [true, false]
   notes.calibrate:
     title: Note timing offset
     cache: false

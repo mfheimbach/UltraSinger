@@ -811,3 +811,13 @@ def test_gaps_between_notes_end_notes_early_but_keep_starts_and_a_minimum_length
     assert [round(n.end, 3) for n in out] == [0.9, 1.45, 1.6, 2.0, 3.5]     # 1.55-1.6: min_len 0.08 > its length
     assert [n.start for n in out] == [0.0, 1.0, 1.55, 1.62, 3.0] and moved == 2
     assert notes[0].end == 1.0                                               # the input is not changed
+
+
+def test_line_breaks_measure_pauses_before_the_timing_tree():
+    from modules.Ultrastar import line_breaks as lb
+    notes = [seg("C4", 0.0, 0.5, "la "), seg("C4", 0.5, 1.0, "lo ")]
+    assert lb._words(notes)[1][2] - lb._words(notes)[0][3] == 0.0
+    notes[0].gap_start, notes[0].gap_end = 0.0, 0.5             # the tree cut the first note's end to 0.3
+    notes[0].end = 0.3
+    w = lb._words(notes)
+    assert w[1][2] - w[0][3] == 0.0                              # the pause the tree made is not seen

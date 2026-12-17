@@ -7,6 +7,7 @@ queues are deleted (git history keeps them); what is left:
 - `unsung.yaml`: "Unsung syllables without a note removed" (off; to discuss before running)
 - `quick_wins.yaml`: one-change screen (edge snapping off, Whisper voice detection x2, timing tree after GAME), then the segmentation learning curve
 - `tree_merge.yaml`: the timing tree after the merge, trained and checked untuned (after quick_wins)
+- `tree_tune.yaml`: the tree after the merge with line gaps from before it, tuned jointly, confirmed on the second fresh batch
 - `timing.yaml`: the timing-tree tunings (wait for the beat inputs)
 - `tuned_vs_tuned.yaml`: learned segmentation tuned against tuned (waits for many more songs)
 - `models.yaml`: the model round (separators, pitch trackers; long)

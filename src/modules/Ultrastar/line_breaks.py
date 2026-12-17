@@ -49,12 +49,14 @@ class LineBreakModel:
 
 
 def _words(midi_segments: list[MidiSegment]) -> list[tuple[int, int, float, float, str]]:
-    """(first segment, last segment, start, end, text) per word."""
+    """(first segment, last segment, start, end, text) per word. Times are a note's gap_start/gap_end where a
+    timing correction set them (notes.timing_tree, line_gaps_before): its new gaps are no pauses of the singing."""
     words, first = [], 0
     for k, seg in enumerate(midi_segments):
         if seg.word.endswith(" ") or k == len(midi_segments) - 1:
             text = "".join(s.word.replace("~", "").strip() for s in midi_segments[first:k + 1])
-            words.append((first, k, midi_segments[first].start, seg.end, text))
+            head = midi_segments[first]
+            words.append((first, k, getattr(head, "gap_start", head.start), getattr(seg, "gap_end", seg.end), text))
             first = k + 1
     return words
 
