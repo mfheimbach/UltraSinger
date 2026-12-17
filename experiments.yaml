@@ -363,6 +363,15 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  tree_ends_only:         # the timing tree (in the working best since 2026-12-17) corrects starts worse than no correction
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # on held-out notes (median |error|
+    configs:                                                        # 41.6 -> 43.3 ms, ends 83.5 -> 49.1): only ends, only starts
+      current: []
+      ends_only: [notes.timing_tree_merged.starts=false]
+      starts_only: [notes.timing_tree_merged.ends=false]
+    reference: current
+    early_stop: false
+    report: [paired]
   trim_f1:                # "Note ends trimmed to the voice" (tuned 2026-12-11) under F1, on audit4's songs (current is stored):
     songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # is it in the base for the night tuning?
     configs:
