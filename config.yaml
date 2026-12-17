@@ -488,7 +488,7 @@ stages:
       no_note:
         value: 0.8
         doc: cost of a syllable without a note (keeps its times)
-        space: {low: 0.2, high: 2.0}
+        space: {low: 0.2, high: 3.0}   # widened 2026-12-17: the words pick sat at 1.84 of 2.0
       split:
         value: 0.1
         doc: cost per extra note a syllable takes
