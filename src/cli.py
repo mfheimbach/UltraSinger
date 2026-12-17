@@ -211,7 +211,9 @@ def parser() -> argparse.ArgumentParser:
                     "and keep its frames and labels (GPU; resumable)")
     tr.add_argument("--epochs", type=int, default=30)
     tr.add_argument("--curve", action="store_true", help="segmentation: validation F1 on a quarter, half and all of the "
-                    "train songs (same songs kept aside): does the model want more songs? Writes no model")
+                    "train songs (same songs kept aside); timing: held-out start/end error on 1/8 .. all of the songs "
+                    "(--repeats splits): does the model want more songs? Writes no model")
+    tr.add_argument("--repeats", type=int, default=5, help="timing --curve: repeats with other songs kept aside")
     tr.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     tr.add_argument("--out", help="model file (default: ~/.cache/ultrasinger/models/<model>.npz; outside the repository)")
     tr.add_argument("--trees", type=int, default=300)
@@ -488,6 +490,20 @@ def main(argv=None) -> int:
         from evaluation import timing_train as ttr
         from evaluation.songs import songs as select
         only = {x.name for x in select(plan, {"split": "train"})}
+        if a.curve:
+            print(f"learning curve of the timing tree after {a.tap}: held-out median |error| in ms, mean over "
+                  f"{a.repeats} repeats (sd); step: paired change to the next smaller share")
+            print("| share | train songs | notes | start | start step | end | end step |\n|---|---|---|---|---|---|---|")
+            rows = ttr.curve(plan, a.tap, repeats=a.repeats, depth=a.depth, leaf=a.leaf, trees=a.trees, only=only)
+            for r in rows:
+                st_ = f"{r['start_step']:+.1f} ({r['start_step_sd']:.1f})" if "start_step" in r else ""
+                en_ = f"{r['end_step']:+.1f} ({r['end_step_sd']:.1f})" if "end_step" in r else ""
+                print(f"| {r['share']:g} | {r['songs']} | {r['notes']} | {r['start_ms']:.1f} ({r['start_sd']:.1f}) | "
+                      f"{st_} | {r['end_ms']:.1f} ({r['end_sd']:.1f}) | {en_} |")
+            r = rows[-1]
+            print(f"uncorrected on the held-out songs: start {r['start_before_ms']:.1f} ms, end {r['end_before_ms']:.1f} ms "
+                  f"({r['held']} songs kept aside per repeat)")
+            return 0
         default = ttr.DEFAULT_MODEL.replace(".npz", f".{a.tap.split('.')[-1]}.npz")
         for path, ex in _folds(plan, a.out or default, a.cross_fit):
             r = ttr.train(plan, a.tap, path, depth=a.depth, leaf=a.leaf, trees=a.trees, min_songs=a.min_songs,

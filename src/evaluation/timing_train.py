@@ -165,3 +165,44 @@ def train(plan: dict, tap: str, out: str = DEFAULT_MODEL, depth: int = 4, leaf: 
     model.save(out)
     return {"model": out, "tap": tap, "songs": len(rows), "notes": model.info["notes"], "validation_songs": len(b),
             "validation": check}
+
+
+def curve(plan: dict, tap: str, fractions=(0.125, 0.25, 0.5, 0.75, 1.0), repeats: int = 5, depth: int = 4,
+          leaf: int = 200, trees: int = 200, validation: float = 0.3, min_ref_fit: float = 0.5, only=None) -> list[dict]:
+    """Learning curve: per repeat a seeded share of the songs is kept aside and the tree is fitted on growing
+    shares of the rest (each share contains the smaller ones); held-out median |error| of starts and ends.
+    Same held-out songs within a repeat, so the steps between shares are paired. Writes no model."""
+    rows = [r for r in collect(plan, tap, min_ref_fit) if only is None or r.song in only]
+    if len(rows) < 20:
+        raise SystemExit(f"timing: {len(rows)} train songs with stored views of {tap!r}, too few for a curve")
+    by = {r.song: r for r in rows}
+    names = sorted(by)
+    res = {f: [] for f in fractions}
+    for rep in range(repeats):
+        order = names[:]
+        random.Random(1000 + rep).shuffle(order)
+        k = max(1, int(len(order) * validation))
+        held, rest = [by[n] for n in order[:k]], [by[n] for n in order[k:]]
+        for f in fractions:
+            part = rest[: max(5, int(round(len(rest) * f)))]
+            ev = evaluate(_fit(part, depth, leaf, trees, rep), held)
+            res[f].append({"songs": len(part), "held": len(held), "notes": int(sum(len(r.y) for r in part)),
+                           **{f"{o}_ms": ev[o]["after_ms"] for o in tt.OUTPUTS},
+                           **{f"{o}_before_ms": ev[o]["before_ms"] for o in tt.OUTPUTS}})
+    out, prev = [], None
+    for f in fractions:
+        r = res[f]
+        row = {"share": f, "songs": int(np.median([x["songs"] for x in r])), "held": r[0]["held"],
+               "notes": int(np.median([x["notes"] for x in r])), "repeats": len(r)}
+        for o in tt.OUTPUTS:
+            v = np.array([x[f"{o}_ms"] for x in r])
+            row[f"{o}_ms"] = float(v.mean())
+            row[f"{o}_sd"] = float(v.std(ddof=1)) if len(v) > 1 else 0.0
+            row[f"{o}_before_ms"] = float(np.mean([x[f"{o}_before_ms"] for x in r]))
+            if prev is not None:            # paired step to the next smaller share (same held-out songs)
+                d = v - np.array([x[f"{o}_ms"] for x in res[prev]])
+                row[f"{o}_step"] = float(d.mean())
+                row[f"{o}_step_sd"] = float(d.std(ddof=1)) if len(d) > 1 else 0.0
+        out.append(row)
+        prev = f
+    return out

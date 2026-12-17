@@ -768,6 +768,27 @@ def test_timing_tree_note_kept_too_short_cuts_the_note_before_it_again():
         assert all(n.end >= n.start for n in notes)
 
 
+def test_timing_curve_paired_steps_on_the_same_held_out_songs(monkeypatch):
+    import numpy as np
+
+    from evaluation import timing_train as ttr
+    from modules.Midi import timing_tree as tt
+    rng = np.random.default_rng(0)
+    t = np.arange(0, 60, 0.01)
+    m = np.where((t % 2) < 1.2, 60.0, np.nan)
+    starts = np.arange(0, 58, 2.0) + 0.05
+    rows = []
+    for k in range(30):
+        late = rng.uniform(0.0, 0.3, len(starts))
+        xs = tt.features(starts, starts + 1.15 + late, np.full(len(starts), 60.0), t, m)
+        rows.append(ttr.SongRows(f"s{k}", xs, np.column_stack([np.zeros(len(starts)), -late])))
+    monkeypatch.setattr(ttr, "collect", lambda plan, tap, fit: rows)
+    out = ttr.curve({}, "notes.merge", fractions=(0.25, 1.0), repeats=2, leaf=5, trees=30)
+    assert [r["share"] for r in out] == [0.25, 1.0] and out[0]["songs"] < out[1]["songs"] == 21
+    assert "end_step" not in out[0] and "end_step" in out[1] and out[1]["held"] == 9
+    assert out[1]["end_ms"] < out[1]["end_before_ms"]
+
+
 def test_timing_pairs_are_mutual_best_overlaps():
     from evaluation import timing_train as ttr
     ours = [(0.0, 1.0), (1.0, 1.2), (2.0, 3.0)]
