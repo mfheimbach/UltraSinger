@@ -344,6 +344,16 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  tree_merge_check:       # the timing tree after the merge (tap notes.merge), untuned, on audit5's songs: full, half, and
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # with the global offset and end
+    configs:                                                        # extension at zero (redundant with the tree: Mo)
+      current: []
+      tree_merged: [notes.timing_tree_merged.enabled=true, 'notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge.fold{fold}.npz']
+      tree_merged_half: [notes.timing_tree_merged.enabled=true, notes.timing_tree_merged.shrink=0.5, 'notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge.fold{fold}.npz']
+      tree_merged_no_offset: [notes.timing_tree_merged.enabled=true, notes.calibrate.offset=0.0, notes.calibrate.end_extension=0.0, 'notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge.fold{fold}.npz']
+    reference: current
+    early_stop: false
+    report: [paired]
   trim_f1:                # "Note ends trimmed to the voice" (tuned 2026-12-11) under F1, on audit4's songs (current is stored):
     songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # is it in the base for the night tuning?
     configs:
@@ -716,6 +726,10 @@ tuning:                   # us tune --groups "a,b" | --changed   (nothing by def
     trials: 120
     patience: 40
     params: [syllables.drop_unsung.enabled, syllables.drop_unsung.min_voiced, syllables.drop_unsung.pad, syllables.drop_unsung.action, segment.onto_notes.min_slot]
+  - name: timing tree after merge (joint)   # the tree's share and limits with what else moves edges: the global offset
+    with: [notes.timing_tree_merged.enabled=true, 'notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge.fold{fold}.npz']   # and end extension (redundant with the tree, Mo) and the end trim
+    trials: 80
+    params: [notes.timing_tree_merged.shrink, notes.timing_tree_merged.max_shift, notes.timing_tree_merged.min_len, notes.timing_tree_merged.min_gap, notes.timing_tree_merged.starts, notes.timing_tree_merged.ends, notes.calibrate.offset, notes.calibrate.end_extension, notes.trim_ends.enabled, notes.trim_ends.share, notes.trim_ends.max_trim]
   - name: timing tree after GAME (joint)   # the tree's share and limits with note timing and the trim after it
     with: [notes.timing_tree.enabled=true, 'notes.timing_tree.model=~/.cache/ultrasinger/models/timing_tree.game_pitch.fold{fold}.npz']
     trials: 80

@@ -1,0 +1,6 @@
+# us queue queues/tree_merge.yaml --detach   (about 30-45 min: CPU only, GPU steps cached). After quick_wins.
+# The timing tree after the merge: trained on the stored step views (cross-fitted), then untuned on audit5's songs.
+- train timing --tap notes.merge --cross-fit
+-
+  - exp tree_merge_check --songs 1
+  - exp tree_merge_check

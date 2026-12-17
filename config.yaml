@@ -1091,12 +1091,14 @@ pipeline:
       space:
         enabled: [true, false]
     - notes.merge
-    - use: notes.freestyle
+    - use: notes.timing_tree    # learned edge corrections after the merge (tap notes.merge): the note count and pitch are
+      id: notes.timing_tree_merged   # final, so the training pairs match the chart's notes one to one; off until measured
       enabled: false
-    - use: notes.golden
-      enabled: false
+      params: {model: ~/.cache/ultrasinger/models/timing_tree.merge.npz}
       space:
         enabled: [false, true]
+    - use: notes.freestyle
+      enabled: false
     - use: notes.snap_edges
       enabled: false        # 2026-12-11: no measurable effect at a cost (Mo: then it is out); module stays in git
       space:
@@ -1125,6 +1127,10 @@ pipeline:
       space:
         enabled: [false, true]
     - notes.line_breaks
+    - use: notes.golden       # last of all (Mo, 2026-12-17): chooses notes by their final length and place in the line
+      enabled: false
+      space:
+        enabled: [false, true]
     - write.ultrastar
     - write.conventions
     - use: write.confidence
