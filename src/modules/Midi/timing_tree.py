@@ -190,17 +190,24 @@ def apply(notes, pred: np.ndarray, shrink: float, max_shift: float, min_len: flo
     ds = np.clip(shrink * pred[:, 0], -max_shift, max_shift) if starts else np.zeros(n)
     de = np.clip(shrink * pred[:, 1], -max_shift, max_shift) if ends else np.zeros(n)
     old = [(x.start, x.end) for x in notes]
-    ms = me = 0
+    touched = [i > 0 and old[i][0] - old[i - 1][1] < 1e-6 for i in range(n)]
     for i, x in enumerate(notes):
         a, b = old[i][0] + ds[i], old[i][1] + de[i]
         lo = notes[i - 1].end if i > 0 else -np.inf
         hi = old[i + 1][0] + ds[i + 1] if i + 1 < n else np.inf
-        touched_before = i > 0 and old[i][0] - old[i - 1][1] < 1e-6
-        a = max(a, lo if touched_before else lo + min_gap if i > 0 else a)
+        a = max(a, lo if touched[i] else lo + min_gap if i > 0 else a)
         b = min(b, hi)
-        if b - a < min_len:
-            a, b = old[i]
-        ms += abs(a - old[i][0]) > 1e-9
-        me += abs(b - old[i][1]) > 1e-9
         x.start, x.end = float(a), float(b)
+        j = i                           # a note too short keeps its old edges; the note before it, cut against
+        while j >= 0 and notes[j].end - notes[j].start < min_len:   # its predicted start, is cut again
+            notes[j].start, notes[j].end = map(float, old[j])
+            if j == 0:
+                break
+            prev = notes[j - 1]
+            prev.end = min(prev.end, notes[j].start - (0.0 if touched[j] else min_gap))
+            if prev.end - prev.start >= min_len:
+                break
+            j -= 1
+    ms = sum(abs(x.start - o[0]) > 1e-9 for x, o in zip(notes, old))
+    me = sum(abs(x.end - o[1]) > 1e-9 for x, o in zip(notes, old))
     return int(ms), int(me)

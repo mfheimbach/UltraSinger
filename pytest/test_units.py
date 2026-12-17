@@ -745,6 +745,29 @@ def test_timing_tree_features_fit_export_save_and_apply(tmp_path):
     assert notes[2].end == 2.8 and notes[1].start >= notes[0].end - 1e-9
 
 
+def test_timing_tree_note_kept_too_short_cuts_the_note_before_it_again():
+    import numpy as np
+
+    from modules.Midi import timing_tree as tt
+    # the second note's start is predicted 0.1 s later, so the first may end there; its end is also predicted
+    # 0.15 s earlier, too short for min_len: it keeps its old edges and the first note must not overlap it
+    notes = [seg("C4", 0.0, 1.0, "a "), seg("C4", 1.0, 1.2, "b ")]
+    tt.apply(notes, np.array([[0.0, 0.2], [0.1, -0.15]]), shrink=1.0, max_shift=0.3, min_len=0.1,
+             starts=True, ends=True, min_gap=0.004)
+    assert (notes[1].start, notes[1].end) == (1.0, 1.2) and notes[0].end == 1.0
+    rng = np.random.default_rng(1)
+    for _ in range(300):                                     # random notes and shifts: never an overlap
+        k = 12
+        gaps = rng.choice([0.0, 0.002, 0.05, 0.3], k)
+        lens = rng.uniform(0.05, 0.6, k)
+        s = np.cumsum(gaps + np.r_[0, lens[:-1]])
+        notes = [seg("C4", float(a), float(a + d), "x ") for a, d in zip(s, lens)]
+        tt.apply(notes, rng.normal(0, 0.2, (k, 2)), shrink=rng.uniform(0, 2), max_shift=0.4,
+                 min_len=rng.uniform(0.0, 0.2), starts=True, ends=True, min_gap=rng.uniform(0, 0.02))
+        assert all(b.start >= a.end - 1e-9 for a, b in zip(notes, notes[1:]))
+        assert all(n.end >= n.start for n in notes)
+
+
 def test_timing_pairs_are_mutual_best_overlaps():
     from evaluation import timing_train as ttr
     ours = [(0.0, 1.0), (1.0, 1.2), (2.0, 3.0)]
