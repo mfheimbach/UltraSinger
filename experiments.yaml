@@ -332,6 +332,18 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  quick_wins:             # cheap one-change checks on audit5's songs (2026-12-17), each against the working best; fixed
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # settings, a screen: what wins
+    configs:                                                        # here gets tuned and confirmed on fresh songs
+      current: []
+      without_edge_snap: [notes.snap_edges.enabled=false]          # "Note edges onto pitch-track edges": back on since the 12-13 length pick, never audited
+      vad_lower: [transcribe.whisper.vad_onset=0.35, transcribe.whisper.vad_offset=0.25]   # Whisper's voice detection hears quieter, held singing
+      vad_silero: [transcribe.whisper.vad_method=silero]           # the other voice detector (upstream #340 exposes the same)
+      tree_game: [notes.timing_tree.enabled=true, 'notes.timing_tree.model=~/.cache/ultrasinger/models/timing_tree.game_pitch.fold{fold}.npz']             # "Note timing correction (trained)" after GAME, retrained on the corrected charts
+      tree_game_half: [notes.timing_tree.enabled=true, notes.timing_tree.shrink=0.5, 'notes.timing_tree.model=~/.cache/ultrasinger/models/timing_tree.game_pitch.fold{fold}.npz']
+    reference: current
+    early_stop: false
+    report: [paired]
   trim_f1:                # "Note ends trimmed to the voice" (tuned 2026-12-11) under F1, on audit4's songs (current is stored):
     songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # is it in the base for the night tuning?
     configs:

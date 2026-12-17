@@ -1,0 +1,10 @@
+# us queue queues/quick_wins.yaml --detach   (about 1.5-2 h: Whisper reruns for the two VAD settings, the rest is cached
+# or CPU). A screen of cheap one-change checks on audit5's 30 songs, then the segmentation learning curve.
+# 1. the timing tree after GAME, retrained (cross-fitted) on the stored step views of the corrected train charts
+- train timing --tap notes.game_pitch --cross-fit
+# 2. edge snapping off, two Whisper voice-detection settings, the tree at full and half strength (1-song check first)
+-
+  - exp quick_wins --songs 1
+  - exp quick_wins
+# 3. does learned segmentation still gain from more songs? (validation F1 on a quarter, half and all train songs)
+- train segmentation --curve
