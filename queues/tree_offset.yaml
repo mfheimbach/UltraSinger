@@ -1,0 +1,8 @@
+# us queue queues/tree_offset.yaml --detach   (about 1 h, CPU): the tree after the global offset, tuned jointly (the night's
+# run stopped on a note moved before 0 s, fixed), then confirmed on the second fresh batch
+-
+  - tune --groups "timing tree after the global offset (joint)" --with notes.timing_tree_merged.enabled=false notes.timing_tree_late.enabled=true notes.timing_tree_late.model=~/.cache/ultrasinger/models/timing_tree.calibrate.fold{fold}.npz --songs 2 --trials 2 --no-promote
+  - tune --groups "timing tree after the global offset (joint)" --with notes.timing_tree_merged.enabled=false notes.timing_tree_late.enabled=true notes.timing_tree_late.model=~/.cache/ultrasinger/models/timing_tree.calibrate.fold{fold}.npz --songs 15 --no-promote
+-
+  - exp tree_round2_confirm --songs 1
+  - exp tree_round2_confirm

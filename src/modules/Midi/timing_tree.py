@@ -194,9 +194,9 @@ def apply(notes, pred: np.ndarray, shrink: float, max_shift: float, min_len: flo
     touched = [i > 0 and old[i][0] - old[i - 1][1] < 1e-6 for i in range(n)]
     for i, x in enumerate(notes):
         a, b = old[i][0] + ds[i], old[i][1] + de[i]
-        lo = notes[i - 1].end if i > 0 else -np.inf
+        lo = notes[i - 1].end if i > 0 else 0.0     # the first note starts at 0 at the earliest
         hi = old[i + 1][0] + ds[i + 1] if i + 1 < n else np.inf
-        a = max(a, lo if touched[i] else lo + min_gap if i > 0 else a)
+        a = max(a, lo if touched[i] or i == 0 else lo + min_gap)
         b = min(b, hi)
         x.start, x.end = float(a), float(b)
         j = i                           # a note too short keeps its old edges; the note before it, cut against

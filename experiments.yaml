@@ -388,13 +388,11 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
-  tree_round2_confirm:    # the two joint tunings of round two (separate start and end shares), on the second fresh batch
-    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}
-    configs:
+  tree_round2_confirm:    # the tree after the global offset, tuned with offset, end extension and trim, on the second fresh
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}   # batch (the
+    configs:                                                        # tree after the merge: two joint tunings found nothing better)
       current: []
-      merged_tuned: {candidate: timing tree after merge (joint), pick: true}
       after_offset_tuned: {candidate: timing tree after the global offset (joint), pick: true}
-      merged_clean: ['notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge_clean.fold{fold}.npz']
     reference: current
     early_stop: false
     report: [paired]

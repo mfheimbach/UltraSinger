@@ -755,6 +755,9 @@ def test_timing_tree_note_kept_too_short_cuts_the_note_before_it_again():
     tt.apply(notes, np.array([[0.0, 0.2], [0.1, -0.15]]), shrink=1.0, max_shift=0.3, min_len=0.1,
              starts=True, ends=True, min_gap=0.004)
     assert (notes[1].start, notes[1].end) == (1.0, 1.2) and notes[0].end == 1.0
+    notes = [seg("C4", 0.02, 0.5, "a ")]                         # never before the song's start
+    tt.apply(notes, np.array([[-0.1, 0.0]]), shrink=1.0, max_shift=0.3, min_len=0.1, starts=True, ends=True)
+    assert notes[0].start == 0.0
     rng = np.random.default_rng(1)
     for _ in range(300):                                     # random notes and shifts: never an overlap
         k = 12
@@ -765,7 +768,7 @@ def test_timing_tree_note_kept_too_short_cuts_the_note_before_it_again():
         tt.apply(notes, rng.normal(0, 0.2, (k, 2)), shrink=rng.uniform(0, 2), max_shift=0.4,
                  min_len=rng.uniform(0.0, 0.2), starts=True, ends=True, min_gap=rng.uniform(0, 0.02))
         assert all(b.start >= a.end - 1e-9 for a, b in zip(notes, notes[1:]))
-        assert all(n.end >= n.start for n in notes)
+        assert all(n.end >= n.start for n in notes) and notes[0].start >= 0.0
 
 
 def test_timing_curve_paired_steps_on_the_same_held_out_songs(monkeypatch):

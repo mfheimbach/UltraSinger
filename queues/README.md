@@ -9,6 +9,7 @@ queues are deleted (git history keeps them); what is left:
 - `tree_merge.yaml`: the timing tree after the merge, trained and checked untuned (after quick_wins)
 - `tree_tune.yaml`: the tree after the merge with line gaps from before it, tuned jointly, confirmed on the second fresh batch
 - `tree_round2.yaml`: fresh step views without the tree, trees on them (clean pairs; after the global offset), separate start and end shares tuned, confirmed on the second fresh batch (night, ~8 h)
+- `tree_offset.yaml`: the tuning of the tree after the global offset again (after the fix for notes before 0 s), confirmed
 - `timing.yaml`: the timing-tree tunings (wait for the beat inputs)
 - `tuned_vs_tuned.yaml`: learned segmentation tuned against tuned (waits for many more songs)
 - `models.yaml`: the model round (separators, pitch trackers; long)
