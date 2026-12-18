@@ -59,7 +59,7 @@ def clean_pairs(ours: list, ref: list, pr: list[tuple[int, int]]) -> list[tuple[
     return [(i, j) for i, j in pr if hits(ours[i], ref) == 1 and hits(ref[j], ours) == 1]
 
 
-def song_beats(plan: dict, song) -> list[float]:
+def song_beats(plan: dict, name: str, audio: str) -> list[float]:
     """The song's beat times as the beats step finds them (same audio, same tracker settings from config.yaml),
     kept under results/cache/beats so a second training reads them back."""
     import json
@@ -67,10 +67,10 @@ def song_beats(plan: dict, song) -> list[float]:
     from evaluation.songs import slug
     from modules.Audio.bpm import get_beats_from_file
     p = {k: v["value"] for k, v in plan["config"]["stages"]["beats"]["params"].items()}
-    audio = os.path.abspath(song.audio_path())
+    audio = os.path.abspath(audio)
     st = os.stat(audio)
     key = {"size": st.st_size, "mtime": int(st.st_mtime), **p}
-    path = os.path.join(plan["evaluation"]["results"], "cache", "beats", slug(song.name) + ".json")
+    path = os.path.join(plan["evaluation"]["results"], "cache", "beats", slug(name) + ".json")
     try:
         with open(path, encoding="utf-8") as f:
             doc = json.load(f)
@@ -147,8 +147,9 @@ def collect(plan: dict, tap: str, min_ref_fit: float = 0.5, clean: bool = False,
             pitch = next((v for v in views if v["artifact"] == "pitch"), None)
             if notes is None or pitch is None or moved_by_tree(views, notes):
                 continue
-            rows = song_rows(name, usdx.read(s.txt), notes["data"], pitch["data"], min_ref_fit, clean,
-                             song_beats(plan, s) if beats else None)
+            gt = usdx.read(s.txt)
+            rows = song_rows(name, gt, notes["data"], pitch["data"], min_ref_fit, clean,
+                             song_beats(plan, name, gt.audio_path()) if beats else None)
             if rows is not None and len(rows.y):
                 out.append(rows)
             found = True

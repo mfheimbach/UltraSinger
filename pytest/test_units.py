@@ -862,6 +862,19 @@ def test_timing_screen_beats_pairs_every_set_against_none(monkeypatch):
     assert set(ttr.beat_sets()["edges+gram2"]) >= set(tt.BEAT_EDGES) and len(ttr.beat_sets()["gram2"]) == 5
 
 
+def test_timing_song_beats_are_found_once_and_kept(tmp_path, monkeypatch):
+    from evaluation import timing_train as ttr
+    from modules.Audio import bpm
+    audio = tmp_path / "song.mp3"
+    audio.write_bytes(b"x")
+    calls = []
+    monkeypatch.setattr(bpm, "get_beats_from_file", lambda a, s, t: calls.append(a) or {"times": [0.5, 1.0]})
+    plan = {"config": {"stages": {"beats": {"params": {"start_bpm": {"value": 120.0}, "tightness": {"value": 100.0}}}}},
+            "evaluation": {"results": str(tmp_path)}}
+    assert ttr.song_beats(plan, "A - B", str(audio)) == [0.5, 1.0]
+    assert ttr.song_beats(plan, "A - B", str(audio)) == [0.5, 1.0] and len(calls) == 1
+
+
 def test_timing_pairs_are_mutual_best_overlaps():
     from evaluation import timing_train as ttr
     ours = [(0.0, 1.0), (1.0, 1.2), (2.0, 3.0)]
