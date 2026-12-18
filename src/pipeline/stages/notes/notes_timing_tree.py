@@ -13,7 +13,8 @@ class TimingTree(Stage):
     STEP being the step this one runs after). Off until measured."""
     name = "notes.timing_tree"
     model_params = ("model",)           # trained files: part of the evaluation key (engine._files)
-    inputs = {"notes": "notes", "pitch": "pitch"}
+    inputs = {"notes": "notes", "pitch": "pitch", "beats": "beats"}
+    optional_inputs = ("beats",)        # a model trained with --beats reads the song's beat grid
     outputs = {"notes": "notes"}
 
     @dataclass
@@ -28,7 +29,7 @@ class TimingTree(Stage):
         ends: bool
         line_gaps_before: bool      # line breaks measure pauses on the notes as they were before this step
 
-    def run(self, ctx, notes, pitch):
+    def run(self, ctx, notes, pitch, beats=None):
         import logging
         import os
 
@@ -49,7 +50,12 @@ class TimingTree(Stage):
         pitched = [notes[i] for i in order if getattr(notes[i], "kind", None) != "freestyle"]
         import librosa
         midi = np.array([float(librosa.note_to_midi(n.note)) for n in pitched])
-        x = tt.features([n.start for n in pitched], [n.end for n in pitched], midi, t, m)
+        if model.info.get("beats") and not (beats and beats.get("times")):
+            logging.getLogger("ultrasinger.stages").warning(
+                "FALLBACK notes.timing_tree: the model was trained with the beat grid, but no beats came (turn on "
+                "the beats step); its beat inputs stay empty")
+        x = tt.features([n.start for n in pitched], [n.end for n in pitched], midi, t, m,
+                        (beats or {}).get("times") if model.info.get("beats") else None)
         if p.line_gaps_before:          # the tree's new gaps are no pauses of the singing: line breaks use these
             for n in pitched:
                 if not hasattr(n, "gap_start"):

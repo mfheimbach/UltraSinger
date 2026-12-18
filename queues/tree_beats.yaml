@@ -1,0 +1,10 @@
+# us queue queues/tree_beats.yaml --detach   (about 45 min, CPU; the first step finds every train song's beats once)
+# the timing tree after the merge with the beat grid as extra inputs. 1: which beat columns help, how many beats of the
+# n-gram (offline, held-out notes, paired against no beat columns). 2: the tree with all of them in the pipeline on
+# audit5's songs (the set the screen picks follows in a second run, then the second fresh batch)
+-
+  - train timing --tap notes.merge --screen-beats
+-
+  - train timing --tap notes.merge --cross-fit --beats --out ~/.cache/ultrasinger/models/timing_tree.merge_beats.npz
+  - exp tree_beats --songs 1
+  - exp tree_beats

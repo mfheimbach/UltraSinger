@@ -396,6 +396,22 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  tree_beats:             # the tree after the merge also told where each note edge sits in the beat grid (phase in its beat,
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # distance to the nearest beat and
+    configs:                                                        # half beat, the beats' lengths around it, its length in
+      current: []                                                   # beats, how steady the grid is there; Mo, 2026-12-18)
+      beats: ['notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge_beats.fold{fold}.npz']
+    reference: current
+    early_stop: false
+    report: [paired]
+  tree_beats_confirm:     # the same on the second fresh batch
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}
+    configs:
+      current: []
+      beats: ['notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge_beats.fold{fold}.npz']
+    reference: current
+    early_stop: false
+    report: [paired]
   trim_f1:                # "Note ends trimmed to the voice" (tuned 2026-12-11) under F1, on audit4's songs (current is stored):
     songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # is it in the base for the night tuning?
     configs:

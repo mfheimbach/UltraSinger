@@ -10,6 +10,7 @@ queues are deleted (git history keeps them); what is left:
 - `tree_tune.yaml`: the tree after the merge with line gaps from before it, tuned jointly, confirmed on the second fresh batch
 - `tree_round2.yaml`: fresh step views without the tree, trees on them (clean pairs; after the global offset), separate start and end shares tuned, confirmed on the second fresh batch (night, ~8 h)
 - `tree_offset.yaml`: the tuning of the tree after the global offset again (after the fix for notes before 0 s), confirmed
+- `tree_beats.yaml`: the tree after the merge with the beat grid as inputs: which beat columns and how many beats of the n-gram help (offline screen), then the tree with all of them on audit5's songs
 - `timing.yaml`: the timing-tree tunings (wait for the beat inputs)
 - `tuned_vs_tuned.yaml`: learned segmentation tuned against tuned (waits for many more songs)
 - `models.yaml`: the model round (separators, pitch trackers; long)

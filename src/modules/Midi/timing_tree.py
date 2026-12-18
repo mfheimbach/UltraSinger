@@ -18,6 +18,16 @@ import numpy as np
 
 FEATURES = ("length", "gap_prev", "gap_next", "step_prev", "step_next", "voiced_in", "voiced_head", "voiced_tail",
             "voiced_before", "voiced_after", "slope_end", "pitch_spread", "density")
+# where a note's edges sit in the song's beat grid (NaN without beats): each edge's place inside its beat (0..1),
+# its signed distance (s) to the nearest beat and to the nearest half beat; the lengths of the start's beat and of
+# up to GRAM beats before and after it (shares of the song's median beat: the beat n-gram), the note's length in
+# beats, and how steady the beats around it are (spread of the 8 beat lengths around the start). Training can
+# leave any of them out (us train timing --beats-features); a model never splits on a column left empty.
+GRAM = 4
+BEAT_EDGES = ("start_phase", "start_to_beat", "start_to_half", "end_phase", "end_to_beat", "end_to_half")
+BEAT_GRAM = tuple(f"beat_{k:+d}" if k else "beat_0" for k in range(-GRAM, GRAM + 1))
+BEAT_FEATURES = BEAT_EDGES + BEAT_GRAM + ("length_beats", "grid_spread")
+ALL_FEATURES = FEATURES + BEAT_FEATURES
 OUTPUTS = ("start", "end")
 EDGE_S = 0.1          # the window at a note's edges for the voicing features (s)
 DENSITY_S = 2.0       # notes per second within this distance
@@ -31,16 +41,51 @@ def _share(t: np.ndarray, voiced: np.ndarray, a: float, b: float) -> float:
     return float(voiced[i:j].mean()) if j > i else np.nan
 
 
-def features(starts, ends, midi, t, m) -> np.ndarray:
-    """notes x FEATURES (float64, NaN where nothing is measurable). starts/ends in s, midi per note
-    (NaN unpitched); t (s) and m (fractional MIDI, NaN unvoiced) the pitch track."""
+def _edge(e: float, b: np.ndarray, ioi: np.ndarray) -> tuple[float, float, float, int]:
+    """(phase in its beat, signed distance to the nearest beat, to the nearest half beat, beat index)."""
+    k = int(np.clip(np.searchsorted(b, e, side="right") - 1, 0, len(b) - 2))
+    d = ioi[k]
+    phase = (e - b[k]) / d
+    to_beat = e - (b[k] if phase < 0.5 else b[k + 1])
+    to_half = e - (b[k] + d * np.round(phase * 2) / 2)
+    return float(phase), float(to_beat), float(to_half), k
+
+
+def beat_features(starts, ends, beats) -> np.ndarray:
+    """notes x BEAT_FEATURES; all NaN with fewer than 4 beats."""
+    n = len(starts)
+    x = np.full((n, len(BEAT_FEATURES)), np.nan)
+    b = np.asarray(beats if beats is not None else [], float)
+    if n == 0 or len(b) < 4:
+        return x
+    ioi = np.diff(b)
+    med = float(np.median(ioi))
+    g0 = len(BEAT_EDGES)
+    for i in range(n):
+        p0, tb0, th0, k = _edge(starts[i], b, ioi)
+        p1, tb1, th1, _ = _edge(ends[i], b, ioi)
+        x[i, :g0] = (p0, tb0, th0, p1, tb1, th1)
+        for j, d in enumerate(range(-GRAM, GRAM + 1)):
+            if 0 <= k + d < len(ioi):
+                x[i, g0 + j] = ioi[k + d] / med
+        x[i, -2] = (ends[i] - starts[i]) / med
+        w = ioi[max(0, k - 4):k + 4]
+        x[i, -1] = float(np.std(w) / np.mean(w)) if len(w) >= 2 else np.nan
+    return x
+
+
+def features(starts, ends, midi, t, m, beats=None) -> np.ndarray:
+    """notes x ALL_FEATURES (float64, NaN where nothing is measurable). starts/ends in s, midi per note
+    (NaN unpitched); t (s) and m (fractional MIDI, NaN unvoiced) the pitch track; beats (s) the song's beat
+    times (None: the beat columns stay NaN)."""
     starts, ends, midi = (np.asarray(x, float) for x in (starts, ends, midi))
     t, m = np.asarray(t, float), np.asarray(m, float)
     voiced = ~np.isnan(m)
     n = len(starts)
-    x = np.full((n, len(FEATURES)), np.nan)
+    x = np.full((n, len(ALL_FEATURES)), np.nan)
     if n == 0:
         return x
+    x[:, len(FEATURES):] = beat_features(starts, ends, beats)
     centres = (starts + ends) / 2
     for i in range(n):
         a, b = starts[i], ends[i]
@@ -96,7 +141,7 @@ class TimingModel:
         nodes = len(self.feature)
         inner = self.feature >= 0
         idx = np.arange(nodes)
-        if (self.baseline.shape != (len(OUTPUTS),) or self.feature.max(initial=-1) >= len(FEATURES)
+        if (self.baseline.shape != (len(OUTPUTS),) or self.feature.max(initial=-1) >= len(ALL_FEATURES)
                 or (self.left[inner] <= idx[inner]).any() or (self.right[inner] <= idx[inner]).any()
                 or (self.left[inner] >= nodes).any() or (self.right[inner] >= nodes).any()
                 or self.tree_root.min(initial=0) < 0 or self.tree_root.max(initial=0) >= nodes
@@ -111,8 +156,8 @@ class TimingModel:
     def predict(self, x: np.ndarray) -> np.ndarray:
         """rows x OUTPUTS (seconds: chart minus ours)."""
         x = np.asarray(x, np.float64)
-        if x.ndim != 2 or x.shape[1] != len(FEATURES):
-            raise ValueError(f"timing features need {len(FEATURES)} columns")
+        if x.ndim != 2 or x.shape[1] != len(ALL_FEATURES):
+            raise ValueError(f"timing features need {len(ALL_FEATURES)} columns")
         out = np.tile(self.baseline, (len(x), 1))
         rows = np.arange(len(x))[:, None]
         node = np.broadcast_to(self.tree_root, (len(x), len(self.tree_root))).copy()
@@ -134,7 +179,7 @@ class TimingModel:
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), suffix=".part")
         import json
         with os.fdopen(fd, "wb") as f:
-            np.savez_compressed(f, kind=np.array(MODEL_KIND), features=np.array(FEATURES),
+            np.savez_compressed(f, kind=np.array(MODEL_KIND), features=np.array(ALL_FEATURES),
                                 info=np.array(json.dumps(self.info)),
                                 **{k: getattr(self, k) for k in ("feature", "threshold", "left", "right",
                                                                  "missing_left", "value", "tree_root",
@@ -145,7 +190,8 @@ class TimingModel:
 def load(path: str) -> TimingModel:
     import json
     with np.load(path, allow_pickle=False) as z:
-        if str(z["kind"]) != MODEL_KIND or tuple(str(s) for s in z["features"]) != FEATURES:
+        names = tuple(str(s) for s in z["features"])          # models from before the beat columns read the same
+        if str(z["kind"]) != MODEL_KIND or names not in (FEATURES, ALL_FEATURES):
             raise ValueError(f"{path}: not a timing model of this version (features differ): train it again")
         return TimingModel(**{k: z[k] for k in ("feature", "threshold", "left", "right", "missing_left", "value",
                                                 "tree_root", "tree_output", "baseline")},
