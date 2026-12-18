@@ -13,8 +13,9 @@ class TimingTree(Stage):
     STEP being the step this one runs after). Off until measured."""
     name = "notes.timing_tree"
     model_params = ("model",)           # trained files: part of the evaluation key (engine._files)
-    inputs = {"notes": "notes", "pitch": "pitch", "beats": "beats"}
-    optional_inputs = ("beats",)        # a model trained with --beats reads the song's beat grid
+    inputs = {"notes": "notes", "pitch": "pitch", "beats": "beats", "syllables": "syllables", "mix": "audio.mix",
+              "vocals": "audio.vocals"}
+    optional_inputs = ("beats", "syllables", "mix", "vocals")    # the cues a model trained with --cues reads
     outputs = {"notes": "notes"}
 
     @dataclass
@@ -29,7 +30,7 @@ class TimingTree(Stage):
         ends: bool
         line_gaps_before: bool      # line breaks measure pauses on the notes as they were before this step
 
-    def run(self, ctx, notes, pitch, beats=None):
+    def run(self, ctx, notes, pitch, beats=None, syllables=None, mix=None, vocals=None):
         import logging
         import os
 
@@ -50,12 +51,24 @@ class TimingTree(Stage):
         pitched = [notes[i] for i in order if getattr(notes[i], "kind", None) != "freestyle"]
         import librosa
         midi = np.array([float(librosa.note_to_midi(n.note)) for n in pitched])
-        if model.info.get("beats") and not (beats and beats.get("times")):
-            logging.getLogger("ultrasinger.stages").warning(
-                "FALLBACK notes.timing_tree: the model was trained with the beat grid, but no beats came (turn on "
-                "the beats step); its beat inputs stay empty")
-        x = tt.features([n.start for n in pitched], [n.end for n in pitched], midi, t, m,
-                        (beats or {}).get("times") if model.info.get("beats") else None)
+        used = set(model.info.get("cue_features") or ([] if not model.info.get("beats") else tt.BEAT_FEATURES))
+        groups = {g for g, cols in tt.CUE_GROUPS.items() if used & set(cols)}
+        cues = {}
+        if groups & {"beats", "grid"}:
+            if beats and beats.get("times"):
+                cues["beats"] = beats["times"]
+            else:
+                logging.getLogger("ultrasinger.stages").warning(
+                    "FALLBACK notes.timing_tree: the model reads the beat grid, but no beats came (turn on the beats "
+                    "step); its beat inputs stay empty")
+        if "syllables" in groups and syllables:
+            cues["syllables"] = [(s.start, s.end, bool(getattr(s, "is_word_end", False))) for s in syllables
+                                 if s.start is not None and s.end is not None]
+        if "mix_onsets" in groups and mix:
+            cues["mix"] = tt.audio_cues(mix)
+        if "vocal" in groups and vocals:
+            cues["vocal"] = tt.audio_cues(vocals)
+        x = tt.features([n.start for n in pitched], [n.end for n in pitched], midi, t, m, cues=cues)
         if p.line_gaps_before:          # the tree's new gaps are no pauses of the singing: line breaks use these
             for n in pitched:
                 if not hasattr(n, "gap_start"):

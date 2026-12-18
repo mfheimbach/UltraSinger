@@ -404,6 +404,14 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  tree_cues:              # the tree after the merge with every cue group (beats, grid, voicing and pitch jumps of the pitch
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # track, our syllables, mix and
+    configs:                                                        # vocal onsets, loudness, phrase, song); the tree picks
+      current: []
+      cues: ['notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge_cues.fold{fold}.npz']
+    reference: current
+    early_stop: false
+    report: [paired]
   tree_beats_confirm:     # the same on the second fresh batch
     songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}
     configs:

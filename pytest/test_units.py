@@ -725,7 +725,8 @@ def test_timing_tree_features_fit_export_save_and_apply(tmp_path):
     ends = starts + 1.4                                            # our ends run 0.25 s late
     x = tt.features(starts, ends, np.full(len(starts), 60.0), t, m)
     assert x.shape == (len(starts), len(tt.ALL_FEATURES)) and np.isnan(x[0, 1]) and np.isnan(x[-1, 2])
-    assert np.isnan(x[:, len(tt.FEATURES):]).all()                 # no beats: the beat columns stay empty
+    nb = len(tt.FEATURES) + len(tt.BEAT_FEATURES)
+    assert np.isnan(x[:, len(tt.FEATURES):nb]).all()               # no beats: the beat columns stay empty
     rows = []
     for k in range(40):                                            # synthetic songs: late ends, the voicing shows it
         late = rng.uniform(0.0, 0.3, len(starts))
@@ -786,7 +787,7 @@ def test_timing_curve_paired_steps_on_the_same_held_out_songs(monkeypatch):
         late = rng.uniform(0.0, 0.3, len(starts))
         xs = tt.features(starts, starts + 1.15 + late, np.full(len(starts), 60.0), t, m)
         rows.append(ttr.SongRows(f"s{k}", xs, np.column_stack([np.zeros(len(starts)), -late])))
-    monkeypatch.setattr(ttr, "collect", lambda plan, tap, fit, clean=False, beats=False: rows)
+    monkeypatch.setattr(ttr, "collect", lambda plan, tap, fit, clean=False, cues=False: rows)
     out = ttr.curve({}, "notes.merge", fractions=(0.25, 1.0), repeats=2, leaf=5, trees=30)
     assert [r["share"] for r in out] == [0.25, 1.0] and out[0]["songs"] < out[1]["songs"] == 21
     assert "end_step" not in out[0] and "end_step" in out[1] and out[1]["held"] == 9
@@ -817,7 +818,7 @@ def test_timing_beat_features_and_a_model_without_them_still_loads(tmp_path):
     old = tt.load(path)
     x = np.full((2, len(tt.ALL_FEATURES)), np.nan)
     x[:, 0] = [0.3, 0.8]
-    x[:, len(tt.FEATURES):] = rng.normal(size=(2, len(tt.BEAT_FEATURES)))
+    x[:, len(tt.FEATURES):] = rng.normal(size=(2, len(tt.EXTRA_FEATURES)))
     assert np.allclose(old.predict(x)[:, 1], [0.1, -0.1])
 
 
@@ -841,7 +842,7 @@ def test_timing_clean_pairs_drop_split_notes_and_views_moved_by_a_tree():
     assert [(round(n.start, 3), n.end) for n in notes] == [(0.1, 1.0), (2.1, 3.0)]
 
 
-def test_timing_screen_beats_pairs_every_set_against_none(monkeypatch):
+def test_timing_screen_cues_pairs_every_set_against_none(monkeypatch):
     import numpy as np
 
     from evaluation import timing_train as ttr
@@ -853,26 +854,50 @@ def test_timing_screen_beats_pairs_every_set_against_none(monkeypatch):
     rows = []
     for k in range(30):                          # starts land 0..0.2 s off the beat; the chart starts on it
         starts = np.arange(0, 58, 2.0) + rng.uniform(0.0, 0.2, 29)
-        xs = tt.features(starts, starts + 1.0, np.full(29, 60.0), t, m, beats)
+        xs = tt.features(starts, starts + 1.0, np.full(29, 60.0), t, m, cues={"beats": beats})
         rows.append(ttr.SongRows(f"s{k}", xs, np.column_stack([-(starts % 0.5), np.zeros(29)])))
-    monkeypatch.setattr(ttr, "collect", lambda plan, tap, fit, clean=False, beats=False: rows)
-    sets = {"none": (), "edges": tt.BEAT_EDGES, "gram1": ttr.beat_sets()["edges+gram1"][6:]}
+    monkeypatch.setattr(ttr, "collect", lambda plan, tap, fit, clean=False, cues=False: rows)
+    sets = {"none": (), "beats": tt.CUE_GROUPS["beats"], "all-beats": ttr.cue_sets()["all-beats"]}
     out = {r["set"]: r for r in ttr.screen({}, "notes.merge", sets=sets, repeats=2, leaf=5, trees=40)}
-    assert out["none"]["start_diff"] == 0 and out["edges"]["start_ms"] < 0.5 * out["none"]["start_ms"]  # the beat
-    assert set(ttr.beat_sets()["edges+gram2"]) >= set(tt.BEAT_EDGES) and len(ttr.beat_sets()["gram2"]) == 5
+    assert out["none"]["start_diff"] == 0 and out["beats"]["start_ms"] < 0.5 * out["none"]["start_ms"]
+    assert "grid" in ttr.cue_sets() and set(ttr.cue_sets()["all"]) == set(tt.EXTRA_FEATURES)
 
 
-def test_timing_song_beats_are_found_once_and_kept(tmp_path, monkeypatch):
+def test_timing_cue_groups_from_pitch_syllables_onsets_and_loudness():
+    import numpy as np
+
+    from modules.Midi import timing_tree as tt
+    t = np.arange(0, 10, 0.01)
+    m = np.where((t >= 1.02) & (t < 1.9), 60.0, np.nan)              # sung 1.02 .. 1.9 s
+    m[(t >= 1.5) & (t < 1.9)] = 62.0                                  # a jump at 1.5 s
+    cues = {"beats": list(np.arange(0.0, 10.0, 0.5)),
+            "syllables": [(1.04, 1.45, False), (1.5, 1.88, True)],
+            "mix": {"onsets": [1.0, 1.5], "strength": [2.0, 1.0]},
+            "vocal": {"onsets": [1.03], "strength": [1.0], "rms_t": list(t), "rms": list(np.where(np.isnan(m), 1e-4, 0.1))}}
+    x = tt.cue_features(np.array([1.0, 1.52]), np.array([1.5, 1.95]), t, m, cues)
+    c = {f: k for k, f in enumerate(tt.EXTRA_FEATURES)}
+    assert abs(x[0, c["start_to_voiced_on"]] - (1.0 - 1.02)) < 0.011 and abs(x[1, c["end_to_voiced_off"]] - 0.05) < 0.011
+    assert abs(x[1, c["start_to_jump"]] - 0.02) < 0.04 and x[1, c["jump_at_start"]] > 1.5
+    assert abs(x[0, c["start_to_syllable"]] + 0.04) < 1e-9 and abs(x[0, c["start_to_word"]] + 0.04) < 1e-9
+    assert x[1, c["end_word_end"]] == 1.0 and abs(x[1, c["end_to_syllable_end"]] - 0.07) < 1e-9
+    assert x[0, c["start_to_mix_onset"]] == 0.0 and abs(x[0, c["mix_onset_strength"]] - 2.0 / 1.5) < 1e-9
+    assert x[0, c["rms_rise_start"]] > 3
+    y = tt.cue_features(np.array([1.0]), np.array([1.88]), t, m, cues)
+    assert y[0, c["rms_fall_end"]] < -3                               # the voice stops 0.02 s after the end
+    assert x[0, c["phrase_index"]] == 0 and x[1, c["phrase_index"]] == 1 and x[0, c["phrase_left"]] == 1
+    assert abs(x[0, c["start_to_quarter"]]) < 1e-9 and abs(x[0, c["bpm"]] - 120) < 1e-9
+    assert np.isnan(tt.cue_features(np.array([1.0]), np.array([1.5]), t, m, {})[0, c["start_to_mix_onset"]])
+
+
+def test_timing_vocal_stem_is_found_in_the_work_cache(tmp_path):
     from evaluation import timing_train as ttr
-    from modules.Audio import bpm
-    audio = tmp_path / "song.mp3"
-    audio.write_bytes(b"x")
-    calls = []
-    monkeypatch.setattr(bpm, "get_beats_from_file", lambda a, s, t: calls.append(a) or {"times": [0.5, 1.0]})
-    plan = {"config": {"stages": {"beats": {"params": {"start_bpm": {"value": 120.0}, "tightness": {"value": 100.0}}}}},
-            "evaluation": {"results": str(tmp_path)}}
-    assert ttr.song_beats(plan, "A - B", str(audio)) == [0.5, 1.0]
-    assert ttr.song_beats(plan, "A - B", str(audio)) == [0.5, 1.0] and len(calls) == 1
+    d = tmp_path / "work" / "cache" / "A - B" / "separation_1234abcd_htdemucs_ft_seed0"
+    d.mkdir(parents=True)
+    (d / "vocals.wav").write_bytes(b"x")
+    plan = {"config": {"stages": {"separate": {"params": {"model": {"value": "htdemucs_ft"},
+                                                          "separator_model": {"value": None}, "seed": {"value": 0}}}}},
+            "evaluation": {"work": str(tmp_path / "work")}}
+    assert ttr.vocal_stem(plan, "A - B") == str(d / "vocals.wav") and ttr.vocal_stem(plan, "C - D") is None
 
 
 def test_timing_pairs_are_mutual_best_overlaps():

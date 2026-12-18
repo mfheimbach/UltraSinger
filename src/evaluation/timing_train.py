@@ -85,8 +85,56 @@ def song_beats(plan: dict, name: str, audio: str) -> list[float]:
     return times
 
 
+def _cached_audio_cues(plan: dict, name: str, audio: str, kind: str) -> dict:
+    """tt.audio_cues of a file, kept under results/cache/cues (keyed by the file's size and time)."""
+    import json
+
+    from evaluation.songs import slug
+    st = os.stat(audio)
+    key = {"size": st.st_size, "mtime": int(st.st_mtime)}
+    path = os.path.join(plan["evaluation"]["results"], "cache", "cues", f"{slug(name)}.{kind}.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+        if doc.get("key") == key:
+            return doc["cues"]
+    except (OSError, ValueError):
+        pass
+    cues = tt.audio_cues(audio)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"key": key, "cues": {k: [round(float(v), 5) for v in vs] for k, vs in cues.items()}}, f)
+    return cues
+
+
+def vocal_stem(plan: dict, name: str) -> str | None:
+    """The separated vocals the separate step left in the work cache (the configured model and seed)."""
+    import glob
+
+    from evaluation.songs import slug
+    p = {k: v.get("value") for k, v in plan["config"]["stages"]["separate"]["params"].items()}
+    engine = os.path.splitext(p["separator_model"])[0] if p.get("separator_model") else p["model"]
+    hits = sorted(glob.glob(os.path.join(plan["evaluation"]["work"], "cache", slug(name),
+                                         f"separation_*_{engine}_seed{p['seed']}", "vocals.wav")))
+    return hits[-1] if hits else None
+
+
+def song_cues(plan: dict, name: str, audio: str, views: list[dict], tap_view: dict) -> dict:
+    """Every cue source of a song for training: beats and mix onsets from its audio, vocal onsets and
+    loudness from its separated vocals (when the work cache has them), and our syllables of the newest step
+    before the tap."""
+    cues = {"beats": song_beats(plan, name, audio), "mix": _cached_audio_cues(plan, name, audio, "mix")}
+    stem = vocal_stem(plan, name)
+    if stem:
+        cues["vocal"] = _cached_audio_cues(plan, name, stem, "vocal")
+    syl = [v for v in views if v["artifact"] == "syllables" and v["position"] < tap_view["position"]]
+    if syl:
+        cues["syllables"] = [(r[0], r[1], r[3]) for r in syl[-1]["data"] if r[0] is not None and r[1] is not None]
+    return cues
+
+
 def song_rows(name: str, gt, notes_view: list, pitch_view: dict, min_ref_fit: float,
-              clean: bool = False, beats=None) -> SongRows | None:
+              clean: bool = False, cues: dict | None = None) -> SongRows | None:
     from evaluation import usdx
     from evaluation.metrics.steps import ULTRASTAR_C4_MIDI, reference_fit
     t = np.asarray(pitch_view["t"], float)
@@ -109,7 +157,7 @@ def song_rows(name: str, gt, notes_view: list, pitch_view: dict, min_ref_fit: fl
         return None
     s = np.array([r[0] for r in ours]); e = np.array([r[1] for r in ours])
     p = np.array([r[2] + ULTRASTAR_C4_MIDI for r in ours], float)
-    x = tt.features(s, e, p, t, m, beats)
+    x = tt.features(s, e, p, t, m, cues=cues)
     pr = pairs([(a, b) for a, b in zip(s, e)], ref)
     if clean:
         pr = clean_pairs(list(zip(s, e)), ref, pr)
@@ -122,10 +170,10 @@ def song_rows(name: str, gt, notes_view: list, pitch_view: dict, min_ref_fit: fl
 
 
 def collect(plan: dict, tap: str, min_ref_fit: float = 0.5, clean: bool = False,
-            beats: bool = False) -> list[SongRows]:
+            cues: bool = False) -> list[SongRows]:
     """Rows of every current train song with stored views of `tap`'s notes (its newest such run without a timing
     tree before the tap: the tree learns from notes no tree has moved). clean: only pairs without split or merged
-    notes. beats: with the beat-grid columns (the song's beats, computed once and kept)."""
+    notes. cues: with the cue columns (beats, onsets, our syllables: computed once and kept)."""
     from evaluation import usdx
     from evaluation.songs import songs as select
     from evaluation.steps_report import _table
@@ -149,7 +197,7 @@ def collect(plan: dict, tap: str, min_ref_fit: float = 0.5, clean: bool = False,
                 continue
             gt = usdx.read(s.txt)
             rows = song_rows(name, gt, notes["data"], pitch["data"], min_ref_fit, clean,
-                             song_beats(plan, name, gt.audio_path()) if beats else None)
+                             song_cues(plan, name, gt.audio_path(), views, notes) if cues else None)
             if rows is not None and len(rows.y):
                 out.append(rows)
             found = True
@@ -193,18 +241,18 @@ def evaluate(model: tt.TimingModel, rows: list[SongRows]) -> dict:
 
 def train(plan: dict, tap: str, out: str = DEFAULT_MODEL, depth: int = 4, leaf: int = 200, trees: int = 200,
           seed: int = 0, min_songs: int = 30, validation: float = 0.2, min_ref_fit: float = 0.5, exclude=None,
-          only=None, clean: bool = False, beats: bool = False, beat_set: str = "all") -> dict:
+          only=None, clean: bool = False, cues: bool = False, cue_set: str = "all") -> dict:
     """Collect, check on a seeded fifth of the songs (fit on the rest), then fit on all and save.
     exclude: songs left out (cross-fitting: one fold); only: the songs that may teach."""
-    rows = [r for r in collect(plan, tap, min_ref_fit, clean, beats) if r.song not in (exclude or ())
+    rows = [r for r in collect(plan, tap, min_ref_fit, clean, cues) if r.song not in (exclude or ())
             and (only is None or r.song in only)]
     if len(rows) < min_songs:
         raise SystemExit(f"timing: {len(rows)} train songs with stored views of {tap!r}, {min_songs} needed")
-    sets = beat_sets()
-    if beats:
-        if beat_set not in sets:
-            raise SystemExit(f"timing: no beat set {beat_set!r} (sets: {', '.join(sets)})")
-        rows = keep_beats(rows, sets[beat_set])
+    sets = cue_sets()
+    if cues:
+        if cue_set not in sets:
+            raise SystemExit(f"timing: no cue set {cue_set!r} (sets: {', '.join(sets)})")
+        rows = keep_cues(rows, sets[cue_set])
     order = sorted(r.song for r in rows)
     random.Random(seed).shuffle(order)
     held = set(order[: max(1, int(len(order) * validation))])
@@ -212,8 +260,8 @@ def train(plan: dict, tap: str, out: str = DEFAULT_MODEL, depth: int = 4, leaf: 
     check = evaluate(_fit(a, depth, leaf, trees, seed), b)
     model = _fit(rows, depth, leaf, trees, seed)
     model.info = {"tap": tap, "songs": len(rows), "notes": int(sum(len(r.y) for r in rows)), "depth": depth,
-                  "leaf": leaf, "trees": trees, "seed": seed, "clean": clean, "beats": beats,
-                  "beat_features": list(sets[beat_set]) if beats else [], "validation": check}
+                  "leaf": leaf, "trees": trees, "seed": seed, "clean": clean, "cue_set": cue_set if cues else None,
+                  "cue_features": list(sets[cue_set]) if cues else [], "validation": check}
     model.save(out)
     return {"model": out, "tap": tap, "songs": len(rows), "notes": model.info["notes"], "validation_songs": len(b),
             "validation": check}
@@ -221,11 +269,11 @@ def train(plan: dict, tap: str, out: str = DEFAULT_MODEL, depth: int = 4, leaf: 
 
 def curve(plan: dict, tap: str, fractions=(0.125, 0.25, 0.5, 0.75, 1.0), repeats: int = 5, depth: int = 4,
           leaf: int = 200, trees: int = 200, validation: float = 0.3, min_ref_fit: float = 0.5, only=None,
-          clean: bool = False, beats: bool = False) -> list[dict]:
+          clean: bool = False, cues: bool = False) -> list[dict]:
     """Learning curve: per repeat a seeded share of the songs is kept aside and the tree is fitted on growing
     shares of the rest (each share contains the smaller ones); held-out median |error| of starts and ends.
     Same held-out songs within a repeat, so the steps between shares are paired. Writes no model."""
-    rows = [r for r in collect(plan, tap, min_ref_fit, clean, beats) if only is None or r.song in only]
+    rows = [r for r in collect(plan, tap, min_ref_fit, clean, cues) if only is None or r.song in only]
     if len(rows) < 20:
         raise SystemExit(f"timing: {len(rows)} train songs with stored views of {tap!r}, too few for a curve")
     by = {r.song: r for r in rows}
@@ -261,24 +309,22 @@ def curve(plan: dict, tap: str, fractions=(0.125, 0.25, 0.5, 0.75, 1.0), repeats
     return out
 
 
-def beat_sets() -> dict[str, tuple[str, ...]]:
-    """Named choices of beat columns for --screen-beats and --beats-set: none, the edges' places alone, with
-    the n-gram of beat lengths for n = 0..GRAM beats each side, the n-gram alone, and the extras."""
-    e = tt.BEAT_EDGES
-    def gram(n):
-        return tuple(f"beat_{k:+d}" if k else "beat_0" for k in range(-n, n + 1))
-    out = {"none": (), "phase": ("start_phase", "end_phase"), "edges": e}
-    for n in range(tt.GRAM + 1):
-        out[f"edges+gram{n}"] = e + gram(n)
-    out["gram2"] = gram(2)
-    out["edges+gram2+length+spread"] = e + gram(2) + ("length_beats", "grid_spread")
-    out["all"] = tt.BEAT_FEATURES
+def cue_sets() -> dict[str, tuple[str, ...]]:
+    """Named choices of cue columns for --screen-cues and --cue-set: none; each group alone; all; all but one
+    group (what it adds on top of the rest); and the beats' phase alone (the best beat set of 2026-12-18)."""
+    g = tt.CUE_GROUPS
+    out = {"none": ()}
+    out.update({name: cols for name, cols in g.items()})
+    out["beat_phase"] = ("start_phase", "end_phase")
+    out["all"] = tt.EXTRA_FEATURES
+    for name in g:
+        out[f"all-{name}"] = tuple(f for f in tt.EXTRA_FEATURES if f not in set(g[name]))
     return out
 
 
-def keep_beats(rows: list[SongRows], names) -> list[SongRows]:
-    """The rows with every beat column not in names emptied (NaN): the tree cannot use it."""
-    drop = [len(tt.FEATURES) + k for k, f in enumerate(tt.BEAT_FEATURES) if f not in set(names)]
+def keep_cues(rows: list[SongRows], names) -> list[SongRows]:
+    """The rows with every cue column not in names emptied (NaN): the tree cannot use it."""
+    drop = [len(tt.FEATURES) + k for k, f in enumerate(tt.EXTRA_FEATURES) if f not in set(names)]
     out = []
     for r in rows:
         x = r.x.copy()
@@ -290,11 +336,14 @@ def keep_beats(rows: list[SongRows], names) -> list[SongRows]:
 def screen(plan: dict, tap: str, sets: dict | None = None, repeats: int = 5, depth: int = 4, leaf: int = 200,
            trees: int = 200, validation: float = 0.3, min_ref_fit: float = 0.5, only=None,
            clean: bool = False) -> list[dict]:
-    """Which beat columns help: per repeat a seeded share of the songs is kept aside, the tree is fitted on the
-    rest once per set of beat columns; held-out median |error| of starts and ends, mean over repeats, and the
-    paired difference to the tree without beat columns (same songs). Writes no model."""
-    sets = sets or beat_sets()
-    rows = [r for r in collect(plan, tap, min_ref_fit, clean, beats=True) if only is None or r.song in only]
+    """Which cues help: per repeat a seeded share of the songs is kept aside, the tree is fitted on the rest
+    once per set of cue columns; held-out median |error| of starts and ends, mean over repeats, and the paired
+    difference to the tree without cue columns (same songs). Writes no model."""
+    sets = sets or cue_sets()
+    rows = [r for r in collect(plan, tap, min_ref_fit, clean, cues=True) if only is None or r.song in only]
+    have = {grp: int(sum(np.isfinite(r.x[:, [len(tt.FEATURES) + tt.EXTRA_FEATURES.index(f) for f in cols]]).any()
+                         for r in rows)) for grp, cols in tt.CUE_GROUPS.items()}
+    log.info("timing screen: songs with each cue group: " + ", ".join(f"{k} {v}" for k, v in have.items()))
     if len(rows) < 20:
         raise SystemExit(f"timing: {len(rows)} train songs with stored views of {tap!r}, too few to screen")
     by = {r.song: r for r in rows}
@@ -306,9 +355,9 @@ def screen(plan: dict, tap: str, sets: dict | None = None, repeats: int = 5, dep
         k = max(1, int(len(order) * validation))
         held, rest = [by[n] for n in order[:k]], [by[n] for n in order[k:]]
         for label, cols in sets.items():
-            ev = evaluate(_fit(keep_beats(rest, cols), depth, leaf, trees, rep), keep_beats(held, cols))
+            ev = evaluate(_fit(keep_cues(rest, cols), depth, leaf, trees, rep), keep_cues(held, cols))
             res[label].append({o: ev[o]["after_ms"] for o in tt.OUTPUTS})
-            log.info(f"timing screen: repeat {rep + 1}/{repeats}, {label}: start {ev['start']['after_ms']:.1f} ms, "
+            log.debug(f"timing screen: repeat {rep + 1}/{repeats}, {label}: start {ev['start']['after_ms']:.1f} ms, "
                      f"end {ev['end']['after_ms']:.1f} ms")
     base = res.get("none")
     out = []

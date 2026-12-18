@@ -1,0 +1,10 @@
+# us queue queues/tree_cues.yaml --detach   (about 1 h, CPU; the first step finds every train song's onsets and loudness
+# in the mix and the vocal stem once, ~30 min). The timing tree after the merge with many cue groups:
+# 1. which groups help (offline, held-out notes): each alone, all, all but each, paired against none
+# 2. the tree with all of them (it picks) on audit5's songs
+-
+  - train timing --tap notes.merge --screen-cues
+-
+  - train timing --tap notes.merge --cross-fit --cues --out ~/.cache/ultrasinger/models/timing_tree.merge_cues.npz
+  - exp tree_cues --songs 1
+  - exp tree_cues
