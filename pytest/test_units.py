@@ -976,3 +976,32 @@ def test_line_breaks_measure_pauses_before_the_timing_tree():
     notes[0].end = 0.3
     w = lb._words(notes)
     assert w[1][2] - w[0][3] == 0.0                              # the pause the tree made is not seen
+
+
+def test_timing_onsets_are_measured_once_per_audio_file(tmp_path, monkeypatch):
+    from modules.Midi import timing_tree as tt
+    calls = []
+    monkeypatch.setattr(tt, "audio_cues", lambda p: calls.append(p) or {"onsets": [1.0], "strength": [2.0]})
+    audio = tmp_path / "vocals.wav"
+    audio.write_bytes(b"x")
+    a = tt.audio_cues_cached(str(audio), cache=str(tmp_path / "cues"))
+    b = tt.audio_cues_cached(str(audio), cache=str(tmp_path / "cues"))
+    assert a == b == {"onsets": [1.0], "strength": [2.0]} and len(calls) == 1
+    audio.write_bytes(b"xy")                      # a new file under the same name: measured again
+    tt.audio_cues_cached(str(audio), cache=str(tmp_path / "cues"))
+    assert len(calls) == 2
+
+
+def test_a_train_command_tees_its_output_and_records_into_a_run_log(tmp_path, capsys):
+    import logging
+    import os
+
+    from evaluation import jobs
+    with jobs.tee_log(str(tmp_path), ["train", "timing", "--screen-cues"]) as path:
+        print("cue columns table")
+        logging.getLogger("ultrasinger.timing").info("timing screen: songs with each cue group")
+        assert os.environ[jobs.TRAIN_LOG_ENV] == path
+    text = open(path, encoding="utf-8").read()
+    assert os.path.dirname(path) == str(tmp_path / "runs") and path.endswith("-train-timing.log")
+    assert "cue columns table" in text and "songs with each cue group" in text
+    assert "cue columns table" in capsys.readouterr().out and jobs.TRAIN_LOG_ENV not in os.environ

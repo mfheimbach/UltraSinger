@@ -357,6 +357,9 @@ def main(argv=None) -> int:
 
     from evaluation import jobs, plan as plan_mod
     plan = plan_mod.load(a.plan, getattr(a, "config", None))
+    if a.cmd == "train" and not os.environ.get(jobs.TRAIN_LOG_ENV):     # a log in results/runs, as exp has
+        with jobs.tee_log(plan["evaluation"]["results"], argv):
+            return main(argv)
     if getattr(a, "trials", 0) and a.cmd == "tune":
         plan["tuning"]["max_trials"] = a.trials
     if getattr(a, "songs", 0) and a.cmd in ("exp", "tune", "rescore"):

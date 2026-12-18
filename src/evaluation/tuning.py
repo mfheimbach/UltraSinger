@@ -750,16 +750,20 @@ class Tuner:
             bars.run("tune · done", total=1, done=1, detail="every group skipped by its gate")
             return self._write(small, [], None, None, [])
         hold = select(self.plan, self.t["holdout"], allow_protected=True)   # the one decision it is for
+        decides = getattr(self, "promote", True) and not capped      # else the holdout is not looked at
         plans = {n: self.group_jobs(groups[n]) for n in names}
         results = []
         for k, n in enumerate(names):
-            self.jobs_ahead = sum(plans[x] for x in names[k + 1:]) + 2 * len(hold)
+            self.jobs_ahead = sum(plans[x] for x in names[k + 1:]) + (2 * len(hold) if decides else 0)
             self.expect(plans[n])
             bars.run(f"tune · {n}", total=len(names) + 1, done=k, detail="")
             results.append(self.group(groups[n]))
         self.jobs_ahead = 0
-        if self.base == self.start:                    # nothing adopted: current against itself tells nothing
-            self.lines += ["## Holdout", "", "nothing adopted beyond what the run started from: holdout not run", ""]
+        if self.base == self.start or not decides:    # nothing adopted, or a run that decides nothing
+            why = ("nothing adopted beyond what the run started from" if self.base == self.start
+                   else "--no-promote: this run decides nothing" if not getattr(self, "promote", True)
+                   else "a quick check (--trials) decides nothing")
+            self.lines += ["## Holdout", "", f"{why}: holdout not run", ""]
             self.expect(0)                             # the bar counted the holdout's jobs: done now
             bars.run("tune · done", total=len(names) + 1, done=len(names) + 1, detail="holdout not needed")
             return self._write(small, results, None, None, [])

@@ -88,6 +88,59 @@ def _can_inhibit() -> bool:
         return False
 
 
+TRAIN_LOG_ENV = "ULTRASINGER_TRAIN_LOG"     # set while a train command tees its output to its log
+
+
+@contextlib.contextmanager
+def tee_log(results: str, argv: list[str]):
+    """Output (stdout, stderr, log records) of a short command also into results/runs/<time>-<command>.log,
+    so a queue's train steps leave a log like exp and tune do. Yields the log's path."""
+    import logging
+    import traceback
+
+    from pipeline import log as plog
+    path = new_log(results, argv)
+    f = open(path, "a", encoding="utf-8", buffering=1)
+
+    class _Tee:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def write(self, s):
+            f.write(s)
+            return self.stream.write(s)
+
+        def flush(self):
+            f.flush()
+            self.stream.flush()
+
+        def __getattr__(self, name):
+            return getattr(self.stream, name)
+
+    h = logging.StreamHandler(f)
+    h.setLevel(logging.INFO)
+    h.setFormatter(plog.PlainFormatter())
+    root = logging.getLogger()
+    out, err = sys.stdout, sys.stderr
+    sys.stdout, sys.stderr = _Tee(out), _Tee(err)
+    root.addHandler(h)
+    os.environ[TRAIN_LOG_ENV] = path
+    try:
+        yield path
+    except SystemExit as e:                    # a reported stop: its message, no traceback
+        if e.code not in (None, 0):
+            f.write(f"{e.code}\n")
+        raise
+    except BaseException:
+        f.write(traceback.format_exc())
+        raise
+    finally:
+        root.removeHandler(h)
+        sys.stdout, sys.stderr = out, err
+        os.environ.pop(TRAIN_LOG_ENV, None)
+        f.close()
+
+
 def start(results: str, argv: list[str], exclusive: bool = True) -> dict:
     """Start `us <argv>` in the background (its own session, logging to results/runs/); returns its pid
     and log. exclusive: refuse while another run holds the lock (runs that take it: exp, tune, check)."""

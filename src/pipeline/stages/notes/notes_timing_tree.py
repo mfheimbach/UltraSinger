@@ -65,9 +65,9 @@ class TimingTree(Stage):
             cues["syllables"] = [(s.start, s.end, bool(getattr(s, "is_word_end", False))) for s in syllables
                                  if s.start is not None and s.end is not None]
         if "mix_onsets" in groups and mix:
-            cues["mix"] = tt.audio_cues(mix)
+            cues["mix"] = tt.audio_cues_cached(mix)
         if "vocal" in groups and vocals:
-            cues["vocal"] = tt.audio_cues(vocals)
+            cues["vocal"] = tt.audio_cues_cached(vocals)
         x = tt.features([n.start for n in pitched], [n.end for n in pitched], midi, t, m, cues=cues)
         if p.line_gaps_before:          # the tree's new gaps are no pauses of the singing: line breaks use these
             for n in pitched:

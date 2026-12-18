@@ -237,6 +237,31 @@ def audio_cues(path: str) -> dict:
             "rms_t": librosa.frames_to_time(np.arange(len(rms)), sr=sr).tolist(), "rms": rms.tolist()}
 
 
+CUE_CACHE = "~/.cache/ultrasinger/cues"
+
+
+def audio_cues_cached(path: str, cache: str = CUE_CACHE) -> dict:
+    """audio_cues of a file, kept on disk by the file's path, size and time (a new file is measured again)."""
+    import hashlib
+    import json
+    import os
+    st = os.stat(path)
+    key = hashlib.sha1(f"{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:20]
+    out = os.path.join(os.path.expanduser(cache), f"{key}.json")
+    try:
+        with open(out, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        pass
+    cues = audio_cues(path)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    tmp = f"{out}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cues, f)
+    os.replace(tmp, out)
+    return cues
+
+
 def features(starts, ends, midi, t, m, beats=None, cues: dict | None = None) -> np.ndarray:
     """notes x ALL_FEATURES (float64, NaN where nothing is measurable). starts/ends in s, midi per note
     (NaN unpitched); t (s) and m (fractional MIDI, NaN unvoiced) the pitch track; beats (s) the song's beat
