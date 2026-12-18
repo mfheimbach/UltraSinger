@@ -997,6 +997,8 @@ def test_a_train_command_tees_its_output_and_records_into_a_run_log(tmp_path, ca
     import os
 
     from evaluation import jobs
+    from pipeline import log as plog
+    plog.setup()                                  # as the command line does first
     with jobs.tee_log(str(tmp_path), ["train", "timing", "--screen-cues"]) as path:
         print("cue columns table")
         logging.getLogger("ultrasinger.timing").info("timing screen: songs with each cue group")
