@@ -412,6 +412,15 @@ experiments:              # us exp <name>
     reference: current
     early_stop: false
     report: [paired]
+  tree_cues2:             # the tree after the merge with the cues that helped in the screen: beat phase with mix and vocal
+    songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, n: 30}   # onsets; and every note-level
+    configs:                                                        # cue (no song-wide constants)
+      current: []
+      phase_mix_vocal: ['notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge_pmv.fold{fold}.npz']
+      local: ['notes.timing_tree_merged.model=~/.cache/ultrasinger/models/timing_tree.merge_local.fold{fold}.npz']
+    reference: current
+    early_stop: false
+    report: [paired]
   tree_beats_confirm:     # the same on the second fresh batch
     songs: {split: train, skip: 80, among: results/intake/fresh-2026-12-10.txt, among_skip: 30, n: 30}
     configs:

@@ -311,11 +311,19 @@ def curve(plan: dict, tap: str, fractions=(0.125, 0.25, 0.5, 0.75, 1.0), repeats
 
 def cue_sets() -> dict[str, tuple[str, ...]]:
     """Named choices of cue columns for --screen-cues and --cue-set: none; each group alone; all; all but one
-    group (what it adds on top of the rest); and the beats' phase alone (the best beat set of 2026-12-18)."""
+    group (what it adds on top of the rest); the beats' phase alone (the best beat set of 2026-12-18) and with
+    the onset groups; the note-level cues only."""
     g = tt.CUE_GROUPS
     out = {"none": ()}
     out.update({name: cols for name, cols in g.items()})
     out["beat_phase"] = ("start_phase", "end_phase")
+    out["phase+mix"] = out["beat_phase"] + g["mix_onsets"]
+    out["phase+vocal"] = out["beat_phase"] + g["vocal"]
+    out["phase+mix+vocal"] = out["beat_phase"] + g["mix_onsets"] + g["vocal"]
+    # cues at the note only: no song-wide constants (song stats, bpm), which let the tree tell training songs
+    # apart and fit them, worse on new songs (2026-12-18 screen: song +3.3 ms, grid +2.7 ms on starts)
+    out["local"] = tuple(f for name in ("beats", "voicing", "pitch_jumps", "syllables", "mix_onsets", "vocal")
+                         for f in g[name])
     out["all"] = tt.EXTRA_FEATURES
     for name in g:
         out[f"all-{name}"] = tuple(f for f in tt.EXTRA_FEATURES if f not in set(g[name]))

@@ -1,0 +1,10 @@
+# us queue queues/tree_cues2.yaml --detach   (about 20 min; cues are cached). The tree after the merge without
+# song-wide cues: screen of the combinations, then beat phase + mix and vocal onsets, and all note-level cues,
+# on audit5's songs.
+-
+  - train timing --tap notes.merge --screen-cues
+-
+  - train timing --tap notes.merge --cross-fit --cues --cue-set phase+mix+vocal --out ~/.cache/ultrasinger/models/timing_tree.merge_pmv.npz
+  - train timing --tap notes.merge --cross-fit --cues --cue-set local --out ~/.cache/ultrasinger/models/timing_tree.merge_local.npz
+  - exp tree_cues2 --songs 1
+  - exp tree_cues2

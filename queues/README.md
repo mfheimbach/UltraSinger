@@ -12,6 +12,7 @@ queues are deleted (git history keeps them); what is left:
 - `tree_offset.yaml`: the tuning of the tree after the global offset again (after the fix for notes before 0 s), confirmed
 - `tree_beats.yaml`: the tree after the merge with the beat grid as inputs: which beat columns and how many beats of the n-gram help (offline screen), then the tree with all of them on audit5's songs
 - `tree_cues.yaml`: the tree after the merge with many cue groups (beats, grid, pitch-track voicing and jumps, syllables, mix and vocal onsets, loudness, phrase, song): screened offline, then all of them on audit5's songs
+- `tree_cues2.yaml`: the same without song-wide cues (song stats, bpm hurt held-out notes): beat phase + mix and vocal onsets, and all note-level cues
 - `timing.yaml`: the timing-tree tunings (wait for the beat inputs)
 - `tuned_vs_tuned.yaml`: learned segmentation tuned against tuned (waits for many more songs)
 - `models.yaml`: the model round (separators, pitch trackers; long)
